@@ -18,6 +18,8 @@ import com.audiopile.app.data.catalog.CatalogStores;
 import com.audiopile.app.data.storage.LibraryPreferences;
 import com.audiopile.app.databinding.ActivitySettingsBinding;
 import com.audiopile.app.importing.DownloadBatches;
+import com.audiopile.app.importing.audio.AudioFormat;
+import com.audiopile.app.importing.audio.AudioSettings;
 import com.audiopile.app.jobs.ImportJobs;
 import com.audiopile.app.ui.common.ScreenInsets;
 import com.google.android.material.snackbar.Snackbar;
@@ -44,6 +46,7 @@ public final class SettingsActivity extends AppCompatActivity {
         binding.chooseDirectoryButton.setOnClickListener(view -> directoryPicker.launch(LibraryPreferences.defaultRootUri()));
         binding.backendButton.setOnClickListener(view -> chooseBackend());
         binding.parallelButton.setOnClickListener(view -> chooseParallelDownloads());
+        configureAudioDropdowns();
         WorkManager.getInstance(this).getWorkInfosByTagLiveData(ImportJobs.TAG).observe(this, work -> {
             jobsLoaded = true;
             unfinishedJobs = work.stream().anyMatch(job -> !job.getState().isFinished());
@@ -74,6 +77,9 @@ public final class SettingsActivity extends AppCompatActivity {
         binding.backendButton.setText(preferences.getBackend() == CatalogStores.Backend.SQLITE
                 ? R.string.backend_sqlite : R.string.backend_csv);
         binding.parallelButton.setText(NumberFormat.getIntegerInstance().format(preferences.getMaxParallelDownloads()));
+        AudioSettings audio = preferences.getAudioSettings();
+        binding.preferredFormatDropdown.setText(audioFormatLabel(audio.format()), false);
+        binding.preferredBitrateDropdown.setText(getString(R.string.audio_bitrate_kbps, audio.bitrateKbps()), false);
         binding.progress.setVisibility(viewModel.isChangingSettings() ? View.VISIBLE : View.GONE);
         binding.configurationStatus.setVisibility(unfinishedJobs ? View.VISIBLE : View.GONE);
     }
@@ -126,5 +132,33 @@ public final class SettingsActivity extends AppCompatActivity {
                     dialog.dismiss();
                     render();
                 }).setNegativeButton(android.R.string.cancel, null).show();
+    }
+
+    /** Bind two source-preference dropdowns to validated settings captured by subsequent jobs.
+     * Native stream selection preserves the offered bitrate rather than re-encoding audio.
+     */
+    private void configureAudioDropdowns() {
+        AudioFormat[] formats = AudioFormat.values();
+        String[] labels = new String[formats.length];
+        for (int index = 0; index < formats.length; index++) labels[index] = audioFormatLabel(formats[index]);
+        binding.preferredFormatDropdown.setSimpleItems(labels);
+        binding.preferredFormatDropdown.setOnItemClickListener((parent, view, index, id) -> {
+            preferences.setAudioSettings(new AudioSettings(formats[index], preferences.getAudioSettings().bitrateKbps()));
+            render();
+        });
+        String[] bitrates = new String[AudioSettings.BITRATES.size()];
+        for (int index = 0; index < bitrates.length; index++) {
+            bitrates[index] = getString(R.string.audio_bitrate_kbps, AudioSettings.BITRATES.get(index));
+        }
+        binding.preferredBitrateDropdown.setSimpleItems(bitrates);
+        binding.preferredBitrateDropdown.setOnItemClickListener((parent, view, index, id) -> {
+            preferences.setAudioSettings(new AudioSettings(
+                    preferences.getAudioSettings().format(), AudioSettings.BITRATES.get(index)));
+            render();
+        });
+    }
+
+    private String audioFormatLabel(AudioFormat format) {
+        return getString(format == AudioFormat.M4A ? R.string.audio_format_m4a : R.string.audio_format_webm);
     }
 }

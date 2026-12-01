@@ -27,11 +27,13 @@ import com.audiopile.app.AudiopileApplication;
 import com.audiopile.app.R;
 import com.audiopile.app.data.model.PlaylistSummary;
 import com.audiopile.app.data.storage.LibraryPreferences;
+import com.audiopile.app.data.storage.PlaylistActions;
 import com.audiopile.app.databinding.ActivityMainBinding;
 import com.audiopile.app.databinding.DialogAddDownloadBinding;
 import com.audiopile.app.importing.Playlist;
 import com.audiopile.app.jobs.ImportJobs;
 import com.audiopile.app.ui.common.ScreenInsets;
+import com.audiopile.app.ui.common.PlaylistActionsViewModel;
 import com.audiopile.app.ui.common.UiState;
 import com.audiopile.app.ui.playlist.PlaylistActivity;
 import com.audiopile.app.ui.settings.SettingsActivity;
@@ -44,6 +46,7 @@ import java.util.List;
 public final class MainActivity extends AppCompatActivity {
     private ActivityMainBinding binding;
     private MainViewModel viewModel;
+    private PlaylistActionsViewModel playlistActions;
     private PlaylistAdapter adapter;
     private DownloadJobAdapter downloadJobs;
     private List<WorkInfo> downloadWork = List.of();
@@ -66,6 +69,7 @@ public final class MainActivity extends AppCompatActivity {
         ScreenInsets.apply(getWindow(), binding.navigationView);
 
         viewModel = new ViewModelProvider(this).get(MainViewModel.class);
+        playlistActions = new ViewModelProvider(this).get(PlaylistActionsViewModel.class);
         setupToolbarAndDrawer();
         setupPlaylistList();
         setupActions();
@@ -74,6 +78,7 @@ public final class MainActivity extends AppCompatActivity {
         renderPlaylistHeader();
         setupDownloads();
         observeRemoteSync();
+        observePlaylistActions();
         if (getIntent().getBooleanExtra("show_downloads", false)) binding.tabs.selectTab(binding.tabs.getTabAt(1));
         if (savedInstanceState == null) acceptShare(getIntent());
     }
@@ -125,7 +130,15 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     private void setupPlaylistList() {
-        adapter = new PlaylistAdapter(this::openPlaylist);
+        adapter = new PlaylistAdapter(new PlaylistAdapter.Listener() {
+            @Override public void onPlaylistSelected(PlaylistSummary playlist) { openPlaylist(playlist); }
+            @Override public void onSyncRequested(PlaylistSummary playlist) {
+                if (!viewModel.isPreparingSync()) {
+                    playlistActions.perform(PlaylistActions.Action.SYNC, actionTarget(playlist));
+                }
+            }
+            @Override public void onDeleteRequested(PlaylistSummary playlist) { confirmDelete(playlist); }
+        });
         binding.playlistList.setLayoutManager(new LinearLayoutManager(this));
         binding.playlistList.setAdapter(adapter);
     }
@@ -195,7 +208,8 @@ public final class MainActivity extends AppCompatActivity {
         binding.emptyDetail.setText(remote ? R.string.no_remote_playlists_detail : R.string.no_playlists_detail);
         binding.sortButton.setContentDescription(getString(
                 remote ? R.string.sort_remote_playlists : R.string.sort_playlists));
-        binding.syncPlaylistsButton.setEnabled(viewModel.isConfigured() && !viewModel.isPreparingSync());
+        binding.syncPlaylistsButton.setEnabled(viewModel.isConfigured()
+                && !viewModel.isPreparingSync() && !playlistActions.isBusy());
         binding.syncPlaylistsButton.setAlpha(binding.syncPlaylistsButton.isEnabled() ? 1f : 0.38f);
     }
 
@@ -256,6 +270,43 @@ public final class MainActivity extends AppCompatActivity {
                 } else {
                     ImportJobs.sync(this, state.getData());
                     showQueuedDownloads(getString(R.string.remote_sync_queued));
+                }
+            } else if (state.getStatus() == UiState.Status.ERROR) {
+                Snackbar.make(binding.getRoot(), state.getMessage(), Snackbar.LENGTH_LONG).show();
+            }
+        });
+    }
+
+    private PlaylistActions.Target actionTarget(PlaylistSummary playlist) {
+        return new PlaylistActions.Target(playlist.isRemote()
+                ? playlist.getRemotePlaylist().url() : playlist.getDocumentUri(), playlist.isRemote());
+    }
+
+    private void confirmDelete(PlaylistSummary playlist) {
+        if (playlistActions.isBusy() || viewModel.isPreparingSync()) return;
+        new AlertDialog.Builder(this).setTitle(R.string.delete_playlist)
+                .setMessage(getString(playlist.isRemote() ? R.string.delete_remote_playlist_question
+                        : R.string.delete_local_playlist_question, playlist.getName()))
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.delete, (dialog, which) -> {
+                    if (!viewModel.isPreparingSync()) {
+                        playlistActions.perform(PlaylistActions.Action.DELETE, actionTarget(playlist));
+                    }
+                }).show();
+    }
+
+    private void observePlaylistActions() {
+        playlistActions.getResults().observe(this, event -> {
+            UiState<PlaylistActions.Outcome> state = event == null ? null : event.consume();
+            if (state == null) return;
+            renderPlaylistHeader();
+            if (state.getStatus() == UiState.Status.SUCCESS) {
+                PlaylistActions.Outcome outcome = state.getData();
+                if (outcome == PlaylistActions.Outcome.DELETED) {
+                    viewModel.refresh();
+                    Snackbar.make(binding.getRoot(), R.string.playlist_deleted, Snackbar.LENGTH_SHORT).show();
+                } else {
+                    showQueuedDownloads(getString(PlaylistActionsViewModel.message(outcome)));
                 }
             } else if (state.getStatus() == UiState.Status.ERROR) {
                 Snackbar.make(binding.getRoot(), state.getMessage(), Snackbar.LENGTH_LONG).show();

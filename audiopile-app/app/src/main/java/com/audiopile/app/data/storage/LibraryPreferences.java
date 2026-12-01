@@ -6,6 +6,7 @@ import android.net.Uri;
 
 import androidx.annotation.Nullable;
 import com.audiopile.app.data.catalog.CatalogStores;
+import com.audiopile.app.importing.audio.AudioSettings;
 
 public final class LibraryPreferences {
     private static final String PREFERENCES_NAME = "audiopile_preferences";
@@ -74,6 +75,19 @@ public final class LibraryPreferences {
     public void setMaxParallelDownloads(int maximum) {
         preferences.edit().putInt("max_parallel_downloads",
                 com.audiopile.app.importing.DownloadBatches.limit(maximum)).apply();
+    }
+
+    public AudioSettings getAudioSettings() {
+        return AudioSettings.restore(preferences.getString("preferred_audio_format", "m4a"),
+                preferences.getInt("preferred_audio_bitrate", AudioSettings.DEFAULT_BITRATE));
+    }
+
+    /** Persist validated source preferences for subsequent jobs without modifying current downloads.
+     * Immutable settings prevent format/bitrate changes midway through a job.
+     */
+    public void setAudioSettings(AudioSettings settings) {
+        preferences.edit().putString("preferred_audio_format", settings.format().extension())
+                .putInt("preferred_audio_bitrate", settings.bitrateKbps()).apply();
     }
 
     public java.util.Set<String> getRemovedDownloadJobs() {

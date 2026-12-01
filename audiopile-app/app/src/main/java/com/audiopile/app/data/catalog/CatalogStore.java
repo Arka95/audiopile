@@ -12,6 +12,7 @@ public interface CatalogStore extends AutoCloseable {
     List<CatalogPlaylist> playlists() throws IOException;
     CatalogPlaylist playlist(String url) throws IOException;
     void putPlaylist(CatalogPlaylist playlist) throws IOException;
+    void deletePlaylist(String url) throws IOException;
     List<CatalogSong> songs(String playlistUrl) throws IOException;
     void putSong(CatalogSong song) throws IOException;
     CatalogSong downloaded(RemoteTrack track) throws IOException;

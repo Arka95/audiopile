@@ -11,7 +11,7 @@ import com.audiopile.app.data.model.LibraryTrack;
 import com.audiopile.app.data.model.PlaylistDocument;
 import com.audiopile.app.data.model.PlaylistEntry;
 import com.audiopile.app.data.model.PlaylistSummary;
-import com.audiopile.app.importing.Mp3Metadata;
+import com.audiopile.app.importing.audio.AudioMetadata;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -37,7 +37,7 @@ import java.util.Set;
 public final class PlaylistRepository {
     public record AudioLocation(Uri audioUri, Uri folderUri, String mimeType) {}
     private static final Set<String> AUDIO_EXTENSIONS = Set.of(
-            "mp3", "m4a", "aac", "flac", "wav", "ogg", "opus", "wma", "alac", "ape", "dsf");
+            "mp3", "m4a", "webm", "aac", "flac", "wav", "ogg", "opus", "wma", "alac", "ape", "dsf");
 
     private final Context appContext;
     private final ContentResolver contentResolver;
@@ -102,6 +102,25 @@ public final class PlaylistRepository {
         return new PlaylistDocument(playlist.getName(), playlist.getDocumentUri(), entries);
     }
 
+    /** Delete only a selected M3U document inside the configured Playlists directory.
+     * Membership paths are never followed, so associated audio remains untouched.
+     */
+    public synchronized void deletePlaylist(String documentUri) throws StorageException {
+        try {
+            DocumentFile directory = requireChildDirectory("Playlists", false);
+            for (DocumentFile file : safeListFiles(directory)) {
+                if (file.getUri().toString().equals(documentUri)
+                        && file.isFile() && isPlaylistFile(file.getName())) {
+                    if (!file.delete()) throw new StorageException("Unable to delete the playlist file.");
+                    return;
+                }
+            }
+            throw new StorageException("The playlist file is no longer available. Refresh and try again.");
+        } catch (SecurityException exception) {
+            throw new StorageException("Audiopile no longer has access to this playlist.", exception);
+        }
+    }
+
     public List<LibraryTrack> loadLibraryTracks() throws StorageException {
         DocumentFile musicDirectory = requireChildDirectory("Music", false);
         List<LibraryTrack> tracks = new ArrayList<>();
@@ -126,7 +145,7 @@ public final class PlaylistRepository {
                     pending.addLast(new DirectoryNode(child, libraryPath));
                 } else if (child.isFile() && isAudioFile(name)) {
                     String playlistPath = "../" + musicDirectory.getName() + "/" + libraryPath;
-                    Mp3Metadata.Tags tags = readTags(child);
+                    AudioMetadata.Tags tags = readTags(child);
                     String label = tags.title().isBlank() ? displayName(name)
                             : tags.artist().isBlank() ? tags.title() : tags.artist() + " - " + tags.title();
                     tracks.add(new LibraryTrack(
@@ -240,23 +259,23 @@ public final class PlaylistRepository {
     private PlaylistEntry entryWithTags(String path) {
         try {
             DocumentFile file = musicFile(path);
-            Mp3Metadata.Tags tags = readTags(file);
+            AudioMetadata.Tags tags = readTags(file);
             return new PlaylistEntry(path, tags.title(), tags.artist(), -1);
         } catch (StorageException | SecurityException exception) {
             return PlaylistEntry.fromPath(path);
         }
     }
 
-    private Mp3Metadata.Tags readTags(DocumentFile file) {
+    private AudioMetadata.Tags readTags(DocumentFile file) {
         String name = file.getName();
-        if (name != null && name.toLowerCase(Locale.ROOT).endsWith(".mp3")) {
+        if (name != null) {
             try (InputStream input = contentResolver.openInputStream(file.getUri())) {
-                if (input != null) return Mp3Metadata.read(input);
+                if (input != null) return AudioMetadata.read(input, name);
             } catch (IOException | SecurityException ignored) {
                 // Unreadable/untagged media retains its filename label and playlist path.
             }
         }
-        return new Mp3Metadata.Tags("", "", "", "", "");
+        return AudioMetadata.EMPTY;
     }
 
     private void writePlaylist(String documentUri, List<PlaylistEntry> entries) throws StorageException {

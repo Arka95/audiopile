@@ -1,6 +1,6 @@
 package com.audiopile.app.data.storage;
 
-import com.audiopile.app.importing.Mp3Metadata;
+import com.audiopile.app.importing.audio.AudioMetadata;
 import com.audiopile.app.importing.RemoteTrack;
 
 import org.json.JSONArray;
@@ -17,7 +17,7 @@ import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Authoritative data/downloaded.json tracker with verified legacy migration and ID3 discovery. */
+/** Authoritative data/downloaded.json tracker with verified legacy migration and audio tag discovery. */
 public final class PortableAudioIndex {
     public record Cached(RemoteTrack track, String path, String youtubeUrl) {}
     interface Storage {
@@ -121,7 +121,7 @@ public final class PortableAudioIndex {
         Pattern identifier = Pattern.compile("\\[([A-Za-z0-9_-]{11})]");
         for (LibraryFiles.AudioFile file : files.audioFiles()) {
             try (InputStream input = files.open(file)) {
-                Mp3Metadata.Tags tags = Mp3Metadata.read(input);
+                AudioMetadata.Tags tags = AudioMetadata.read(input, file.path());
                 if (tags.songId().isBlank() && tags.title().isBlank()) {
                     continue;
                 }

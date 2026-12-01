@@ -23,11 +23,14 @@ import com.audiopile.app.R;
 import com.audiopile.app.data.model.PlaylistDocument;
 import com.audiopile.app.data.model.PlaylistEntry;
 import com.audiopile.app.data.catalog.CatalogPlaylist;
+import com.audiopile.app.data.storage.PlaylistActions;
 import com.audiopile.app.importing.PlaylistType;
 import com.audiopile.app.databinding.ActivityPlaylistBinding;
 import com.audiopile.app.ui.common.UiState;
 import com.audiopile.app.ui.common.ScreenInsets;
 import com.audiopile.app.ui.common.PlaylistIcons;
+import com.audiopile.app.ui.common.PlaylistActionsViewModel;
+import com.audiopile.app.ui.home.MainActivity;
 import com.audiopile.app.ui.songpicker.SongPickerActivity;
 import com.google.android.material.snackbar.Snackbar;
 
@@ -41,6 +44,7 @@ public final class PlaylistActivity extends AppCompatActivity implements SongAda
 
     private ActivityPlaylistBinding binding;
     private PlaylistViewModel viewModel;
+    private PlaylistActionsViewModel playlistActions;
     private SongAdapter adapter;
     private ItemTouchHelper itemTouchHelper;
     private String playlistUri;
@@ -89,6 +93,7 @@ public final class PlaylistActivity extends AppCompatActivity implements SongAda
         }
 
         viewModel = new ViewModelProvider(this).get(PlaylistViewModel.class);
+        playlistActions = new ViewModelProvider(this).get(PlaylistActionsViewModel.class);
         setupToolbar(playlistName);
         if (remotePlaylistUrl != null) {
             binding.addSongsButton.setVisibility(View.GONE);
@@ -106,6 +111,7 @@ public final class PlaylistActivity extends AppCompatActivity implements SongAda
         setupActions();
         observeState();
         observeFileActions();
+        observePlaylistActions();
     }
 
     @Override
@@ -173,6 +179,15 @@ public final class PlaylistActivity extends AppCompatActivity implements SongAda
     }
 
     private void setupActions() {
+        binding.toolbar.inflateMenu(R.menu.playlist_actions);
+        binding.toolbar.setOnMenuItemClickListener(item -> {
+            if (item.getItemId() == R.id.action_sync_playlist) {
+                playlistActions.perform(PlaylistActions.Action.SYNC, actionTarget());
+            } else if (item.getItemId() == R.id.action_delete_playlist) {
+                confirmDelete();
+            } else return false;
+            return true;
+        });
         binding.addSongsButton.setOnClickListener(
                 view -> songPicker.launch(SongPickerActivity.createIntent(this)));
         binding.sharePlaylistButton.setVisibility(remotePlaylistUrl == null ? View.GONE : View.VISIBLE);
@@ -181,6 +196,42 @@ public final class PlaylistActivity extends AppCompatActivity implements SongAda
             @Override
             public void handleOnBackPressed() {
                 finish();
+            }
+        });
+    }
+
+    private PlaylistActions.Target actionTarget() {
+        return new PlaylistActions.Target(remotePlaylistUrl == null ? playlistUri : remotePlaylistUrl,
+                remotePlaylistUrl != null);
+    }
+
+    private void confirmDelete() {
+        if (playlistActions.isBusy()) return;
+        new AlertDialog.Builder(this).setTitle(R.string.delete_playlist)
+                .setMessage(getString(remotePlaylistUrl == null ? R.string.delete_local_playlist_question
+                        : R.string.delete_remote_playlist_question, binding.playlistName.getText()))
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.delete, (dialog, which) ->
+                        playlistActions.perform(PlaylistActions.Action.DELETE, actionTarget())).show();
+    }
+
+    private void observePlaylistActions() {
+        playlistActions.getResults().observe(this, event -> {
+            UiState<PlaylistActions.Outcome> state = event == null ? null : event.consume();
+            if (state == null) return;
+            if (state.getStatus() == UiState.Status.SUCCESS) {
+                PlaylistActions.Outcome outcome = state.getData();
+                if (outcome == PlaylistActions.Outcome.DELETED) {
+                    finish();
+                } else {
+                    Snackbar.make(binding.getRoot(), PlaylistActionsViewModel.message(outcome), Snackbar.LENGTH_LONG)
+                            .setAction(R.string.downloads_tab, view -> startActivity(
+                                    new Intent(this, MainActivity.class).putExtra("show_downloads", true)
+                                            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP)))
+                            .show();
+                }
+            } else if (state.getStatus() == UiState.Status.ERROR) {
+                Snackbar.make(binding.getRoot(), state.getMessage(), Snackbar.LENGTH_LONG).show();
             }
         });
     }

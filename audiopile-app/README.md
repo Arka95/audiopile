@@ -106,7 +106,7 @@ See the [Musicolet overview](https://krosbits.in/musicolet/) and the
 | Amazon Music | Direct public `music.amazon.in/playlists/...`, `music.amazon.com/user-playlists/...` and supported regional music.amazon hosts | Rendered playlist rows supply song IDs, titles, artists, albums, positions and available durations. |
 | Apple Music | Direct public `music.apple.com/<storefront>/playlist/<name>/pl...` links | Embedded public track data supplies the same fields; incomplete known-count lists fail before downloads. |
 | Spotify | Direct public `open.spotify.com/playlist/<id>` links, including locale-prefixed and embed URLs | Public page metadata and, when needed, the same playlist's embed supply ordered tracks. Capped lists import the available songs and retain the reported total; embed-only tracks can lack album tags. |
-| YouTube / YouTube Music | Public `youtube.com/playlist?list=<id>` and `music.youtube.com/playlist?list=<id>` links, including video links with a playlist `list` parameter | Flat yt-dlp metadata supplies ordered videos and available attribution. Unavailable entries are skipped; known source totals are retained, and the original video is preferred for download. |
+| YouTube / YouTube Music | Public `youtube.com/playlist?list=<id>` and `music.youtube.com/playlist?list=<id>` links, including video links with a playlist `list` parameter | NewPipe Extractor supplies ordered videos and uploader attribution across available pages. Unavailable entries are skipped; known source totals are retained, and the original video is preferred for download. |
 
 Each provider has its own extractor behind a shared interface. All produce the
 same Audiopile track model before catalog lookup, source-video selection or YouTube matching, downloads,
@@ -130,9 +130,9 @@ retain their playlist positions, and an unknown source total remains unverified.
 | Asset | Convention |
 |---|---|
 | Playlists | UTF-8 extended M3U; `.m3u` and `.m3u8` accepted, new imports create `.m3u`. `#EXTINF` stores duration in seconds and the artist/title label. |
-| Imported audio | MP3 with a 192 kbps conversion target, stored under Music. |
-| MP3 tags | ID3v2.3 written; ID3v2.3/v2.4 read. Standard tags and source IDs are described under [ID3 and desktop interchange](#id3-and-desktop-interchange). |
-| Existing local audio | The song picker recognizes MP3, M4A, AAC, FLAC, WAV, OGG, OPUS, WMA, ALAC, APE and DSF files. Playback support depends on the chosen player. |
+| Imported audio | Original M4A/AAC or WebM audio, stored under Music. Default preferences: M4A and 192 kbps. |
+| Audio tags | M4A iTunes tags and WebM Matroska tags store title, artist, album and source IDs. Existing ID3v2.3/v2.4 MP3 tags remain readable. |
+| Existing local audio | The song picker recognizes MP3, M4A, WebM, AAC, FLAC, WAV, OGG, OPUS, WMA, ALAC, APE and DSF files. Playback support depends on the chosen player. |
 | Portable catalog | UTF-8 CSV files in `data`, with the same columns across providers and persistence backends. |
 | Download tracker | `data/downloaded.json` records audio paths and attribution; paths remain relative to Music. |
 
@@ -140,13 +140,49 @@ Audiopile also writes `#AUDIOPILE-KEY` comments to imported M3U entries for
 idempotent recovery. Other players can ignore these comments. Repeated playlist
 occurrences are preserved while a song's audio is downloaded once per identity.
 
+In **Settings > Preferred download settings**, choose the **format** and
+**bitrate** from separate dropdowns. Formats are **M4A (AAC)** and **WebM
+(Opus/Vorbis)**; bitrate choices are **96, 128, 160, 192, 256 and 320 kbps**.
+The next job uses these preferences. Selection takes the highest offered bitrate
+at or below the preference, or the lowest above it when necessary. For example,
+a source offering only 128 kbps M4A downloads at 128 kbps with the default 192 kbps
+preference. AAC samples are losslessly repackaged into a conventional M4A before
+tagging, using Android's built-in media APIs. Audio is not re-encoded. An unavailable selected
+format is reported explicitly. Existing downloaded audio is reused unchanged.
+
+### Download transfer performance
+
+Audio requests use **10 MiB HTTP ranges from byte zero**, continuing with bounded
+ranges until the source is complete. Whole-file YouTube requests were throttled
+to about **33 KB/s** in controlled local checks; ranged requests to the same
+NewPipe-extracted audio URL transferred much faster. yt-dlp also uses 10 MiB
+chunks. FFmpeg handles conversion and does not provide this transfer behavior.
+
+Local Java 17 / NewPipe v0.27.1 measurements on 2026-12-02:
+
+| Transfer | Payload | Transfer time | Average speed |
+|---|---|---|---|
+| Whole-file request, stopped after the sample window | 0.39 MB, incomplete | 12.07 s | 33 KB/s |
+| Production ranged downloader | 5.68 MB, complete | 0.58 s | 9.76 MB/s |
+| Production downloader with a forced interruption at 1 MiB, then resume | 5.68 MB, complete | 0.57 s | 9.99 MB/s |
+| Production downloader across two chunks | 14.37 MB, complete | 1.42 s | 10.12 MB/s |
+
+MB/KB use decimal units; range sizes use binary MiB. Transfer timings include
+connection setup and temporary-file writes, excluding extraction, container preparation, tagging and
+library publication. Extraction took 1.80 s for the first recording. Resumed
+bytes matched the uninterrupted download by SHA-256; an independent M4A reader
+read the completed files' tags and durations. These are local measurements,
+not guaranteed Android speeds; device, connection and CDN conditions vary.
+Metadata readback alone does not establish playability. The Android integrity
+checks also verify encoded AAC sample identity, actual decoding and seeking.
+
 ## Import workflow
 
 | Input | Step | Output |
 |---|---|---|
 | Shared playlist links | Queue independent, durable WorkManager jobs. One playlist runs at a time; cancelling one leaves the others queued. | Downloads-tab jobs |
 | Supported public playlist | The provider adapter reads metadata and normalizes it to Audiopile tracks, retaining attribution and repeated occurrences. Refresh appends additions. | Playlist/song catalog |
-| Song metadata and catalog/tracker | Reuse completed songs by source ID, or title/artist for metadata-only inputs. Download missing recordings and convert them to 192 kbps MP3. | Tagged files in `Music` |
+| Song metadata and catalog/tracker | Reuse completed songs by source ID, or title/artist for metadata-only inputs. Select and download missing recordings in the preferred source container/bitrate. | Tagged original-format files in `Music` |
 | Successful downloads, including partial jobs | Publish pending occurrences while preserving existing M3U order and local edits. Export portable metadata. | Updated M3Us, tracker and CSVs |
 
 Each song has at most **three total attempts**, including lookup and download.
@@ -175,7 +211,7 @@ parallel download limit. The drawer uses the same Audiopile icon as the launcher
 of **3**, and applies to the next job. Unique songs run in bounded batches; the
 entire batch finishes before another starts. Repeated occurrences share one
 download. Playlist jobs remain queued one at a time. Higher limits need enough
-free memory for Python, JavaScript extraction and conversion processes.
+free memory and network capacity for overlapping Java extraction and transfers.
 
 Playlist publication also runs after partial failure or cancellation. A failed
 file update leaves publication checkpoints pending for recovery on another job.
@@ -205,6 +241,23 @@ background job: refresh its song list, reuse existing audio, download new or
 missing songs and publish the local playlist. Repeated Sync taps do not duplicate
 an already pending refresh of the same source.
 
+Use a playlist row's **three-dot menu**, or the menu in its detail toolbar, for
+**Sync playlist** and **Delete playlist**. Individual sync uses the same download
+workflow and skips sources already queued or running. A local playlist needs a
+linked imported source. For an unlinked M3U, import its source playlist URL from
+Downloads to create a source-linked playlist.
+
+Deletion requires confirmation and affects only the selected view:
+
+| Selected view | Removed | Kept |
+|---|---|---|
+| Local Playlists | Selected M3U/M3U8 file | Audio, tracker and remote catalog entry; syncing that source can recreate the local playlist |
+| Remote Playlists | Selected Audiopile catalog entry and its song occurrences | Local M3Us, audio, tracker and the original playlist on the music service |
+
+Finish or cancel queued downloads before deleting playlists. A local playlist
+whose remote catalog entry was deleted needs its source link imported again
+before it can sync.
+
 Song rows show title and artist. Each local row's menu offers **Share** (the audio
 file), **Remove from playlist** for local playlists, and **Open in folder** (the containing
 directory in a compatible file manager). File actions require readable audio
@@ -224,17 +277,20 @@ Both backends publish `data/amazonmusic.playlists.csv` and
 files. Keep these alongside the Music and Playlists folders when transferring
 a library. The CSV pair is written one file at a time.
 
-## ID3 and desktop interchange
+## Audio tags and desktop interchange
 
-New MP3s use ID3v2.3: title (`TIT2`), artist (`TPE1`), album (`TALB`),
+Existing desktop MP3s use ID3v2.3: title (`TIT2`), artist (`TPE1`), album (`TALB`),
 source song ID (`TXXX:song_id`) and recording URL (`TXXX:youtube_url`).
 The app reads these fields from ID3v2.3/v2.4 files. The song picker uses tag
 titles/artists; path-only playlist entries use tags when available, retaining
 filename fallback for untagged files. Editing a playlist does not retag audio.
+New Android M4A files use standard iTunes title/artist/album tags and freeform
+`com.apple.iTunes:song_id` / `youtube_url` fields. WebM uses Matroska
+`TITLE`, `ARTIST`, `ALBUM`, `SONG_ID` and `YOUTUBE_URL` text tags.
 
 `data/downloaded.json` has the same Music-relative paths and song-object format as
 Python. Existing entries are authoritative, including entries whose files are
-missing. Only an absent tracker triggers discovery from existing MP3 tags;
+missing. Only an absent tracker triggers discovery from existing MP3, M4A and WebM tags;
 malformed trackers fail instead of silently redownloading.
 
 Existing `Music/downloaded.json` records migrate into the data-folder tracker on
@@ -247,7 +303,9 @@ Existing Amazon IDs remain unchanged; Apple IDs use `apple:<catalog-id>` and
 Spotify IDs use `spotify:<hex-encoded-native-id>` to avoid provider collisions
 and preserve case-sensitive Spotify IDs in portable indexes.
 CSV columns, tracker structure, filename signatures
-and ID3 fields remain compatible with Python. Identified tracks from different
+and legacy MP3 ID3 fields remain compatible with Python. Preserve the tracker
+when moving new M4A/WebM audio to the desktop; desktop tag-only rebuilding is MP3-based.
+Identified tracks from different
 providers are not automatically treated as the same recording. The portable
 playlist CSV retains its existing `amazonmusic.playlists.csv` filename.
 
@@ -265,12 +323,14 @@ gradle :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
 
 This runs offline Java units, creates a debug APK and checks Android lint.
 The delivery copy is `audiopile-debug.apk`; Android 8.0/API 26 is the minimum.
-APK/build outputs are Git-ignored. The universal debug APK bundles four CPU
-architectures, each with native FFmpeg/Python runtimes; these dominate its size.
+APK/build outputs are Git-ignored. NewPipe Extractor is Java-based; the APK
+contains no bundled Python or FFmpeg runtime.
 Internet is needed for imports. Notification permission enables visible download
 notifications; storage uses persisted SAF grants without broad file access.
-The first requested download checks for the current stable yt-dlp release;
-an update-check failure is reported rather than silently using an older release.
+The extractor version is pinned in the build. Service compatibility fixes arrive
+through app updates. NewPipe Extractor is licensed under
+[GPL-3.0-or-later](https://github.com/TeamNewPipe/NewPipeExtractor/blob/v0.27.1/LICENSE);
+redistribution must meet its license obligations.
 
 Public-page parsing depends on provider page structure and visibility. Select a
 writable local provider supporting document rename for recoverable metadata

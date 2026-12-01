@@ -57,6 +57,25 @@ public final class SqliteCatalogStore implements CatalogStore {
         return result;
     }
 
+    /** Delete one catalog source and its song occurrences in one database transaction.
+     * Local playlist documents and audio files are outside this operation.
+     */
+    @Override public synchronized void deletePlaylist(String url) throws IOException {
+        try {
+            SQLiteDatabase database = helper.getWritableDatabase();
+            database.beginTransaction();
+            try {
+                database.delete("songs", "playlist_url=?", new String[]{url});
+                database.delete("playlists", "playlist_url=?", new String[]{url});
+                database.setTransactionSuccessful();
+            } finally {
+                database.endTransaction();
+            }
+        } catch (SQLiteException exception) {
+            throw new IOException("Unable to delete the playlist catalog entry.", exception);
+        }
+    }
+
     @Override public synchronized Map<String, Integer> songCounts() throws IOException {
         Map<String, Integer> counts = new LinkedHashMap<>();
         try (Cursor cursor = helper.getReadableDatabase().rawQuery(

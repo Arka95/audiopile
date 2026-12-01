@@ -59,7 +59,9 @@ public class PlaylistImporterRegistryTest {
         PlaylistPageReader reader = (url, stop) -> { throw new AssertionError("Validation must remain offline"); };
         PlaylistImporterRegistry registry = new PlaylistImporterRegistry(List.of(
                 new AppleMusicPlaylistImporter(reader), new SpotifyPlaylistImporter(reader),
-                new YouTubePlaylistImporter(reader)));
+                new YouTubePlaylistImporter((playlist, stop) -> {
+                    throw new AssertionError("Validation must remain offline");
+                })));
         String spotify = "https://open.spotify.com/playlist/37i9dQZF1DWXRqgorJj26U";
         assertTrue(registry.fromText(List.of("", "   ", "https://example.com/playlist/ONE",
                 "https://open.spotify.com/track/37i9dQZF1DWXRqgorJj26U",
