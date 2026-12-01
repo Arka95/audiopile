@@ -6,11 +6,15 @@ import com.audiopile.app.data.storage.LibraryPreferences;
 import com.audiopile.app.data.storage.PlaylistRepository;
 import com.audiopile.app.data.storage.RemotePlaylistRepository;
 import com.audiopile.app.data.storage.LibraryFiles;
+import com.audiopile.app.data.storage.PlaylistActions;
+import com.audiopile.app.data.catalog.CatalogStore;
+import com.audiopile.app.data.catalog.CsvCatalogStore;
 import com.audiopile.app.data.catalog.CatalogStores;
+import com.audiopile.app.jobs.ImportJobs;
 import com.audiopile.app.importing.HttpPlaylistPageReader;
 import com.audiopile.app.importing.PlaylistImporterRegistry;
-import com.audiopile.app.importing.PlaylistPageReader;
-import com.audiopile.app.importing.YtDlpDownloader;
+import com.audiopile.app.importing.PlaylistImport;
+import com.audiopile.app.importing.audio.NewPipeDownloader;
 import com.audiopile.app.importing.providers.amazon.AmazonPlaylistImporter;
 import com.audiopile.app.importing.providers.apple.AppleMusicLinks;
 import com.audiopile.app.importing.providers.apple.AppleMusicPlaylistImporter;
@@ -22,6 +26,7 @@ public final class AudiopileApplication extends Application implements androidx.
     private PlaylistRepository playlistRepository;
     private RemotePlaylistRepository remotePlaylistRepository;
     private PlaylistImporterRegistry playlistImporters;
+    private PlaylistActions playlistActions;
     private final java.util.concurrent.locks.ReentrantLock libraryConfigurationLock =
             new java.util.concurrent.locks.ReentrantLock();
 
@@ -39,10 +44,34 @@ public final class AudiopileApplication extends Application implements androidx.
             if (root == null) throw new java.io.IOException("Choose a library folder first.");
             return CatalogStores.open(this, root, preferences.getBackend(), new LibraryFiles(this, root));
         });
-        playlistImporters = createPlaylistImporters((url, stop) -> {
-            try (YtDlpDownloader metadata = new YtDlpDownloader(this,
-                    "playlist-metadata-" + java.util.UUID.randomUUID(), stop, ignored -> {})) {
-                return metadata.readPlaylist(url);
+        playlistActions = new PlaylistActions(new PlaylistActions.Catalogs() {
+            @Override public CatalogStore open() throws java.io.IOException {
+                android.net.Uri root = preferences.getLibraryRoot();
+                if (root == null) throw new java.io.IOException("Choose a library folder first.");
+                return CatalogStores.open(AudiopileApplication.this, root, preferences.getBackend(),
+                        new LibraryFiles(AudiopileApplication.this, root));
+            }
+
+            @Override public void export(CatalogStore store) throws java.io.IOException {
+                if (!(store instanceof CsvCatalogStore)) {
+                    CatalogStores.exportPortable(store,
+                            new LibraryFiles(AudiopileApplication.this, preferences.getLibraryRoot()));
+                }
+            }
+        }, playlistRepository::deletePlaylist, new PlaylistActions.Jobs() {
+            @Override public java.util.Set<String> activeSources() throws java.io.IOException {
+                return ImportJobs.pendingSources(AudiopileApplication.this);
+            }
+
+            @Override public void sync(com.audiopile.app.importing.Playlist playlist) throws java.io.IOException {
+                ImportJobs.syncAndWait(AudiopileApplication.this, playlist);
+            }
+        }, libraryConfigurationLock);
+        playlistImporters = createPlaylistImporters((playlist, stop) -> {
+            try (NewPipeDownloader.Group metadata = new NewPipeDownloader.Group(
+                    new java.io.File(getCacheDir(), "audiopile-import"),
+                    "playlist-metadata-" + java.util.UUID.randomUUID(), preferences.getAudioSettings(), stop)) {
+                return metadata.readPlaylist(playlist, stop);
             }
         });
     }
@@ -50,7 +79,7 @@ public final class AudiopileApplication extends Application implements androidx.
     /** Compose provider adapters while allowing each worker to inject its owned metadata runtime.
      * URL-only UI validation shares the same registrations without starting extraction.
      */
-    public PlaylistImporterRegistry createPlaylistImporters(PlaylistPageReader youtubeMetadata) {
+    public PlaylistImporterRegistry createPlaylistImporters(PlaylistImport youtubeMetadata) {
         return new PlaylistImporterRegistry(java.util.List.of(
                 new AmazonPlaylistImporter(this),
                 new AppleMusicPlaylistImporter(new HttpPlaylistPageReader(AppleMusicLinks::redirect)),
@@ -67,6 +96,7 @@ public final class AudiopileApplication extends Application implements androidx.
     }
 
     public RemotePlaylistRepository getRemotePlaylistRepository() { return remotePlaylistRepository; }
+    public PlaylistActions getPlaylistActions() { return playlistActions; }
 
     @Override
     public androidx.work.Configuration getWorkManagerConfiguration() {

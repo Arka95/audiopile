@@ -91,6 +91,31 @@ public class CsvCatalogStoreTest {
         assertEquals(PlaylistType.UNKNOWN, CatalogColumns.playlist(Map.of("playlist_url", "invalid")).type());
     }
 
+    @Test public void failedPlaylistDeletionRestoresSongRowsAndDoesNotAdvanceMemory() throws Exception {
+        Map<String, String> disk = new HashMap<>();
+        try (CsvCatalogStore store = new CsvCatalogStore(files(disk, false))) {
+            store.putPlaylist(new CatalogPlaylist("source", "Name", "", true, 1, 0));
+            store.putSong(CatalogSong.pending("one", "source",
+                    new RemoteTrack("ID", "Title", "Artist", "", 1, 120, "")));
+        }
+        CsvCatalogStore.Files failing = new CsvCatalogStore.Files() {
+            @Override public String read(String name) { return disk.getOrDefault(name, ""); }
+            @Override public void write(String name, String text) throws IOException {
+                if (name.equals(CsvCatalogStore.PLAYLIST_FILE)) throw new IOException("Full disk");
+                disk.put(name, text);
+            }
+        };
+        try (CsvCatalogStore store = new CsvCatalogStore(failing)) {
+            assertThrows(IOException.class, () -> store.deletePlaylist("source"));
+            assertNotNull(store.playlist("source"));
+            assertEquals(1, store.songs("source").size());
+        }
+        try (CsvCatalogStore reopened = new CsvCatalogStore(files(disk, false))) {
+            assertNotNull(reopened.playlist("source"));
+            assertEquals(1, reopened.songs("source").size());
+        }
+    }
+
     private static CsvCatalogStore.Files files(Map<String, String> content, boolean failWrites) {
         return new CsvCatalogStore.Files() {
             public String read(String name) { return content.getOrDefault(name, ""); }

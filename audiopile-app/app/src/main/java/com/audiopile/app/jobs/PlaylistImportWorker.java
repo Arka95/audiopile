@@ -27,14 +27,15 @@ import com.audiopile.app.importing.ImportFailure;
 import com.audiopile.app.importing.ImportMetrics;
 import com.audiopile.app.importing.ImportWorkflow;
 import com.audiopile.app.importing.SongRetryHandler;
-import com.audiopile.app.importing.YtDlpDownloader;
+import com.audiopile.app.importing.audio.AudioSettings;
+import com.audiopile.app.importing.audio.NewPipeDownloader;
 
 import org.json.JSONObject;
 
 /** Foreground data-sync boundary; orchestration stays in the testable Java workflow. */
 public final class PlaylistImportWorker extends Worker {
     private static final String CHANNEL = "playlist-downloads";
-    private volatile YtDlpDownloader.Group downloader;
+    private volatile NewPipeDownloader.Group downloader;
     private volatile ImportWorkflow.Progress progress;
     private long lastProgress;
     private int parallelLimit;
@@ -63,14 +64,14 @@ public final class PlaylistImportWorker extends Worker {
         Context context = getApplicationContext();
         LibraryPreferences preferences = new LibraryPreferences(context);
         parallelLimit = preferences.getMaxParallelDownloads();
+        AudioSettings audioSettings = preferences.getAudioSettings();
         if (preferences.getLibraryRoot() == null) return Result.retry();
         String url = getInputData().getString("url");
         if (url == null || url.isBlank()) return Result.failure();
         ImportMetrics metrics = new ImportMetrics(getId().toString());
         LibraryFiles files = null;
         String outcome = "failed";
-        String extractorVersion = "";
-        int peakProcesses = 0;
+        int peakOperations = 0;
         try {
             Playlist playlist = new Playlist(url);
             String savedType = getInputData().getString("playlist_type");
@@ -85,7 +86,9 @@ public final class PlaylistImportWorker extends Worker {
             };
             try (CatalogStore store = CatalogStores.open(
                     context, preferences.getLibraryRoot(), preferences.getBackend(), files);
-                 YtDlpDownloader.Group audio = new YtDlpDownloader.Group(context, metrics.runId(), cancellation)) {
+                 NewPipeDownloader.Group audio = new NewPipeDownloader.Group(
+                         new java.io.File(context.getCacheDir(), "audiopile-import"),
+                         metrics.runId(), audioSettings, cancellation)) {
                 downloader = audio;
                 ImportLibrary library = new ImportLibrary(files,
                         ((AudiopileApplication) context).getPlaylistRepository());
@@ -100,10 +103,9 @@ public final class PlaylistImportWorker extends Worker {
                         .putLong("wall_ms", report.wallMillis()).build();
                 return Result.success(output);
             } finally {
-                YtDlpDownloader.Group active = downloader;
+                NewPipeDownloader.Group active = downloader;
                 if (active != null) {
-                    extractorVersion = YtDlpDownloader.runtimeVersion();
-                    peakProcesses = active.peakProcesses();
+                    peakOperations = active.peakOperations();
                 }
                 downloader = null;
             }
@@ -119,8 +121,10 @@ public final class PlaylistImportWorker extends Worker {
                 try {
                     JSONObject record = new JSONObject().put("run_id", metrics.runId())
                             .put("outcome", outcome).put("wall_ms", metrics.wallMillis())
-                            .put("extractor_version", extractorVersion)
-                            .put("max_parallel_downloads", parallelLimit).put("peak_native_processes", peakProcesses)
+                            .put("download_engine", "newpipe").put("extractor_version", NewPipeDownloader.Group.version())
+                            .put("preferred_format", audioSettings.format().extension())
+                            .put("preferred_bitrate_kbps", audioSettings.bitrateKbps())
+                            .put("max_parallel_downloads", parallelLimit).put("peak_audio_operations", peakOperations)
                             .put("action_ms", new JSONObject(metrics.spans()));
                     files.writeDiagnostic(metrics.runId(), record.toString());
                 } catch (Exception ignored) {
@@ -131,7 +135,7 @@ public final class PlaylistImportWorker extends Worker {
     }
 
     @Override public void onStopped() {
-        YtDlpDownloader.Group active = downloader;
+        NewPipeDownloader.Group active = downloader;
         if (active != null) active.cancel();
         super.onStopped();
     }

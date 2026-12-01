@@ -120,8 +120,8 @@ public class ImportWorkflowTest {
     @Test public void youtubeImporterRefreshReusesAudioThroughTheSameTypedActionChain() throws Exception {
         String sourceUrl = YouTubePlaylistImporterTest.URL;
         try (CatalogStore store = new CsvCatalogStore(new MemoryFiles())) {
-            PlaylistImporter importer = new YouTubePlaylistImporter((url, stop) ->
-                    YouTubePlaylistImporterTest.page(5,
+            PlaylistImporter importer = new YouTubePlaylistImporter((playlist, stop) ->
+                    YouTubePlaylistImporterTest.page(playlist, 5,
                             YouTubePlaylistImporterTest.video(YouTubePlaylistImporterTest.FIRST)));
             FakeLibrary library = new FakeLibrary();
             FakeDownloader downloader = new FakeDownloader();

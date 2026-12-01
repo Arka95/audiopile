@@ -52,6 +52,35 @@ public final class YouTubeLinks {
         return "https://www.youtube.com/watch?v=" + videoId(id);
     }
 
+    /** Normalize native IDs and supported watch/short links without changing case-sensitive IDs.
+     * Source selection and retry exclusions share this identity rather than signed CDN URLs.
+     */
+    public static String canonicalVideo(String value) {
+        String id = value.strip();
+        if (!id.matches("[A-Za-z0-9_-]{11}")) {
+            URI uri = URI.create(id);
+            if (!"https".equals(uri.getScheme()) || uri.getRawUserInfo() != null || uri.getPort() != -1) {
+                throw new IllegalArgumentException("Use an HTTPS YouTube video link.");
+            }
+            if ("youtu.be".equals(uri.getHost())) {
+                id = uri.getPath().substring(1);
+            } else if (Set.of("youtube.com", "www.youtube.com", "music.youtube.com", "m.youtube.com")
+                    .contains(String.valueOf(uri.getHost())) && "/watch".equals(uri.getPath())) {
+                id = "";
+                for (String part : String.valueOf(uri.getRawQuery()).split("&")) {
+                    String[] pair = part.split("=", 2);
+                    if (pair.length == 2 && pair[0].equals("v")) {
+                        id = decode(pair[1]);
+                        break;
+                    }
+                }
+            } else {
+                throw new IllegalArgumentException("Use a single YouTube video link.");
+            }
+        }
+        return songUrl(id);
+    }
+
     private static String videoId(String id) {
         if (!id.matches("[A-Za-z0-9_-]{11}")) {
             throw new IllegalArgumentException("The YouTube video identifier is invalid.");

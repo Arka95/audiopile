@@ -121,7 +121,7 @@ public final class LibraryFiles {
         return input;
     }
 
-    /** Copy a complete, tagged temporary MP3 into the configured Music directory.
+    /** Copy a complete, tagged source audio file into the configured Music directory.
      * Publish only after a staged copy succeeds; existing files are never overwritten.
      */
     public String copyAudio(File source) throws IOException {
@@ -129,7 +129,7 @@ public final class LibraryFiles {
         String name = source.getName();
         if (child(music, name) != null) {
             int dot = name.lastIndexOf('.');
-            name = name.substring(0, dot) + " [" + UUID.randomUUID().toString().substring(0, 8) + "].mp3";
+            name = name.substring(0, dot) + " [" + UUID.randomUUID().toString().substring(0, 8) + "]" + name.substring(dot);
         }
         DocumentFile temporary = music.createFile("application/octet-stream", ".download-" + UUID.randomUUID() + ".part");
         if (temporary == null) {
@@ -241,7 +241,7 @@ public final class LibraryFiles {
             String path = prefix + name;
             if (file.isDirectory()) {
                 collect(file, path + "/", output);
-            } else if (name.toLowerCase(java.util.Locale.ROOT).endsWith(".mp3") && file.length() > 0) {
+            } else if (file.length() > 0 && name.toLowerCase(java.util.Locale.ROOT).matches(".*\\.(mp3|m4a|webm)$")) {
                 output.add(new AudioFile(path, file));
             }
         }

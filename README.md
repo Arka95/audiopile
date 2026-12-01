@@ -160,13 +160,25 @@ queues background imports in its **Downloads** tab. Select or create
 `Internal storage/Audiopile` once; new audio, playlists and portable metadata go
 under its `Music`, `Playlists` and `data` folders. SQLite is the default import
 catalog; CSV is selectable. Both export the same two catalog CSVs.
+Android downloads source audio directly through NewPipe Extractor. Settings
+provide format and bitrate dropdowns, defaulting to **M4A / 192 kbps preferred**;
+the actual bitrate follows available source streams. Android's built-in muxer
+repackages AAC into compatible M4A without re-encoding before tags are written.
+Existing audio is reused.
+Transfers use bounded **10 MiB HTTP ranges from the first byte** to avoid the
+YouTube throttling observed with whole-file requests. See the
+[measured download findings](audiopile-app/README.md#download-transfer-performance)
+for local comparisons, multi-chunk and resume verification.
 
-Python and Android share ID3v2.3 title/artist/album tags, `TXXX:song_id`,
-`TXXX:youtube_url`, filename signatures and the download-tracker format.
+Python and Android share filename signatures and the download-tracker format.
+Desktop MP3s use ID3v2.3 title/artist/album, `TXXX:song_id` and `TXXX:youtube_url`;
+Android reads these and writes equivalent M4A/WebM container tags for new audio.
 Android keeps the tracker at `data/downloaded.json`, with paths still relative
 to Music; Python keeps it inside Music. Copy the Android tracker into Music
 when resuming that library with Python to retain its authoritative records.
 The app also reads ID3v2.4 and displays tag metadata in its local song picker.
+Retain the tracker for desktop reuse of M4A/WebM files; desktop tag-only
+discovery remains MP3-based.
 For a copied Android library, use explicit inputs, for example:
 
 ```python

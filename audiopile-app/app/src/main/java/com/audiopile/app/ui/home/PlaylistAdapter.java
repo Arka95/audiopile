@@ -8,6 +8,7 @@ import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.ListAdapter;
 import androidx.recyclerview.widget.RecyclerView;
+import androidx.appcompat.widget.PopupMenu;
 
 import com.audiopile.app.R;
 import com.audiopile.app.data.model.PlaylistSummary;
@@ -19,6 +20,8 @@ import java.util.Locale;
 public final class PlaylistAdapter extends ListAdapter<PlaylistSummary, PlaylistAdapter.ViewHolder> {
     public interface Listener {
         void onPlaylistSelected(PlaylistSummary playlist);
+        void onSyncRequested(PlaylistSummary playlist);
+        void onDeleteRequested(PlaylistSummary playlist);
     }
 
     private static final DiffUtil.ItemCallback<PlaylistSummary> DIFF_CALLBACK =
@@ -88,6 +91,17 @@ public final class PlaylistAdapter extends ListAdapter<PlaylistSummary, Playlist
                     playlist.getSongCount(),
                     playlist.getSongCount()));
             binding.card.setOnClickListener(view -> listener.onPlaylistSelected(playlist));
+            binding.playlistOptions.setOnClickListener(view -> {
+                PopupMenu menu = new PopupMenu(view.getContext(), view);
+                menu.inflate(R.menu.playlist_actions);
+                menu.setOnMenuItemClickListener(item -> {
+                    if (item.getItemId() == R.id.action_sync_playlist) listener.onSyncRequested(playlist);
+                    else if (item.getItemId() == R.id.action_delete_playlist) listener.onDeleteRequested(playlist);
+                    else return false;
+                    return true;
+                });
+                menu.show();
+            });
         }
     }
 }

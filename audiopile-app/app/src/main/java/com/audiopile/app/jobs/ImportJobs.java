@@ -16,6 +16,9 @@ import com.audiopile.app.importing.ImportIds;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.io.IOException;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /** Independent durable jobs: cancellation or failure of one playlist never cancels another. */
 public final class ImportJobs {
@@ -42,6 +45,35 @@ public final class ImportJobs {
         for (Playlist playlist : playlists) {
             manager.enqueueUniqueWork("audiopile-sync:" + ImportIds.hash(playlist.url()), ExistingWorkPolicy.KEEP,
                     request(playlist, false, java.util.UUID.randomUUID().toString(), created++));
+        }
+    }
+
+    /** Read pending source identities off the UI thread with a bounded WorkManager wait.
+     * Deletion uses the complete set; individual sync suppresses already active sources.
+     */
+    public static Set<String> pendingSources(Context context) throws IOException {
+        return await(WorkManager.getInstance(context).getWorkInfosByTag(TAG)).stream()
+                .filter(job -> !job.getState().isFinished()).map(ImportJobs::source).collect(Collectors.toSet());
+    }
+
+    /** Persist an individual sync request before reporting it queued to the UI.
+     * The same unique-work name keeps repeated taps from creating duplicate refresh jobs.
+     */
+    public static void syncAndWait(Context context, Playlist playlist) throws IOException {
+        await(WorkManager.getInstance(context).enqueueUniqueWork(
+                "audiopile-sync:" + ImportIds.hash(playlist.url()), ExistingWorkPolicy.KEEP,
+                request(playlist, false, java.util.UUID.randomUUID().toString(), System.currentTimeMillis()))
+                .getResult());
+    }
+
+    private static <T> T await(com.google.common.util.concurrent.ListenableFuture<T> result) throws IOException {
+        try {
+            return result.get(5, TimeUnit.SECONDS);
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IOException("The playlist action was interrupted.", exception);
+        } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException exception) {
+            throw new IOException("Unable to confirm download queue status.", exception);
         }
     }
 

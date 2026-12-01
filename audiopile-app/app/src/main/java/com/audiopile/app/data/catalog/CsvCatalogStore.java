@@ -82,6 +82,34 @@ public final class CsvCatalogStore implements CatalogStore {
         return result;
     }
 
+    /** Remove one source and all its occurrences while preserving other playlists.
+     * Restore song rows if the second portable-file write fails.
+     */
+    @Override public synchronized void deletePlaylist(String url) throws IOException {
+        if (!playlists.containsKey(url)) return;
+        Map<String, CatalogPlaylist> updatedPlaylists = new LinkedHashMap<>(playlists);
+        Map<String, CatalogSong> updatedSongs = new LinkedHashMap<>(songs);
+        updatedPlaylists.remove(url);
+        updatedSongs.values().removeIf(song -> song.playlistUrl().equals(url));
+        writeSongs(updatedSongs, updatedPlaylists);
+        try {
+            List<Map<String, String>> rows = new ArrayList<>();
+            for (CatalogPlaylist playlist : updatedPlaylists.values()) rows.add(CatalogColumns.row(playlist));
+            files.write(PLAYLIST_FILE, CsvCodec.write(CatalogColumns.PLAYLISTS, rows));
+        } catch (IOException | RuntimeException exception) {
+            try {
+                writeSongs(songs, playlists);
+            } catch (IOException | RuntimeException recovery) {
+                exception.addSuppressed(recovery);
+            }
+            throw exception;
+        }
+        playlists.clear();
+        playlists.putAll(updatedPlaylists);
+        songs.clear();
+        songs.putAll(updatedSongs);
+    }
+
     @Override public synchronized Map<String, Integer> songCounts() {
         Map<String, Integer> counts = new LinkedHashMap<>();
         for (CatalogSong song : songs.values()) counts.merge(song.playlistUrl(), 1, Integer::sum);
