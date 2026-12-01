@@ -2,11 +2,14 @@ package com.audiopile.app.ui.playlist;
 
 import android.view.LayoutInflater;
 import android.view.MotionEvent;
+import android.view.View;
 import android.view.ViewGroup;
 
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
+import androidx.appcompat.widget.PopupMenu;
 
+import com.audiopile.app.R;
 import com.audiopile.app.data.model.PlaylistEntry;
 import com.audiopile.app.databinding.ItemRecommendationsFooterBinding;
 import com.audiopile.app.databinding.ItemSongBinding;
@@ -19,6 +22,8 @@ public final class SongAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
     public interface Listener {
         void onRemoveRequested(int position, PlaylistEntry entry);
         void onDragRequested(RecyclerView.ViewHolder holder);
+        void onShareRequested(PlaylistEntry entry);
+        void onOpenFolderRequested(PlaylistEntry entry);
     }
 
     private static final int VIEW_TYPE_SONG = 1;
@@ -26,9 +31,11 @@ public final class SongAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
 
     private final List<PlaylistEntry> entries = new ArrayList<>();
     private final Listener listener;
+    private final boolean editable;
 
-    public SongAdapter(Listener listener) {
+    public SongAdapter(Listener listener, boolean editable) {
         this.listener = listener;
+        this.editable = editable;
     }
 
     public void submitEntries(List<PlaylistEntry> updatedEntries) {
@@ -38,7 +45,7 @@ public final class SongAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
     }
 
     public boolean move(int fromPosition, int toPosition) {
-        if (!isSongPosition(fromPosition) || !isSongPosition(toPosition)) {
+        if (!editable || !isSongPosition(fromPosition) || !isSongPosition(toPosition)) {
             return false;
         }
         Collections.swap(entries, fromPosition, toPosition);
@@ -89,7 +96,7 @@ public final class SongAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
             super(binding.getRoot());
             this.binding = binding;
             binding.dragHandle.setOnTouchListener((view, event) -> {
-                if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                if (editable && event.getActionMasked() == MotionEvent.ACTION_DOWN) {
                     listener.onDragRequested(this);
                     return true;
                 }
@@ -100,9 +107,26 @@ public final class SongAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
         void bind(PlaylistEntry entry, int position) {
             binding.trackNumber.setText(Integer.toString(position + 1));
             binding.title.setText(entry.getTitle());
-            binding.path.setText(entry.getPath());
-            binding.deleteButton.setOnClickListener(
-                    view -> listener.onRemoveRequested(getBindingAdapterPosition(), entry));
+            binding.artist.setText(entry.getArtist());
+            binding.artist.setVisibility(entry.getArtist().isBlank() ? View.GONE : View.VISIBLE);
+            binding.dragHandle.setVisibility(editable ? View.VISIBLE : View.GONE);
+            binding.songMenu.setVisibility(editable ? View.VISIBLE : View.GONE);
+            binding.songMenu.setOnClickListener(editable ? view -> showMenu(entry) : null);
+        }
+
+        private void showMenu(PlaylistEntry entry) {
+            PopupMenu menu = new PopupMenu(binding.getRoot().getContext(), binding.songMenu);
+            menu.inflate(R.menu.song_actions);
+            menu.setOnMenuItemClickListener(item -> {
+                int position = getBindingAdapterPosition();
+                if (!isSongPosition(position) || !entries.get(position).getPath().equals(entry.getPath())) return false;
+                if (item.getItemId() == R.id.action_share_song) listener.onShareRequested(entry);
+                else if (item.getItemId() == R.id.action_open_song_folder) listener.onOpenFolderRequested(entry);
+                else if (item.getItemId() == R.id.action_remove_song) listener.onRemoveRequested(position, entry);
+                else return false;
+                return true;
+            });
+            menu.show();
         }
     }
 

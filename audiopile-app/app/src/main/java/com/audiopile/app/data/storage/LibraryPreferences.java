@@ -10,6 +10,7 @@ import com.audiopile.app.data.catalog.CatalogStores;
 public final class LibraryPreferences {
     private static final String PREFERENCES_NAME = "audiopile_preferences";
     private static final String KEY_LIBRARY_ROOT = "library_root_uri";
+    private static final String KEY_REMOVED_DOWNLOADS = "removed_download_jobs";
 
     private final SharedPreferences preferences;
     private final Context appContext;
@@ -73,5 +74,18 @@ public final class LibraryPreferences {
     public void setMaxParallelDownloads(int maximum) {
         preferences.edit().putInt("max_parallel_downloads",
                 com.audiopile.app.importing.DownloadBatches.limit(maximum)).apply();
+    }
+
+    public java.util.Set<String> getRemovedDownloadJobs() {
+        return java.util.Set.copyOf(preferences.getStringSet(KEY_REMOVED_DOWNLOADS, java.util.Set.of()));
+    }
+
+    /** Persist removal by logical job identity so older retry attempts cannot reappear.
+     * Undo removes the identity from this set without changing WorkManager or library files.
+     */
+    public void setDownloadJobRemoved(String identity, boolean removed) {
+        java.util.Set<String> identities = new java.util.HashSet<>(getRemovedDownloadJobs());
+        if (removed) identities.add(identity); else identities.remove(identity);
+        preferences.edit().putStringSet(KEY_REMOVED_DOWNLOADS, identities).apply();
     }
 }

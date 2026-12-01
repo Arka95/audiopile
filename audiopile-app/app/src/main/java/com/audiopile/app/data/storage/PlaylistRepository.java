@@ -35,6 +35,7 @@ import java.util.Set;
  * does not persist playlist membership, ordering, or mutations anywhere else.
  */
 public final class PlaylistRepository {
+    public record AudioLocation(Uri audioUri, Uri folderUri, String mimeType) {}
     private static final Set<String> AUDIO_EXTENSIONS = Set.of(
             "mp3", "m4a", "aac", "flac", "wav", "ogg", "opus", "wma", "alac", "ape", "dsf");
 
@@ -197,20 +198,51 @@ public final class PlaylistRepository {
         }
     }
 
-    private PlaylistEntry entryWithTags(String path) {
-        String normalized = path.replace('\\', '/');
-        if (!normalized.regionMatches(true, 0, "../Music/", 0, "../Music/".length())) return PlaylistEntry.fromPath(path);
-        String[] parts = normalized.substring("../Music/".length()).split("/");
+    /** Resolve an audio file and its actual containing SAF directory inside the granted Music tree.
+     * Share and folder intents use these content URIs rather than exposing filesystem paths.
+     */
+    public AudioLocation resolveAudio(String path) throws StorageException {
         try {
-            DocumentFile file = requireChildDirectory("Music", false);
-            for (String part : parts) {
-                if (part.isBlank() || part.equals("..") || part.equals(".")) return PlaylistEntry.fromPath(path);
-                file = findChildIgnoreCase(file, part);
-                if (file == null) return PlaylistEntry.fromPath(path);
-            }
+            DocumentFile file = musicFile(path);
+            DocumentFile parent = file.getParentFile();
+            if (parent == null) throw new StorageException("The containing music folder is unavailable.");
+            String mime = file.getType();
+            return new AudioLocation(file.getUri(), parent.getUri(),
+                    mime != null && mime.startsWith("audio/") ? mime : "audio/*");
+        } catch (SecurityException exception) {
+            throw new StorageException("Audiopile no longer has access to this audio file.", exception);
+        }
+    }
+
+    static List<String> musicSegments(String path) throws StorageException {
+        String normalized = path.replace('\\', '/');
+        if (!normalized.regionMatches(true, 0, "../Music/", 0, "../Music/".length())) {
+            throw new StorageException("The audio file must be inside the library Music folder.");
+        }
+        List<String> parts = List.of(normalized.substring("../Music/".length()).split("/", -1));
+        if (parts.stream().anyMatch(part -> part.isBlank() || part.equals(".") || part.equals(".."))) {
+            throw new StorageException("The audio path is invalid.");
+        }
+        return parts;
+    }
+
+    private DocumentFile musicFile(String path) throws StorageException {
+        List<String> parts = musicSegments(path);
+        DocumentFile file = requireChildDirectory("Music", false);
+        for (String part : parts) {
+            file = findChildIgnoreCase(file, part);
+            if (file == null) throw new StorageException("The audio file is unavailable.");
+        }
+        if (!file.isFile() || !file.canRead()) throw new StorageException("The audio file cannot be read.");
+        return file;
+    }
+
+    private PlaylistEntry entryWithTags(String path) {
+        try {
+            DocumentFile file = musicFile(path);
             Mp3Metadata.Tags tags = readTags(file);
             return new PlaylistEntry(path, tags.title(), tags.artist(), -1);
-        } catch (StorageException exception) {
+        } catch (StorageException | SecurityException exception) {
             return PlaylistEntry.fromPath(path);
         }
     }

@@ -4,7 +4,10 @@ import android.content.Intent;
 import android.content.res.Configuration;
 import android.net.Uri;
 import android.os.Bundle;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
 
 import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultLauncher;
@@ -15,23 +18,25 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.view.GravityCompat;
 import androidx.lifecycle.ViewModelProvider;
+import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.recyclerview.widget.LinearLayoutManager;
-
-import com.audiopile.app.R;
-import com.audiopile.app.data.model.PlaylistSummary;
-import com.audiopile.app.databinding.ActivityMainBinding;
-import com.audiopile.app.ui.common.UiState;
-import com.audiopile.app.ui.common.ScreenInsets;
-import com.audiopile.app.ui.playlist.PlaylistActivity;
-import com.google.android.material.snackbar.Snackbar;
-import com.google.android.material.tabs.TabLayout;
-import com.audiopile.app.AudiopileApplication;
-import com.audiopile.app.data.catalog.CatalogStores;
-import com.audiopile.app.data.storage.LibraryPreferences;
-import com.audiopile.app.importing.Playlist;
-import com.audiopile.app.jobs.ImportJobs;
 import androidx.work.WorkInfo;
 import androidx.work.WorkManager;
+
+import com.audiopile.app.AudiopileApplication;
+import com.audiopile.app.R;
+import com.audiopile.app.data.model.PlaylistSummary;
+import com.audiopile.app.data.storage.LibraryPreferences;
+import com.audiopile.app.databinding.ActivityMainBinding;
+import com.audiopile.app.databinding.DialogAddDownloadBinding;
+import com.audiopile.app.importing.Playlist;
+import com.audiopile.app.jobs.ImportJobs;
+import com.audiopile.app.ui.common.ScreenInsets;
+import com.audiopile.app.ui.common.UiState;
+import com.audiopile.app.ui.playlist.PlaylistActivity;
+import com.audiopile.app.ui.settings.SettingsActivity;
+import com.google.android.material.snackbar.Snackbar;
+import com.google.android.material.tabs.TabLayout;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -40,6 +45,8 @@ public final class MainActivity extends AppCompatActivity {
     private ActivityMainBinding binding;
     private MainViewModel viewModel;
     private PlaylistAdapter adapter;
+    private DownloadJobAdapter downloadJobs;
+    private List<WorkInfo> downloadWork = List.of();
     private ActionBarDrawerToggle drawerToggle;
     private boolean jobsLoaded;
     private boolean unfinishedJobs;
@@ -64,9 +71,9 @@ public final class MainActivity extends AppCompatActivity {
         setupActions();
         observePlaylists();
         setupBackNavigation();
-        renderDirectoryStatus();
+        renderPlaylistHeader();
         setupDownloads();
-        observeSettings();
+        observeRemoteSync();
         if (getIntent().getBooleanExtra("show_downloads", false)) binding.tabs.selectTab(binding.tabs.getTabAt(1));
         if (savedInstanceState == null) acceptShare(getIntent());
     }
@@ -109,12 +116,8 @@ public final class MainActivity extends AppCompatActivity {
                 showAboutDialog();
                 return true;
             }
-            if (itemId == R.id.nav_backend) {
-                chooseBackend();
-                return true;
-            }
-            if (itemId == R.id.nav_parallel_downloads) {
-                chooseParallelDownloads();
+            if (itemId == R.id.nav_settings) {
+                startActivity(new Intent(this, SettingsActivity.class));
                 return true;
             }
             return itemId == R.id.nav_home;
@@ -142,7 +145,20 @@ public final class MainActivity extends AppCompatActivity {
 
     private void setupActions() {
         binding.sortButton.setEnabled(false);
-        binding.chooseDirectoryButton.setOnClickListener(view -> launchDirectoryPicker());
+        binding.playlistSourceBar.setOnClickListener(view -> viewModel.togglePlaylistSource());
+        binding.playlistSourceBar.setOnTouchListener((view, event) -> {
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                view.setPressed(true);
+                view.getParent().requestDisallowInterceptTouchEvent(true);
+            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                view.setPressed(false);
+                view.getParent().requestDisallowInterceptTouchEvent(false);
+                if (action == MotionEvent.ACTION_UP) view.performClick();
+            }
+            return true;
+        });
+        binding.syncPlaylistsButton.setOnClickListener(view -> viewModel.refreshRemotePlaylists());
         binding.sortButton.setOnClickListener(view -> {
             viewModel.toggleSort();
             updateSortButton();
@@ -165,21 +181,22 @@ public final class MainActivity extends AppCompatActivity {
             if (state.getStatus() == UiState.Status.ERROR && state.getMessage() != null) {
                 Snackbar.make(binding.getRoot(), state.getMessage(), Snackbar.LENGTH_LONG).show();
             }
-            renderDirectoryStatus();
+            renderPlaylistHeader();
             updateSortButton();
         });
     }
 
-    private void renderDirectoryStatus() {
-        if (viewModel.isConfigured()) {
-            binding.directoryStatus.setText(getString(
-                    R.string.library_configured,
-                    viewModel.getLibraryDisplayName()));
-            binding.chooseDirectoryButton.setText(R.string.change_directory);
-        } else {
-            binding.directoryStatus.setText(R.string.library_not_configured);
-            binding.chooseDirectoryButton.setText(R.string.choose_directory);
-        }
+    private void renderPlaylistHeader() {
+        boolean remote = viewModel.isShowingRemotePlaylists();
+        binding.playlistSourceTitle.setText(remote ? R.string.remote_playlists : R.string.local_playlists);
+        binding.playlistSourceBar.setContentDescription(getString(
+                remote ? R.string.show_local_playlists : R.string.show_remote_playlists));
+        binding.emptyTitle.setText(remote ? R.string.no_remote_playlists : R.string.no_playlists);
+        binding.emptyDetail.setText(remote ? R.string.no_remote_playlists_detail : R.string.no_playlists_detail);
+        binding.sortButton.setContentDescription(getString(
+                remote ? R.string.sort_remote_playlists : R.string.sort_playlists));
+        binding.syncPlaylistsButton.setEnabled(viewModel.isConfigured() && !viewModel.isPreparingSync());
+        binding.syncPlaylistsButton.setAlpha(binding.syncPlaylistsButton.isEnabled() ? 1f : 0.38f);
     }
 
     private void updateSortButton() {
@@ -189,7 +206,7 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     private void launchDirectoryPicker() {
-        if (viewModel.isChangingSettings() || (viewModel.isConfigured() && (!jobsLoaded || unfinishedJobs))) {
+        if (viewModel.isConfigured() && (!jobsLoaded || unfinishedJobs)) {
             Snackbar.make(binding.getRoot(), R.string.configuration_locked, Snackbar.LENGTH_LONG).show();
             return;
         }
@@ -203,7 +220,7 @@ public final class MainActivity extends AppCompatActivity {
         int flags = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
         java.util.concurrent.locks.ReentrantLock lock =
                 ((AudiopileApplication) getApplication()).getLibraryConfigurationLock();
-        if (viewModel.isChangingSettings() || !lock.tryLock()) {
+        if (!lock.tryLock()) {
             Snackbar.make(binding.getRoot(), R.string.configuration_locked, Snackbar.LENGTH_LONG).show();
             return;
         }
@@ -222,11 +239,28 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     private void openPlaylist(PlaylistSummary playlist) {
-        Intent intent = PlaylistActivity.createIntent(
-                this,
-                playlist.getDocumentUri(),
-                playlist.getName());
+        Intent intent = playlist.isRemote()
+                ? PlaylistActivity.createRemoteIntent(this, playlist.getRemotePlaylist())
+                : PlaylistActivity.createIntent(this, playlist.getDocumentUri(), playlist.getName());
         startActivity(intent);
+    }
+
+    private void observeRemoteSync() {
+        viewModel.getSyncRequests().observe(this, event -> {
+            UiState<List<Playlist>> state = event == null ? null : event.consume();
+            if (state == null) return;
+            renderPlaylistHeader();
+            if (state.getStatus() == UiState.Status.SUCCESS) {
+                if (state.getData().isEmpty()) {
+                    Snackbar.make(binding.getRoot(), R.string.no_remote_sync, Snackbar.LENGTH_LONG).show();
+                } else {
+                    ImportJobs.sync(this, state.getData());
+                    showQueuedDownloads(getString(R.string.remote_sync_queued));
+                }
+            } else if (state.getStatus() == UiState.Status.ERROR) {
+                Snackbar.make(binding.getRoot(), state.getMessage(), Snackbar.LENGTH_LONG).show();
+            }
+        });
     }
 
     private void showAboutDialog() {
@@ -246,34 +280,95 @@ public final class MainActivity extends AppCompatActivity {
 
     private void setupDownloads() {
         WorkManager manager = WorkManager.getInstance(this);
-        DownloadJobAdapter jobs = new DownloadJobAdapter(new DownloadJobAdapter.Actions() {
+        LibraryPreferences preferences = new LibraryPreferences(this);
+        DownloadJobAdapter.Actions actions = new DownloadJobAdapter.Actions() {
             @Override public void cancel(WorkInfo job) { manager.cancelWorkById(job.getId()); }
-            @Override public void retry(WorkInfo job, boolean failedOnly) {
-                ImportJobs.retry(MainActivity.this, job, failedOnly);
+            @Override public void retry(WorkInfo job) {
+                ImportJobs.retry(MainActivity.this, job);
             }
-        });
+            @Override public void remove(WorkInfo job) { removeDownload(job, preferences); }
+        };
+        downloadJobs = new DownloadJobAdapter(actions);
         binding.jobsList.setLayoutManager(new LinearLayoutManager(this));
-        binding.jobsList.setAdapter(jobs);
+        binding.jobsList.setAdapter(downloadJobs);
+        binding.addDownloadButton.setOnClickListener(view -> showAddDownloadDialog());
+        new ItemTouchHelper(new DownloadJobSwipeCallback(downloadJobs, actions,
+                job -> ImportJobs.canRemove(downloadWork, job))).attachToRecyclerView(binding.jobsList);
         manager.getWorkInfosByTagLiveData(ImportJobs.TAG).observe(this, work -> {
+            downloadWork = List.copyOf(work);
             jobsLoaded = true;
             boolean previouslyActive = unfinishedJobs;
             unfinishedJobs = work.stream().anyMatch(job -> !job.getState().isFinished());
-            List<WorkInfo> sorted = new ArrayList<>(ImportJobs.latestAttempts(work));
-            sorted.sort(java.util.Comparator.comparing((WorkInfo job) -> job.getState().isFinished())
-                    .thenComparing(ImportJobs::created, java.util.Comparator.reverseOrder()));
-            jobs.submitList(sorted);
+            renderDownloadJobs(preferences);
             if (previouslyActive && !unfinishedJobs && viewModel.isConfigured()) viewModel.refresh();
         });
         binding.tabs.addOnTabSelectedListener(new TabLayout.OnTabSelectedListener() {
             @Override public void onTabSelected(TabLayout.Tab tab) {
                 boolean downloads = tab.getPosition() == 1;
                 binding.playlistsContent.setVisibility(downloads ? View.GONE : View.VISIBLE);
-                binding.jobsHint.setVisibility(downloads ? View.VISIBLE : View.GONE);
-                binding.jobsList.setVisibility(downloads ? View.VISIBLE : View.GONE);
+                binding.downloadsContent.setVisibility(downloads ? View.VISIBLE : View.GONE);
             }
             @Override public void onTabUnselected(TabLayout.Tab tab) {}
             @Override public void onTabReselected(TabLayout.Tab tab) {}
         });
+    }
+
+    private void renderDownloadJobs(LibraryPreferences preferences) {
+        List<WorkInfo> sorted = new ArrayList<>(ImportJobs.visibleAttempts(
+                downloadWork, preferences.getRemovedDownloadJobs()));
+        sorted.sort(java.util.Comparator.comparing((WorkInfo job) -> job.getState().isFinished())
+                .thenComparing(ImportJobs::created, java.util.Comparator.reverseOrder()));
+        downloadJobs.submitList(sorted);
+    }
+
+    /** Remove a finished logical record from the UI while retaining work history and all files.
+     * Persist the choice immediately and allow the snackbar action to restore its tile.
+     */
+    private void removeDownload(WorkInfo job, LibraryPreferences preferences) {
+        if (!ImportJobs.canRemove(downloadWork, job)) {
+            renderDownloadJobs(preferences);
+            return;
+        }
+        String identity = ImportJobs.identity(job);
+        preferences.setDownloadJobRemoved(identity, true);
+        renderDownloadJobs(preferences);
+        Snackbar.make(binding.downloadsContent, R.string.download_record_removed, Snackbar.LENGTH_LONG)
+                .setAction(R.string.undo, view -> {
+                    preferences.setDownloadJobRemoved(identity, false);
+                    renderDownloadJobs(preferences);
+                }).show();
+    }
+
+    /** Validate pasted playlist links while keeping invalid input available for correction.
+     * Valid links enter the same background queue as links received through Android sharing.
+     */
+    private void showAddDownloadDialog() {
+        DialogAddDownloadBinding form = DialogAddDownloadBinding.inflate(getLayoutInflater());
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(R.string.add_download)
+                .setView(form.getRoot())
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.download, null)
+                .create();
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            CharSequence text = form.playlistLink.getText();
+            List<Playlist> playlists = ((AudiopileApplication) getApplication())
+                    .getPlaylistImporters().fromText(List.of(text == null ? "" : text));
+            if (playlists.isEmpty()) {
+                form.getRoot().setError(getString(R.string.invalid_share));
+                return;
+            }
+            dialog.dismiss();
+            queueDownloads(playlists);
+        });
+        form.playlistLink.setOnEditorActionListener((view, action, event) -> {
+            if (action != EditorInfo.IME_ACTION_DONE) return false;
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+            return true;
+        });
+        form.playlistLink.requestFocus();
+        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
     }
 
     private void acceptShare(Intent intent) {
@@ -299,58 +394,29 @@ public final class MainActivity extends AppCompatActivity {
             Snackbar.make(binding.getRoot(), R.string.invalid_share, Snackbar.LENGTH_LONG).show();
             return;
         }
-        ImportJobs.enqueue(this, urls, false);
+        queueDownloads(urls);
+    }
+
+    /** Queue validated playlists with the same permissions and storage prompts for every entry point.
+     * WorkManager retains responsibility for execution, progress and retry identity.
+     */
+    private void queueDownloads(List<Playlist> playlists) {
+        ImportJobs.enqueue(this, playlists, false);
+        showQueuedDownloads(getString(R.string.jobs_queued, playlists.size()));
+    }
+
+    private void showQueuedDownloads(String message) {
         binding.tabs.selectTab(binding.tabs.getTabAt(1));
-        Snackbar.make(binding.getRoot(), getString(R.string.jobs_queued, urls.size()), Snackbar.LENGTH_LONG).show();
+        Snackbar.make(binding.downloadsContent, message, Snackbar.LENGTH_LONG).show();
         if (android.os.Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
                 != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS);
         }
         if (!viewModel.isConfigured()) {
-            Snackbar.make(binding.getRoot(), R.string.library_not_configured, Snackbar.LENGTH_LONG)
+            Snackbar.make(binding.downloadsContent, R.string.library_not_configured, Snackbar.LENGTH_LONG)
                     .setAction(R.string.choose_directory, view -> launchDirectoryPicker()).show();
         }
-    }
-
-    private void chooseBackend() {
-        if (!jobsLoaded || unfinishedJobs || viewModel.isChangingSettings()) {
-            Snackbar.make(binding.getRoot(), R.string.configuration_locked, Snackbar.LENGTH_LONG).show();
-            return;
-        }
-
-        CatalogStores.Backend current = new LibraryPreferences(this).getBackend();
-        new AlertDialog.Builder(this).setTitle(R.string.catalog_backend)
-                .setSingleChoiceItems(new String[]{getString(R.string.backend_sqlite), getString(R.string.backend_csv)},
-                        current == CatalogStores.Backend.SQLITE ? 0 : 1, (dialog, choice) -> {
-                            dialog.dismiss();
-                            CatalogStores.Backend selected = choice == 0 ? CatalogStores.Backend.SQLITE : CatalogStores.Backend.CSV;
-                            if (selected != current) viewModel.changeBackend(selected);
-                        }).setNegativeButton(android.R.string.cancel, null).show();
-    }
-
-    private void chooseParallelDownloads() {
-        LibraryPreferences preferences = new LibraryPreferences(this);
-        String[] choices = new String[com.audiopile.app.importing.DownloadBatches.HARD_MAX];
-        for (int index = 0; index < choices.length; index++) choices[index] = Integer.toString(index + 1);
-        new AlertDialog.Builder(this).setTitle(R.string.max_parallel_downloads)
-                .setSingleChoiceItems(choices, preferences.getMaxParallelDownloads() - 1, (dialog, selected) -> {
-                    preferences.setMaxParallelDownloads(selected + 1);
-                    dialog.dismiss();
-                    Snackbar.make(binding.getRoot(), R.string.parallel_downloads_detail, Snackbar.LENGTH_LONG).show();
-                }).setNegativeButton(android.R.string.cancel, null).show();
-    }
-
-    private void observeSettings() {
-        viewModel.getSettings().observe(this, state -> {
-            int message = switch (state.getStatus()) {
-                case LOADING -> R.string.backend_updating;
-                case SUCCESS -> R.string.backend_updated;
-                case ERROR -> R.string.backend_failed;
-                default -> 0;
-            };
-            if (message != 0) Snackbar.make(binding.getRoot(), message, Snackbar.LENGTH_LONG).show();
-        });
     }
 
     @Override

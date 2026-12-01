@@ -1,6 +1,7 @@
 package com.audiopile.app.data.catalog;
 
 import com.audiopile.app.importing.RemoteTrack;
+import com.audiopile.app.importing.PlaylistType;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -9,7 +10,8 @@ import java.util.Map;
 /** Stable Python-compatible CSV columns plus Android checkpoint fields for both backends. */
 public final class CatalogColumns {
     public static final List<String> PLAYLISTS = List.of(
-            "playlist_name", "playlist_url", "document_uri", "count_verified", "expected_count", "updated_at");
+            "playlist_name", "playlist_url", "document_uri", "count_verified", "expected_count", "updated_at",
+            "playlist_type");
     public static final List<String> SONGS = List.of(
             "song_id", "song_title", "artist_name", "album_name", "playlist_name",
             "playlist_position", "duration", "song_url", "playlist_url", "source_profile",
@@ -21,7 +23,7 @@ public final class CatalogColumns {
     public static Map<String, String> row(CatalogPlaylist playlist) {
         return ordered(PLAYLISTS, List.of(playlist.name(), playlist.url(), playlist.documentUri(),
                 Boolean.toString(playlist.countVerified()), Integer.toString(playlist.expectedCount()),
-                Long.toString(playlist.updatedAt())));
+                Long.toString(playlist.updatedAt()), playlist.type().name()));
     }
 
     public static Map<String, String> row(CatalogSong song, String playlistName) {
@@ -36,7 +38,17 @@ public final class CatalogColumns {
     public static CatalogPlaylist playlist(Map<String, String> row) {
         return new CatalogPlaylist(value(row, "playlist_url"), value(row, "playlist_name"),
                 value(row, "document_uri"), Boolean.parseBoolean(value(row, "count_verified")),
-                (int) number(row, "expected_count", -1), number(row, "updated_at", 0));
+                (int) number(row, "expected_count", -1), number(row, "updated_at", 0), playlistType(row));
+    }
+
+    private static PlaylistType playlistType(Map<String, String> row) {
+        try {
+            PlaylistType stored = PlaylistType.valueOf(value(row, "playlist_type"));
+            if (stored != PlaylistType.UNKNOWN) return stored;
+        } catch (IllegalArgumentException ignored) {
+            // Legacy files have no provider column; newer unknown values remain readable.
+        }
+        return CatalogPlaylist.inferType(value(row, "playlist_url"));
     }
 
     /** Read Python rows as pending imports when Android-specific columns are absent.

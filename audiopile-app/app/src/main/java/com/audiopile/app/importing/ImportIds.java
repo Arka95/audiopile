@@ -23,14 +23,23 @@ public final class ImportIds {
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256")
                     .digest(value.getBytes(StandardCharsets.UTF_8));
-            StringBuilder result = new StringBuilder();
-            for (byte item : digest) {
-                result.append(String.format(Locale.ROOT, "%02x", item & 0xff));
-            }
-            return result.toString();
+            return hex(digest);
         } catch (NoSuchAlgorithmException exception) {
             throw new IllegalStateException("SHA-256 is unavailable.", exception);
         }
+    }
+
+    /** Encode provider-native IDs losslessly for case-folding portable catalog readers.
+     * Provider namespaces prevent collisions while the original video/song URL remains readable.
+     */
+    public static String providerSongId(PlaylistType provider, String nativeId) {
+        return provider.name().toLowerCase(Locale.ROOT) + ":" + hex(nativeId.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static String hex(byte[] bytes) {
+        StringBuilder result = new StringBuilder();
+        for (byte item : bytes) result.append(String.format(Locale.ROOT, "%02x", item & 0xff));
+        return result.toString();
     }
 
     /** Reproduce Python json.dumps((title, artist, album, song_id)) hashing.

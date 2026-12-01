@@ -1,4 +1,11 @@
-package com.audiopile.app.importing;
+package com.audiopile.app.importing.providers.apple;
+
+import com.audiopile.app.importing.Playlist;
+import com.audiopile.app.importing.PlaylistImporter;
+import com.audiopile.app.importing.PlaylistPageReader;
+import com.audiopile.app.importing.PlaylistType;
+import com.audiopile.app.importing.RemotePlaylist;
+import com.audiopile.app.importing.SongRetryHandler;
 
 /** Apple-specific importer delegates transport and adapts public metadata to canonical records. */
 public final class AppleMusicPlaylistImporter extends PlaylistImporter {

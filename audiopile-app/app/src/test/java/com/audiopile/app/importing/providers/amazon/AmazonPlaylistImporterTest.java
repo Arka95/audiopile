@@ -1,4 +1,6 @@
-package com.audiopile.app.importing;
+package com.audiopile.app.importing.providers.amazon;
+
+import com.audiopile.app.importing.RemotePlaylist;
 
 import org.json.JSONArray;
 import org.json.JSONObject;

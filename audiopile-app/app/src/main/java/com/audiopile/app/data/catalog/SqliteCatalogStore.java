@@ -57,6 +57,17 @@ public final class SqliteCatalogStore implements CatalogStore {
         return result;
     }
 
+    @Override public synchronized Map<String, Integer> songCounts() throws IOException {
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        try (Cursor cursor = helper.getReadableDatabase().rawQuery(
+                "SELECT playlist_url, COUNT(*) FROM songs GROUP BY playlist_url", null)) {
+            while (cursor.moveToNext()) counts.put(cursor.getString(0), cursor.getInt(1));
+            return counts;
+        } catch (SQLiteException exception) {
+            throw new IOException("Unable to count catalog songs.", exception);
+        }
+    }
+
     @Override public synchronized void putSong(CatalogSong song) throws IOException {
         try {
             CatalogPlaylist playlist = playlist(song.playlistUrl());
@@ -153,7 +164,7 @@ public final class SqliteCatalogStore implements CatalogStore {
 
     private static final class Helper extends SQLiteOpenHelper {
         private Helper(Context context, String name) {
-            super(context, name, null, 1);
+            super(context, name, null, 2);
         }
 
         @Override public void onConfigure(SQLiteDatabase database) {
@@ -169,7 +180,18 @@ public final class SqliteCatalogStore implements CatalogStore {
         }
 
         @Override public void onUpgrade(SQLiteDatabase database, int oldVersion, int newVersion) {
-            throw new SQLiteException("An explicit catalog migration is required.");
+            if (oldVersion < 2) {
+                database.execSQL("ALTER TABLE playlists ADD COLUMN playlist_type TEXT NOT NULL DEFAULT ''");
+                try (Cursor cursor = database.query("playlists", new String[]{"playlist_url"},
+                        null, null, null, null, null)) {
+                    while (cursor.moveToNext()) {
+                        String url = cursor.getString(0);
+                        ContentValues values = new ContentValues();
+                        values.put("playlist_type", CatalogPlaylist.inferType(url).name());
+                        database.update("playlists", values, "playlist_url=?", new String[]{url});
+                    }
+                }
+            }
         }
 
         private static String schema(String table, List<String> fields, String primary, String extra) {

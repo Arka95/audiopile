@@ -14,10 +14,12 @@ Light and dark themes use the launcher's green palette.
 ## Set up the library
 
 1. The default root is **Internal storage/Audiopile**, matched case-insensitively.
-   Existing folder access is reused automatically. On a fresh install, tap
-   **Allow folder access** once and grant Android access to that folder.
-2. Share a direct public Amazon Music, Apple Music or Spotify playlist link to
-   Audiopile. Spotify imports the publicly exposed songs and identifies partial lists.
+   Existing folder access is reused automatically. On a fresh install, open
+   **Settings > Library location**, tap **Allow folder access** and grant Android
+   access to that folder.
+2. Share a direct public Amazon Music, Apple Music, Spotify or YouTube Music
+   playlist link to Audiopile. Imports identify partial lists when only some
+   source songs are available.
 3. Open **Downloads** to follow the queue, cancel a job, or retry its failed songs.
    One share can contain multiple links; each distinct playlist becomes a job.
 
@@ -104,9 +106,10 @@ See the [Musicolet overview](https://krosbits.in/musicolet/) and the
 | Amazon Music | Direct public `music.amazon.in/playlists/...`, `music.amazon.com/user-playlists/...` and supported regional music.amazon hosts | Rendered playlist rows supply song IDs, titles, artists, albums, positions and available durations. |
 | Apple Music | Direct public `music.apple.com/<storefront>/playlist/<name>/pl...` links | Embedded public track data supplies the same fields; incomplete known-count lists fail before downloads. |
 | Spotify | Direct public `open.spotify.com/playlist/<id>` links, including locale-prefixed and embed URLs | Public page metadata and, when needed, the same playlist's embed supply ordered tracks. Capped lists import the available songs and retain the reported total; embed-only tracks can lack album tags. |
+| YouTube / YouTube Music | Public `youtube.com/playlist?list=<id>` and `music.youtube.com/playlist?list=<id>` links, including video links with a playlist `list` parameter | Flat yt-dlp metadata supplies ordered videos and available attribution. Unavailable entries are skipped; known source totals are retained, and the original video is preferred for download. |
 
 Each provider has its own extractor behind a shared interface. All produce the
-same Audiopile track model before catalog lookup, YouTube matching, downloads,
+same Audiopile track model before catalog lookup, source-video selection or YouTube matching, downloads,
 tagging and M3U publication. The desktop playlist scanner currently imports
 Amazon Music; its downloader can consume the portable CSVs exported by Android.
 
@@ -115,6 +118,12 @@ Spotify can expose only a preview even for a public playlist. For example, a
 Audiopile imports the 100 exposed songs and identifies the playlist as partial:
 100 of 200 songs available. If the embed is unavailable, the valid public-page
 list can still be imported. Spotify login/API integration is not configured.
+
+For YouTube Music, copy the playlist's link, such as
+`https://music.youtube.com/playlist?list=PL5dCVHASbhlwRX3zJdl20Q5MHEpnfayEO`.
+The `list` parameter identifies the playlist; the Music homepage alone cannot
+select one. Private or deleted videos are omitted, repeated available videos
+retain their playlist positions, and an unknown source total remains unverified.
 
 ## File formats and metadata conventions
 
@@ -149,7 +158,20 @@ The retry attempt updates the **same Downloads tile**. Only partially or fully
 failed jobs offer retry; successful and cancelled jobs do not. Sharing a link
 again deliberately creates a separate job.
 
-The drawer's **Max parallel downloads** setting accepts **1-10**, with a default
+To start an import inside the app, open **Downloads**, tap the floating **+**,
+paste a public playlist link and tap **Download**. Invalid links remain editable.
+This uses the same provider detection, job queue and permission handling as
+Android sharing.
+
+Swipe **right** on an eligible failed tile to retry using the same logical
+record. Swipe **left** on a completed, failed or cancelled tile to remove its
+record from Downloads; **Undo** restores it. Removal persists across restarts
+and never deletes audio, playlists or catalog checkpoints. Active tiles cannot
+be removed.
+
+Open **Settings** from the drawer for the library location, catalog backend and
+parallel download limit. The drawer uses the same Audiopile icon as the launcher.
+**Max parallel downloads** accepts **1-10**, with a default
 of **3**, and applies to the next job. Unique songs run in bounded batches; the
 entire batch finishes before another starts. Repeated occurrences share one
 download. Playlist jobs remain queued one at a time. Higher limits need enough
@@ -167,15 +189,35 @@ Android background/battery restrictions can affect execution.
 
 ## Playlists and persistence
 
-**Playlists** lists M3U/M3U8 documents with filename sorting. Open a playlist to
-add local tracks, remove entries or drag to reorder. Changes are saved to its
-file. Import metadata is kept separately from these local edits.
+Tap or swipe the **Local Playlists / Remote Playlists** header in any direction
+to switch the list below it.
+**Local Playlists** lists M3U/M3U8 files with filename sorting. Open one to add
+local tracks, remove entries or drag to reorder; edits are saved to its file.
+**Remote Playlists** lists imported catalog entries with their provider icons.
+Opening one displays its saved catalog songs, including tracks not downloaded
+yet. Remote song rows are read-only and have no action menu. Use the share icon
+on the right of a remote playlist's header to share its original playlist link.
+Local edits and remote catalog membership remain separate.
+
+The header's **Sync icon** refreshes **all supported remote playlists** through
+the existing import/download workflow, from either view. Each playlist gets a
+background job: refresh its song list, reuse existing audio, download new or
+missing songs and publish the local playlist. Repeated Sync taps do not duplicate
+an already pending refresh of the same source.
+
+Song rows show title and artist. Each local row's menu offers **Share** (the audio
+file), **Remove from playlist** for local playlists, and **Open in folder** (the containing
+directory in a compatible file manager). File actions require readable audio
+inside the granted Music folder. The playlist header scrolls with the songs;
+the back toolbar stays available.
 All screens respect the status bar, navigation bar and camera cutout.
 
-**Catalog persistence** in the drawer selects **SQLite** (default) or **CSV**.
+**Settings > Catalog persistence** selects **SQLite** (default) or **CSV**.
 Switching migrates the current catalog and is disabled during queued jobs.
 SQLite uses two application tables: `playlists` and attributed song occurrences
-in `songs`. Its catalog is scoped to the selected root.
+in `songs`. Its catalog is scoped to the selected root. The playlist's provider
+type is stored explicitly alongside its source URL; existing SQLite catalogs
+are migrated without removing playlists, songs or download checkpoints.
 
 Both backends publish `data/amazonmusic.playlists.csv` and
 `data/all_songs.partial.csv`. A new SQLite library can import these existing

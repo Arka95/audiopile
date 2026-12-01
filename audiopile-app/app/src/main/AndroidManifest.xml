@@ -18,6 +18,9 @@
         android:theme="@style/Theme.Audiopile">
 
         <activity
+            android:name=".ui.settings.SettingsActivity"
+            android:exported="false" />
+        <activity
             android:name=".ui.songpicker.SongPickerActivity"
             android:exported="false" />
         <activity

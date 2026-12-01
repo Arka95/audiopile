@@ -1,5 +1,6 @@
 package com.audiopile.app.importing;
 
+import com.audiopile.app.importing.providers.youtube.YouTubePlaylistImporterTest;
 import com.yausername.youtubedl_android.YoutubeDL;
 import com.yausername.youtubedl_android.YoutubeDLRequest;
 
@@ -73,6 +74,84 @@ public class YtDlpDownloaderTest {
                     downloader.search(TRACK, 1, Set.of("https://youtu.be/abcdefghijk")));
             assertEquals(1, runtime.initializations);
             assertEquals(1, runtime.calls);
+        }
+    }
+
+    @Test
+    public void playlistMetadataIsLazyAudioFreeAndIncludedInGroupMetrics() throws Exception {
+        FakeRuntime runtime = new FakeRuntime();
+        String json = YouTubePlaylistImporterTest.page(1, YouTubePlaylistImporterTest.video("abcdefghijk"));
+        runtime.action = (request, progress, lines) -> {
+            assertTrue(request.buildCommand().contains(YouTubePlaylistImporterTest.URL));
+            assertTrue(request.hasOption("--flat-playlist"));
+            assertTrue(request.hasOption("--dump-single-json"));
+            assertTrue(request.hasOption("--skip-download"));
+            assertTrue(request.hasOption("--yes-playlist"));
+            assertFalse(request.hasOption("--extract-audio"));
+            return json;
+        };
+        try (YtDlpDownloader.Group group = new YtDlpDownloader.Group(
+                runtime, directory.toFile(), "metadata-run", () -> {})) {
+            assertThrows(InterruptedException.class, () -> group.readPlaylist(
+                    YouTubePlaylistImporterTest.MUSIC_URL, () -> { throw new InterruptedException(); }));
+            assertEquals(0, runtime.initializations);
+            assertEquals(json, group.readPlaylist(YouTubePlaylistImporterTest.MUSIC_URL, () -> {}));
+            assertEquals(1, runtime.calls);
+            assertEquals(1, group.peakProcesses());
+        }
+    }
+
+    @Test
+    public void exactSourceVideoBypassesSearchUntilExcludedOrRetrying() throws Exception {
+        FakeRuntime runtime = new FakeRuntime();
+        runtime.action = (request, progress, lines) -> """
+                {"entries":[{"id":"12345678901","title":"Song","channel":"Artist","duration":200}]}
+                """;
+        RemoteTrack direct = new RemoteTrack("youtube:id", "Song", "Artist", "", 1, 200,
+                "https://music.youtube.com/watch?v=Abcdefghijk");
+        try (YtDlpDownloader downloader = downloader(runtime)) {
+            assertEquals("https://www.youtube.com/watch?v=Abcdefghijk",
+                    downloader.search(direct, 0, Set.of()));
+            assertEquals(0, runtime.initializations);
+            assertEquals("https://www.youtube.com/watch?v=12345678901",
+                    downloader.search(direct, 0, Set.of("https://youtu.be/Abcdefghijk")));
+            assertEquals("https://www.youtube.com/watch?v=12345678901",
+                    downloader.search(direct, 1, Set.of()));
+            assertEquals(2, runtime.calls);
+        }
+    }
+
+    @Test
+    public void cancellingMetadataGroupStopsOnlyItsOwnedProcess() throws Exception {
+        FakeRuntime runtime = new FakeRuntime();
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch stopped = new CountDownLatch(1);
+        runtime.action = (request, progress, lines) -> {
+            started.countDown();
+            assertTrue(stopped.await(5, TimeUnit.SECONDS));
+            throw new YoutubeDL.CanceledException();
+        };
+        runtime.onCancel = stopped::countDown;
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try (YtDlpDownloader.Group group = new YtDlpDownloader.Group(
+                runtime, directory.toFile(), "metadata-run", () -> {})) {
+            Future<Boolean> interrupted = executor.submit(() -> {
+                try {
+                    group.readPlaylist(YouTubePlaylistImporterTest.URL, () -> {});
+                    return false;
+                } catch (InterruptedException expected) {
+                    return true;
+                }
+            });
+            assertTrue(started.await(5, TimeUnit.SECONDS));
+            group.cancel();
+            assertTrue(interrupted.get(5, TimeUnit.SECONDS));
+            assertFalse(runtime.cancelled.isEmpty());
+            assertTrue(runtime.cancelled.stream().allMatch(id -> id.equals(runtime.processId)));
+            assertThrows(InterruptedException.class,
+                    () -> group.readPlaylist(YouTubePlaylistImporterTest.URL, () -> {}));
+        } finally {
+            executor.shutdownNow();
         }
     }
 

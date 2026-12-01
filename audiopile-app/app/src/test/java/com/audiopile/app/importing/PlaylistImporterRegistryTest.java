@@ -1,5 +1,11 @@
 package com.audiopile.app.importing;
 
+import com.audiopile.app.importing.providers.apple.AppleMusicLinks;
+import com.audiopile.app.importing.providers.apple.AppleMusicPlaylistImporter;
+import com.audiopile.app.importing.providers.spotify.SpotifyPlaylistImporter;
+import com.audiopile.app.importing.providers.youtube.YouTubePlaylistImporter;
+import com.audiopile.app.importing.providers.youtube.YouTubePlaylistImporterTest;
+
 import org.junit.Test;
 
 import java.util.List;
@@ -47,5 +53,21 @@ public class PlaylistImporterRegistryTest {
         assertThrows(ImportFailure.class, () -> AppleMusicLinks.redirect(
                 "https://music.apple.com/us/playlist/name/pl.one",
                 "https://music.apple.com/us/playlist/name/pl.other"));
+    }
+
+    @Test public void pastedLinksAreValidatedAndDeduplicatedWithoutExtraction() {
+        PlaylistPageReader reader = (url, stop) -> { throw new AssertionError("Validation must remain offline"); };
+        PlaylistImporterRegistry registry = new PlaylistImporterRegistry(List.of(
+                new AppleMusicPlaylistImporter(reader), new SpotifyPlaylistImporter(reader),
+                new YouTubePlaylistImporter(reader)));
+        String spotify = "https://open.spotify.com/playlist/37i9dQZF1DWXRqgorJj26U";
+        assertTrue(registry.fromText(List.of("", "   ", "https://example.com/playlist/ONE",
+                "https://open.spotify.com/track/37i9dQZF1DWXRqgorJj26U",
+                "https://music.youtube.com", "https://www.youtube.com/watch?v=abcdefghijk")).isEmpty());
+        List<Playlist> parsed = registry.fromText(List.of(" " + spotify + "?si=share ",
+                spotify, "https://music.apple.com/us/playlist/name/pl.one",
+                YouTubePlaylistImporterTest.MUSIC_URL, YouTubePlaylistImporterTest.URL));
+        assertEquals(List.of(PlaylistType.SPOTIFY, PlaylistType.APPLE, PlaylistType.YOUTUBE),
+                parsed.stream().map(Playlist::type).toList());
     }
 }

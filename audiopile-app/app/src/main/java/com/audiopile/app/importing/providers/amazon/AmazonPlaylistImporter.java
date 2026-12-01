@@ -1,4 +1,12 @@
-package com.audiopile.app.importing;
+package com.audiopile.app.importing.providers.amazon;
+
+import com.audiopile.app.importing.ImportFailure;
+import com.audiopile.app.importing.Playlist;
+import com.audiopile.app.importing.PlaylistImporter;
+import com.audiopile.app.importing.PlaylistType;
+import com.audiopile.app.importing.RemotePlaylist;
+import com.audiopile.app.importing.RemoteTrack;
+import com.audiopile.app.importing.SongRetryHandler;
 
 import android.annotation.SuppressLint;
 import android.content.Context;

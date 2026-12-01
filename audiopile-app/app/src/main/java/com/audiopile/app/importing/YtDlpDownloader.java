@@ -2,6 +2,7 @@ package com.audiopile.app.importing;
 
 import android.content.Context;
 
+import com.audiopile.app.importing.providers.youtube.YouTubeLinks;
 import com.yausername.ffmpeg.FFmpeg;
 import com.yausername.youtubedl_android.YoutubeDL;
 import com.yausername.youtubedl_android.YoutubeDLRequest;
@@ -80,7 +81,7 @@ public final class YtDlpDownloader implements ImportWorkflow.Downloader, AutoClo
      * Cancelling a playlist stops every owned process without affecting another job.
      */
     public static final class Group implements ImportWorkflow.DownloaderFactory, AutoCloseable {
-        private final Context context;
+        private final File parent;
         private final String runId;
         private final SongRetryHandler.Cancellation cancellation;
         private final Set<YtDlpDownloader> children = java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -90,10 +91,14 @@ public final class YtDlpDownloader implements ImportWorkflow.Downloader, AutoClo
         private final Runtime runtime;
 
         public Group(Context context, String runId, SongRetryHandler.Cancellation cancellation) {
-            this.context = context.getApplicationContext();
+            this(new NativeRuntime(context.getApplicationContext()),
+                    new File(context.getCacheDir(), "audiopile-import"), runId, cancellation);
+        }
+
+        Group(Runtime nativeRuntime, File parent, String runId, SongRetryHandler.Cancellation cancellation) {
+            this.parent = parent;
             this.runId = runId;
             this.cancellation = cancellation;
-            Runtime nativeRuntime = new NativeRuntime(this.context);
             runtime = new Runtime() {
                 public void initialize() throws Exception { nativeRuntime.initialize(); }
                 public String execute(YoutubeDLRequest request, String processId, IntConsumer progress,
@@ -107,12 +112,7 @@ public final class YtDlpDownloader implements ImportWorkflow.Downloader, AutoClo
         }
 
         @Override public ImportWorkflow.Downloader open(RemoteTrack track, IntConsumer percent) throws Exception {
-            cancellation.check();
-            if (stopped.get()) throw new InterruptedException();
-            YtDlpDownloader child = new YtDlpDownloader(runtime,
-                    new File(context.getCacheDir(), "audiopile-import"), runId, cancellation, percent);
-            children.add(child);
-            if (stopped.get()) child.cancel();
+            YtDlpDownloader child = child(cancellation, percent);
             return new ImportWorkflow.Downloader() {
                 public String search(RemoteTrack item, int variant, Set<String> excluded) throws Exception {
                     return child.search(item, variant, excluded);
@@ -125,6 +125,31 @@ public final class YtDlpDownloader implements ImportWorkflow.Downloader, AutoClo
                     try { child.close(); } finally { children.remove(child); }
                 }
             };
+        }
+
+        /** Extract playlist metadata with the job's shared runtime and owned cancellation lifecycle.
+         * Metadata executions participate in the same native-process metrics as song operations.
+         */
+        public String readPlaylist(String url, SongRetryHandler.Cancellation stop) throws Exception {
+            YtDlpDownloader child = child(() -> {
+                cancellation.check();
+                stop.check();
+            }, ignored -> {});
+            try (child) {
+                return child.readPlaylist(url);
+            } finally {
+                children.remove(child);
+            }
+        }
+
+        private YtDlpDownloader child(SongRetryHandler.Cancellation stop, IntConsumer percent)
+                throws InterruptedException {
+            stop.check();
+            if (stopped.get()) throw new InterruptedException();
+            YtDlpDownloader child = new YtDlpDownloader(runtime, parent, runId, stop, percent);
+            children.add(child);
+            if (stopped.get()) child.cancel();
+            return child;
         }
 
         public int peakProcesses() { return peak.get(); }
@@ -140,6 +165,20 @@ public final class YtDlpDownloader implements ImportWorkflow.Downloader, AutoClo
         }
     }
 
+    /** Read a full exposed playlist as flat JSON without downloading or converting audio.
+     * The common execution boundary retains lazy initialization and owned-process cancellation.
+     */
+    public synchronized String readPlaylist(String url) throws Exception {
+        check();
+        YoutubeDLRequest request = baseRequest(YouTubeLinks.canonical(url));
+        request.addOption("--flat-playlist");
+        request.addOption("--dump-single-json");
+        request.addOption("--skip-download");
+        request.addOption("--yes-playlist");
+        request.addOption("--ignore-errors");
+        return execute(request, ignored -> {});
+    }
+
     /** Resolve exactly one Python-compatible query variant, normalizing exclusions before ranking.
      * Only the workflow retries; fallback searches inspect at most five candidate recordings.
      */
@@ -148,6 +187,16 @@ public final class YtDlpDownloader implements ImportWorkflow.Downloader, AutoClo
         check();
         if (track.title().isBlank()) {
             throw new ImportFailure(ImportFailure.Code.INVALID_INPUT, -1, "A song title is required.");
+        }
+        Set<String> normalized = new HashSet<>();
+        for (String url : excluded) normalized.add(canonicalVideo(url));
+        if (variant == 0 && !track.songUrl().isBlank()) {
+            try {
+                String direct = canonicalVideo(track.songUrl());
+                if (!normalized.contains(direct)) return direct;
+            } catch (IllegalArgumentException notDirectAudio) {
+                // Other providers' song pages still use the ordinary metadata-based search.
+            }
         }
         YoutubeDLRequest request = baseRequest("ytsearch" + (variant > 0 ? 5 : 1)
                 + ":" + AudioMatching.query(track, variant));
@@ -180,10 +229,6 @@ public final class YtDlpDownloader implements ImportWorkflow.Downloader, AutoClo
                         // Malformed/non-video search entries are not usable fallback candidates.
                     }
                 }
-            }
-            Set<String> normalized = new HashSet<>();
-            for (String url : excluded) {
-                normalized.add(canonicalVideo(url));
             }
             AudioCandidate found = AudioMatching.choose(track, candidates, variant, normalized);
             if (found != null) {

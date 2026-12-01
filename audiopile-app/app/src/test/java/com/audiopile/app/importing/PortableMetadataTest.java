@@ -1,5 +1,7 @@
 package com.audiopile.app.importing;
 
+import com.audiopile.app.importing.providers.amazon.AmazonLinks;
+
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
