@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Audiopile" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/audiopile_primary</item>
+        <item name="colorOnPrimary">@color/audiopile_on_primary</item>
+        <item name="colorPrimaryContainer">@color/audiopile_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/audiopile_on_primary_container</item>
+        <item name="colorSecondary">@color/audiopile_secondary</item>
+        <item name="colorOnSecondary">@color/audiopile_on_secondary</item>
+        <item name="android:colorBackground">@color/audiopile_background</item>
+        <item name="colorOnBackground">@color/audiopile_on_background</item>
+        <item name="colorSurface">@color/audiopile_surface</item>
+        <item name="colorOnSurface">@color/audiopile_on_surface</item>
+        <item name="colorSurfaceVariant">@color/audiopile_surface_variant</item>
+        <item name="colorOutline">@color/audiopile_outline</item>
+        <item name="colorError">@color/audiopile_error</item>
+        <item name="android:statusBarColor">@color/audiopile_surface</item>
+        <item name="android:navigationBarColor">@color/audiopile_surface</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:fontFamily">sans</item>
+    </style>
+</resources>

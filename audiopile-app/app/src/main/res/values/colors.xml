@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="audiopile_primary">#016B30</color>
+    <color name="audiopile_on_primary">#FFFFFF</color>
+    <color name="audiopile_primary_container">#B8F4C4</color>
+    <color name="audiopile_on_primary_container">#00210C</color>
+    <color name="audiopile_secondary">#158F86</color>
+    <color name="audiopile_on_secondary">#FFFFFF</color>
+    <color name="audiopile_background">#F6FBF4</color>
+    <color name="audiopile_on_background">#18201A</color>
+    <color name="audiopile_surface">#FFFFFF</color>
+    <color name="audiopile_on_surface">#18201A</color>
+    <color name="audiopile_surface_variant">#DEE5DC</color>
+    <color name="audiopile_outline">#667468</color>
+    <color name="audiopile_error">#B3261E</color>
+    <color name="audiopile_recommendation">#EAF6EC</color>
+</resources>

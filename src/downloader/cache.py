@@ -39,7 +39,7 @@ class AudioCache:
             for record in records:
                 path = (self.directory / record["path"]).resolve()
                 if not path.is_relative_to(self.directory):
-                    raise ValueError("Download tracker path must stay inside the downloads folder.")
+                    raise ValueError("Download tracker path must stay inside the music folder.")
                 self._index(CachedAudio(path, Song(**record["song"])))
         elif self.directory.exists():
             for path in sorted(self.directory.rglob("*.mp3")):
@@ -124,3 +124,10 @@ class AudioCache:
                 if entry is None and song.youtube_url and (not song.title or not song.artist):
                     entry = self.by_video.get(song.youtube_url)
         return entry
+
+    def is_tracked_path(self, path):
+        """Check whether a path belongs to an authoritative tracker entry.
+        Recovery uses this guard to leave every recorded download untouched.
+        """
+        with self.lock:
+            return Path(path).resolve() in self.entries

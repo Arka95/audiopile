@@ -1,0 +1,95 @@
+package com.audiopile.app.ui.home;
+
+import android.content.Context;
+import android.view.LayoutInflater;
+import android.view.View;
+import android.view.ViewGroup;
+
+import androidx.annotation.NonNull;
+import androidx.recyclerview.widget.DiffUtil;
+import androidx.recyclerview.widget.ListAdapter;
+import androidx.recyclerview.widget.RecyclerView;
+import androidx.work.Data;
+import androidx.work.WorkInfo;
+
+import com.audiopile.app.R;
+import com.audiopile.app.databinding.ItemImportJobBinding;
+import com.audiopile.app.jobs.ImportJobs;
+
+/** Renders WorkManager state and persisted progress without owning background work. */
+public final class DownloadJobAdapter extends ListAdapter<WorkInfo, DownloadJobAdapter.Holder> {
+    public interface Actions { void cancel(WorkInfo job); void retry(WorkInfo job, boolean failedOnly); }
+    private final Actions actions;
+
+    public DownloadJobAdapter(Actions actions) {
+        super(new DiffUtil.ItemCallback<>() {
+            @Override public boolean areItemsTheSame(@NonNull WorkInfo left, @NonNull WorkInfo right) {
+                return ImportJobs.identity(left).equals(ImportJobs.identity(right));
+            }
+            @Override public boolean areContentsTheSame(@NonNull WorkInfo left, @NonNull WorkInfo right) {
+                return left.equals(right);
+            }
+        });
+        this.actions = actions;
+    }
+
+    @NonNull @Override public Holder onCreateViewHolder(@NonNull ViewGroup parent, int type) {
+        return new Holder(ItemImportJobBinding.inflate(LayoutInflater.from(parent.getContext()), parent, false));
+    }
+
+    @Override public void onBindViewHolder(@NonNull Holder holder, int position) {
+        WorkInfo job = getItem(position);
+        ItemImportJobBinding view = holder.binding;
+        Context context = view.getRoot().getContext();
+        Data data = job.getState().isFinished() ? job.getOutputData() : job.getProgress();
+        String name = data.getString("name");
+        view.jobName.setText(name == null || name.isBlank() ? ImportJobs.source(job) : name);
+        String stage = data.getString("stage");
+        int status = switch (job.getState()) {
+            case CANCELLED -> R.string.job_cancelled;
+            case FAILED -> R.string.job_failed;
+            case SUCCEEDED -> "partial".equals(stage) ? R.string.job_partial : R.string.job_completed;
+            case RUNNING -> "reading_playlist".equals(stage) ? R.string.job_reading
+                    : "updating_playlists".equals(stage) ? R.string.job_publishing : R.string.job_downloading;
+            default -> R.string.job_queued;
+        };
+        view.jobStatus.setText(status == R.string.job_failed
+                ? context.getString(status, data.getString("error_code") == null ? "unknown" : data.getString("error_code"))
+                : context.getString(status));
+        int total = data.getInt("total", 0);
+        int completed = data.getInt("completed", 0);
+        String detail = context.getString(R.string.job_counts, completed, total,
+                data.getInt("downloaded", 0), data.getInt("reused", 0), data.getInt("failed", 0));
+        String title = data.getString("title");
+        detail += "\n" + context.getString(R.string.job_parallel_limit, data.getInt("parallel_limit", 1));
+        if (job.getState() == WorkInfo.State.RUNNING && title != null && !title.isBlank()) {
+            detail += "\n" + context.getString(R.string.job_current, title, data.getInt("attempt", 0));
+        }
+        if (job.getState() == WorkInfo.State.SUCCEEDED && !data.getBoolean("count_verified", false)) {
+            int expected = data.getInt("expected_count", -1);
+            detail += "\n" + (expected > total
+                    ? context.getString(R.string.job_source_limited, total, expected)
+                    : context.getString(R.string.job_unverified));
+        }
+        view.jobDetail.setText(detail);
+        view.jobProgress.setIndeterminate(total == 0 && !job.getState().isFinished());
+        view.jobProgress.setProgress(total == 0 ? 0
+                : Math.min(100, (completed * 100 + data.getInt("percent", 0)) / total));
+        boolean retry = ImportJobs.canRetry(job);
+        boolean failedOnly = name != null && !name.isBlank() && total > 0;
+        view.jobAction.setVisibility(!job.getState().isFinished() || retry ? View.VISIBLE : View.GONE);
+        view.jobAction.setText(job.getState().isFinished()
+                ? failedOnly ? R.string.retry_failed : R.string.retry_import : R.string.cancel);
+        view.jobAction.setOnClickListener(ignored -> {
+            if (job.getState().isFinished()) actions.retry(job, failedOnly); else actions.cancel(job);
+        });
+    }
+
+    static final class Holder extends RecyclerView.ViewHolder {
+        private final ItemImportJobBinding binding;
+        Holder(ItemImportJobBinding binding) {
+            super(binding.getRoot());
+            this.binding = binding;
+        }
+    }
+}

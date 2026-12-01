@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginHorizontal="4dp" android:layout_marginTop="20dp" android:layout_marginBottom="8dp" app:cardBackgroundColor="@color/audiopile_recommendation" app:cardCornerRadius="20dp" app:cardElevation="0dp" app:strokeColor="@color/audiopile_primary" app:strokeWidth="1dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="22dp">
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:background="@color/audiopile_primary_container" android:paddingHorizontal="10dp" android:paddingVertical="4dp" android:text="@string/coming_soon" android:textAppearance="?attr/textAppearanceLabelMedium" android:textColor="@color/audiopile_on_primary_container" android:textStyle="bold" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="14dp" android:text="@string/recommendations_title" android:textAppearance="?attr/textAppearanceTitleLarge" android:textColor="@color/audiopile_on_surface" android:textStyle="bold" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="@string/recommendations_placeholder" android:textAppearance="?attr/textAppearanceBodyMedium" android:textColor="@color/audiopile_outline" />
+    </LinearLayout>
+</com.google.android.material.card.MaterialCardView>

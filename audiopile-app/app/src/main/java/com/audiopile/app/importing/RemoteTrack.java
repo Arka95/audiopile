@@ -1,0 +1,31 @@
+package com.audiopile.app.importing;
+
+/** Canonical Audiopile song metadata, independent of provider, persistence and download adapters. */
+public record RemoteTrack(
+        String songId, String title, String artist, String album,
+        int position, long durationSeconds, String songUrl) {
+    public RemoteTrack {
+        songId = songId == null ? "" : songId;
+        title = title == null ? "" : title;
+        artist = artist == null ? "" : artist;
+        album = album == null ? "" : album;
+        songUrl = songUrl == null ? "" : songUrl;
+    }
+
+    /** Match Python's ID-first song key; provider namespaces keep non-Amazon identifiers distinct.
+     * Metadata-only songs fall back to normalized title and artist.
+     */
+    public String identity() {
+        return songId.isBlank()
+                ? "title:" + ImportIds.normalized(title) + "\n" + ImportIds.normalized(artist)
+                : "id:" + songId.strip().toLowerCase(java.util.Locale.ROOT);
+    }
+
+    public boolean matches(RemoteTrack requested) {
+        return requested.songId().isBlank()
+                ? !requested.title().isBlank()
+                    && ImportIds.normalized(title).equals(ImportIds.normalized(requested.title()))
+                    && ImportIds.normalized(artist).equals(ImportIds.normalized(requested.artist()))
+                : !songId.isBlank() && songId.strip().equalsIgnoreCase(requested.songId().strip());
+    }
+}

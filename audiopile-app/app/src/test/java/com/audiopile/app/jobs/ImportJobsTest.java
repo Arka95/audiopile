@@ -1,0 +1,52 @@
+package com.audiopile.app.jobs;
+
+import androidx.work.Data;
+import androidx.work.WorkInfo;
+
+import org.junit.Test;
+
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+
+import static org.junit.Assert.*;
+
+/** Checks logical retry identity and eligibility using WorkManager value objects only. */
+public class ImportJobsTest {
+    @Test public void retryReplacesItsOriginalTileWithoutMergingSeparateShares() {
+        WorkInfo original = job(UUID.randomUUID(), WorkInfo.State.FAILED, "", 1, 6);
+        WorkInfo retry = job(UUID.randomUUID(), WorkInfo.State.RUNNING, original.getId().toString(), 2, 0);
+        WorkInfo separateShare = job(UUID.randomUUID(), WorkInfo.State.SUCCEEDED, "", 3, 0);
+        List<WorkInfo> visible = ImportJobs.latestAttempts(List.of(retry, separateShare, original));
+        assertEquals(2, visible.size());
+        assertTrue(visible.contains(retry));
+        assertTrue(visible.contains(separateShare));
+        assertFalse(visible.contains(original));
+        assertEquals(ImportJobs.identity(original), ImportJobs.identity(retry));
+    }
+
+    @Test public void repeatedRetriesKeepOnlyTheMostRecentAttempt() {
+        String identity = UUID.randomUUID().toString();
+        WorkInfo first = job(UUID.randomUUID(), WorkInfo.State.FAILED, identity, 1, 0);
+        WorkInfo second = job(UUID.randomUUID(), WorkInfo.State.SUCCEEDED, identity, 2, 1);
+        WorkInfo third = job(UUID.randomUUID(), WorkInfo.State.ENQUEUED, identity, 3, 0);
+        assertEquals(List.of(third), ImportJobs.latestAttempts(List.of(second, third, first)));
+    }
+
+    @Test public void onlyFullAndPartialFailuresCanBeRetried() {
+        assertTrue(ImportJobs.canRetry(job(UUID.randomUUID(), WorkInfo.State.FAILED, "", 1, 0)));
+        assertTrue(ImportJobs.canRetry(job(UUID.randomUUID(), WorkInfo.State.SUCCEEDED, "", 1, 2)));
+        for (WorkInfo.State state : List.of(WorkInfo.State.SUCCEEDED, WorkInfo.State.CANCELLED,
+                WorkInfo.State.RUNNING, WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED)) {
+            assertFalse(ImportJobs.canRetry(job(UUID.randomUUID(), state, "", 1, 0)));
+        }
+        assertFalse(ImportJobs.canRetry(job(UUID.randomUUID(), WorkInfo.State.CANCELLED, "", 1, 2)));
+    }
+
+    private static WorkInfo job(UUID id, WorkInfo.State state, String identity, long created, int failures) {
+        java.util.Set<String> tags = new java.util.HashSet<>(Set.of(
+                ImportJobs.TAG, "playlist:https://music.amazon.in/playlists/SAME", "created:" + created));
+        if (!identity.isEmpty()) tags.add("job:" + identity);
+        return new WorkInfo(id, state, tags, new Data.Builder().putInt("failed", failures).build());
+    }
+}

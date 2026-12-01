@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <group android:checkableBehavior="single">
+        <item android:id="@+id/nav_home" android:icon="@drawable/ic_home" android:title="@string/menu_home" />
+        <item android:id="@+id/nav_load" android:icon="@drawable/ic_folder" android:title="@string/menu_load" />
+        <item android:id="@+id/nav_sync" android:icon="@drawable/ic_sync" android:title="@string/menu_sync" />
+    </group>
+    <item android:title="Audiopile">
+        <menu>
+            <item android:id="@+id/nav_about" android:icon="@drawable/ic_info" android:title="@string/menu_about" />
+            <item android:id="@+id/nav_backend" android:icon="@drawable/ic_folder" android:title="@string/catalog_backend" />
+            <item android:id="@+id/nav_parallel_downloads" android:icon="@drawable/ic_sync" android:title="@string/max_parallel_downloads" />
+        </menu>
+    </item>
+</menu>
