@@ -6,11 +6,9 @@ from dataclasses import dataclass
 from pathlib import Path
 import sys
 
+from .common.paths import ROOT
 from .downloader import BatchResult, DOWNLOADS, download_songs, load_songs_from_csv
 from .export_playlists import refresh_playlist
-
-
-ROOT = Path(__file__).resolve().parent.parent
 
 
 @dataclass(frozen=True)
@@ -75,7 +73,7 @@ def main(argv=None):
     print(f"Time: {result.batch.elapsed_seconds:.2f}s; "
           f"average {result.batch.average_mib_per_second:.2f} MiB/s.")
     for item in failed:
-        print(f"FAILED {item.song.title}: {item.error}")
+        print(f"FAILED {item.song.title} [{item.error_code}; attempts={item.attempts}]: {item.error}")
     return 1 if failed or result.refresh["errors"] else 0
 
 

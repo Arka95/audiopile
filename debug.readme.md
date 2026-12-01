@@ -14,12 +14,12 @@ The items below distinguish observed failures from unimplemented improvements.
 |---|---|---|
 | Whole job stopped updating progress | Windows denied replacement of `progress.json` (`WinError 5`), aborting the job. | Bounded replacement retries added and regression-tested; exhaustion can still abort. |
 | Audio rename/access failures | `WinError 32`, `WinError 5` and missing-file errors during `.part`/audio renames. The locking process/root cause has not been established. | Song fails independently; do not assume overlapping workers caused it. |
-| Audio postprocessing failure | yt-dlp reported it could not obtain the audio codec with ffprobe. | Not yet diagnosed; inspect source audio and FFmpeg/ffprobe availability before blaming YouTube restrictions. |
+| Audio postprocessing failure | Four retained M4A sources inspected on December 1, 2026 failed FFmpeg header probing with `moov atom not found`; all predated the latest sync. | Invalid-source failures quarantine only the identified untracked file before a fresh download, within the shared three-attempt budget. |
 | Sign-in required | Midnight City's cached video returned generic `Please sign in`, not explicit age evidence. | Leave failed; generic sign-in alone does not establish age restriction. |
-| Explicit age confirmation | Some later failures explicitly said `Sign in to confirm your age`. | Record separately; no restriction bypass or automatic authentication. |
+| Explicit age confirmation | Some failures explicitly said `Sign in to confirm your age`. | Search for a matching public audio upload, excluding blocked videos, within the shared three-attempt budget. Authentication is not enabled automatically. |
 | HTTP 403 | Download access denied. | Not proof of age restriction; preserve the error and cached URL. |
 | HTTP 429 | Rate limiting was observed during an earlier retry. | Bulk requests were paused; shared automatic cooldown is not implemented. |
-| Empty search result | Lookup produced no usable top result. | Leave the CSV URL blank; do not conclude the recording does not exist. |
+| Empty search result | Lookup produced no usable top result; an “official audio” query resolved a sampled lookup failure. | Retry ranked audio-search variants; retain a fallback link only after success. |
 | Stale results after interruption | Final `results.json`/CSV link writes may not have happened. | Consult tracker/progress and the run timestamp, not old results as current failures. |
 
 ### Last completed download snapshot: October 28, 2026
@@ -43,7 +43,7 @@ attempts**: 707 songs had not been attempted and 11 had previously failed.
 Counts were deduplicated by song ID, excluding 172 repeated playlist occurrences.
 These are historical snapshots, not live status.
 
-`downloads\pending_songs.csv` and `downloads\sync_audit.json` were generated
+`data\Music\pending_songs.csv` and `data\Music\sync_audit.json` were generated
 during troubleshooting. They are local snapshots, not automatically refreshed
 by the normal CLI. Current runtime files are described in `README.md`.
 
@@ -57,7 +57,9 @@ by the normal CLI. Current runtime files are described in `README.md`.
   concurrent jobs, external readers and scanners without assuming a culprit.
   Preserve completed files and source audio that may allow local conversion.
 - For ffprobe errors, inspect the saved source and selected FFmpeg executable.
-  Do not disable validation or mark a conversion failure as downloaded.
+  Codec failures can quarantine a precisely identified invalid source and retry
+  a fresh transfer. Quarantine preserves its bytes under `.quarantine\*.invalid`;
+  a conversion failure is never registered as downloaded.
 - For access errors, inspect the actual video's public playback/error message.
   Generic authentication, confirmed age restrictions, 403 and 429 are distinct.
   Do not bypass restrictions. Any future authenticated mode must be explicit and
@@ -73,18 +75,15 @@ by the normal CLI. Current runtime files are described in `README.md`.
 - Persist structured per-song states (`pending`, `downloaded`, `lookup_failed`,
   `auth_required`, `rate_limited`, `download_failed`) and resolved links
   incrementally. Distinguish never-attempted work from recorded failures.
-- Define the fallback condition: classify 401/403 or sign-in responses first.
-  For video-specific access failures, consider a matching publicly accessible,
-  non-age-restricted recording; do not bypass restrictions or silently change
-  versions. Commit a replacement CSV URL only after successful download/tagging.
-- Defer fallback searches and bounded retries to a later pass instead of
-  repeatedly occupying initial-batch workers. Preserve strict worker-sized
-  barriers and the job-wide 10-worker ceiling. Finalize attempt deadlines,
-  retry budgets and recording-match checks; these are not implemented yet.
+- Consider deferred recovery queues and whole-attempt deadlines. The current
+  handler performs up to three total attempts inside the song's worker, preserving
+  worker-sized barriers and the job-wide 10-worker ceiling. Fallback matching
+  checks attribution/version/duration but remains heuristic.
 - Implement shared HTTP 429 cooldown/backoff and reduced request concurrency,
   rather than searching alternate videos or immediately retrying every worker.
-- Diagnose the Windows audio-file locks and postprocessing failures; make
-  recovery bounded and avoid re-downloading recoverable source audio.
+- Diagnose the remaining Windows audio-file locks and recoverable postprocessing
+  failures. Invalid-source retry preserves the original bytes, but automatic
+  salvage of damaged media is not implemented.
 - Make progress reporting nonfatal after bounded file-lock retries, with a
   fallback diagnostic. Bounded progress replacement retries are implemented;
   nonfatal fallback is not.

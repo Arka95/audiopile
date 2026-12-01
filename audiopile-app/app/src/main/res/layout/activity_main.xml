@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.drawerlayout.widget.DrawerLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/drawer_layout" android:layout_width="match_parent" android:layout_height="match_parent">
+
+    <LinearLayout android:id="@+id/main_content" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@color/audiopile_background" android:orientation="vertical">
+        <com.google.android.material.appbar.MaterialToolbar
+            android:id="@+id/toolbar" android:layout_width="match_parent" android:layout_height="?attr/actionBarSize"
+            android:background="@color/audiopile_surface" app:title="@string/app_name" app:titleTextColor="@color/audiopile_on_surface" />
+
+        <com.google.android.material.tabs.TabLayout android:id="@+id/tabs"
+            android:layout_width="match_parent" android:layout_height="wrap_content">
+            <com.google.android.material.tabs.TabItem android:layout_width="wrap_content"
+                android:layout_height="wrap_content" android:text="@string/playlists_tab" />
+            <com.google.android.material.tabs.TabItem android:layout_width="wrap_content"
+                android:layout_height="wrap_content" android:text="@string/downloads_tab" />
+        </com.google.android.material.tabs.TabLayout>
+        <TextView android:id="@+id/jobs_hint" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:padding="16dp"
+            android:text="@string/share_playlist_hint" android:visibility="gone" />
+        <androidx.recyclerview.widget.RecyclerView android:id="@+id/jobs_list"
+            android:layout_width="match_parent" android:layout_height="0dp"
+            android:layout_weight="1" android:visibility="gone" />
+        <androidx.core.widget.NestedScrollView android:id="@+id/playlists_content"
+            android:layout_width="match_parent" android:layout_height="0dp"
+            android:layout_weight="1" android:fillViewport="true">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingBottom="24dp">
+                <com.google.android.material.card.MaterialCardView
+                    android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_margin="16dp"
+                    app:cardBackgroundColor="@color/audiopile_primary_container" app:cardCornerRadius="20dp" app:cardElevation="0dp">
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal" android:padding="20dp">
+                        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/home_title" android:textAppearance="?attr/textAppearanceHeadlineSmall" android:textColor="@color/audiopile_on_primary_container" android:textStyle="bold" />
+                            <TextView android:id="@+id/directory_status" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:maxLines="2" android:text="@string/library_not_configured" android:textAppearance="?attr/textAppearanceBodyMedium" android:textColor="@color/audiopile_on_primary_container" />
+                        </LinearLayout>
+                        <com.google.android.material.button.MaterialButton android:id="@+id/choose_directory_button" style="@style/Widget.Material3.Button.TonalButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:text="@string/choose_directory" />
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="20dp" android:paddingVertical="8dp">
+                    <TextView android:id="@+id/playlist_count" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/home_subtitle" android:textAppearance="?attr/textAppearanceTitleMedium" android:textColor="@color/audiopile_on_background" android:textStyle="bold" />
+                    <com.google.android.material.button.MaterialButton android:id="@+id/sort_button" style="@style/Widget.Material3.Button.TextButton" android:layout_width="wrap_content" android:layout_height="40dp" android:contentDescription="@string/sort_playlists" android:minWidth="0dp" android:text="@string/sort_ascending" />
+                    <ProgressBar android:id="@+id/progress" style="?android:attr/progressBarStyleSmall" android:layout_width="32dp" android:layout_height="32dp" android:visibility="gone" />
+                </LinearLayout>
+
+                <LinearLayout android:id="@+id/empty_state" android:layout_width="match_parent" android:layout_height="260dp" android:gravity="center" android:orientation="vertical" android:padding="40dp">
+                    <ImageView android:layout_width="64dp" android:layout_height="64dp" android:alpha="0.7" android:contentDescription="@string/no_playlists" android:src="@drawable/ic_folder" />
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="16dp" android:text="@string/no_playlists" android:textAppearance="?attr/textAppearanceTitleLarge" android:textColor="@color/audiopile_on_background" android:textStyle="bold" />
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:gravity="center" android:text="@string/no_playlists_detail" android:textAppearance="?attr/textAppearanceBodyMedium" android:textColor="@color/audiopile_outline" />
+                </LinearLayout>
+
+                <androidx.recyclerview.widget.RecyclerView android:id="@+id/playlist_list" android:layout_width="match_parent" android:layout_height="wrap_content" android:clipToPadding="false" android:nestedScrollingEnabled="false" android:paddingHorizontal="16dp" android:paddingBottom="24dp" />
+            </LinearLayout>
+        </androidx.core.widget.NestedScrollView>
+    </LinearLayout>
+
+    <com.google.android.material.navigation.NavigationView android:id="@+id/navigation_view" android:layout_width="320dp" android:layout_height="match_parent" android:layout_gravity="start" android:background="@color/audiopile_surface" app:headerLayout="@layout/nav_header" app:menu="@menu/drawer_menu" />
+</androidx.drawerlayout.widget.DrawerLayout>

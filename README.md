@@ -11,19 +11,21 @@ YouTube recordings as tagged MP3s. This does not export complete listening histo
 
 ## Everyday usage
 
-Run from `C:\projects\audiopile` after setup:
+Run from the repository root after setup:
 
 1. Add playlist names and direct public links to **`amazonmusic.playlists.csv`**
    using its `playlist_name,playlist_url` columns.
 2. Run **`python -m src.sync --workers 10`**.
 3. Sync appends newly visible playlist entries to **`all_songs.partial.csv`**,
-   resolves missing YouTube links, and downloads untracked songs into **`downloads\`**.
+   resolves missing YouTube links, and downloads untracked songs into **`data\Music\`**.
+4. Run **`python -m src.playlists`** to generate portable M3U files in
+   **`data\Playlists\`** from the song CSV and existing downloaded files.
 
 Downloads run in parallel batches of up to 10; each batch finishes before the
 next starts. Rerun after changing your playlists. Refresh is additions-only:
 it does not remove old songs or reconcile reordered positions.
 
-**Already downloaded?** Songs in `downloads\downloaded.json` are skipped by
+**Already downloaded?** Songs in `data\Music\downloaded.json` are skipped by
 song ID without checking or changing their files or tags, even if a file was
 moved or deleted. New MP3s get title, artist, album and song ID from the CSV.
 Run only one sync/download process at a time.
@@ -87,8 +89,8 @@ python -m src.downloader "You Right Doja Cat"
 python -m src.downloader "You Right Doja Cat" "Another title artist" --workers 2
 ```
 
-Defaults: **192 kbps MP3**, **10 workers**, `downloads\` output. Without a cached
-link, the top title + artist search result is selected automatically:
+Defaults: **192 kbps MP3**, **10 workers**, `data\Music\` output. Without a cached
+link, the initial lookup uses the top title + artist search result:
 **verify the recording if accuracy matters**. CSV columns are `song_id`,
 `song_title`, `artist_name`, `album_name`, and `youtube_url`; playlist duplicates
 stay in the CSV but are deduplicated for downloads.
@@ -97,6 +99,89 @@ Supplied blank metadata stays unset. Bare video-URL requests without metadata
 use available YouTube metadata. Links are saved to the CSV at the end of the
 whole download invocation, not after each worker-sized batch.
 
+### Failure handling
+
+Each song has **at most 3 total attempts**, including the initial attempt.
+Lookup and download share that budget; yt-dlp's nested retries are disabled.
+
+| Failure code | Recovery |
+|---|---|
+| `no_match` | Search up to five candidates using “official audio”, then a simplified title + artist + “audio” query. |
+| `auth_required` | Search for a matching public audio upload, excluding previously blocked videos. URL-only requests without a song title stop. |
+| `invalid_source` | Move the exact invalid, untracked source into `data\Music\.quarantine\` with an `.invalid` extension, then start a fresh download. |
+| `transient`, `file_locked` | Retry with 0.5-second, then 1-second backoff. |
+| `rate_limited`, `access_denied`, `tool_missing`, `invalid_input`, `unknown` | Stop and report the failure for later recovery. |
+
+Fallback selection checks title, artist, recording version and CSV duration when
+available, preferring audio/artist-topic uploads. Candidate matching is heuristic.
+Fallback links are saved only after success; verified alternatives can replace
+the original blocked CSV link if it has not changed meanwhile. Normal initial
+lookups retain their existing link-caching behavior on failure.
+Tracked audio stays untouched. Failed results include `error_code`, the original
+HTTP/process `return_code` when available, and `attempts` in `results.json`;
+CLI failures also display the error code and attempt count.
+
+## Portable playlists and Android app
+
+The local library is stored under the repository's `data\` directory:
+
+```text
+data\
+  Music\       Downloaded audio, tracker and download diagnostics
+  Playlists\   UTF-8 extended-M3U playlists
+```
+
+```powershell
+# Rebuild playlists from CSV attribution and existing local audio, without network access.
+python -m src.playlists
+```
+
+The generator uses `all_songs.partial.csv` for membership, metadata and numeric
+playlist order, with `amazonmusic.playlists.csv` retaining empty catalog
+playlists. Repeated tracks are preserved. Files are matched using the download
+tracker's song IDs; unavailable audio is omitted and counted in the summary.
+Each M3U references audio using portable paths such as `../Music/track.mp3`.
+The legacy first-two-playlist CSV is already covered by the combined song CSV.
+
+This command replaces matching generated playlists, including edits made in the
+Android app. Run it explicitly after downloading; sync/download commands do not
+overwrite playlists automatically. `--songs`, `--catalog`, `--music-dir` and
+`--playlists-dir` override the corresponding inputs and output directory.
+Default library paths are centralized in `src\common\paths.py` and do not depend
+on the current working directory.
+
+Copy the contents of `data\` to a directory on the phone, keeping `Music\` and
+`Playlists\` as siblings. In the [Android app](audiopile-app/README.md), choose
+that parent directory as the library root.
+
+The Android app also accepts shared public Amazon Music, Apple Music and Spotify playlist links and
+queues background imports in its **Downloads** tab. Select or create
+`Internal storage/Audiopile` once; new audio, playlists and portable metadata go
+under its `Music`, `Playlists` and `data` folders. SQLite is the default import
+catalog; CSV is selectable. Both export the same two catalog CSVs.
+
+Python and Android share ID3v2.3 title/artist/album tags, `TXXX:song_id`,
+`TXXX:youtube_url`, filename signatures and the download-tracker format.
+Android keeps the tracker at `data/downloaded.json`, with paths still relative
+to Music; Python keeps it inside Music. Copy the Android tracker into Music
+when resuming that library with Python to retain its authoritative records.
+The app also reads ID3v2.4 and displays tag metadata in its local song picker.
+For a copied Android library, use explicit inputs, for example:
+
+```python
+# Resume a copied Android catalog into its existing music folder.
+from src.downloader import download_songs, load_songs_from_csv
+
+download_songs(
+    load_songs_from_csv(r"phone-library\data\all_songs.partial.csv"),
+    output_dir=r"phone-library\Music",
+    source_csv=r"phone-library\data\all_songs.partial.csv",
+)
+```
+
+See the [Android user guide](audiopile-app/README.md) and
+[Android development guide](docs/android/dev.readme.md) for workflow and recovery details.
+
 ## Files, results and recovery
 
 | File | Purpose |
@@ -104,13 +189,14 @@ whole download invocation, not after each worker-sized batch.
 | `amazonmusic.playlists.csv` | Playlist catalog to edit. |
 | `all_songs.partial.csv` | Main combined song CSV and cached YouTube links. |
 | `amazon_music_public_playlists.partial.csv` | Legacy first-two-playlist snapshot, not the main input. |
-| `downloads\downloaded.json` | Authoritative tracker; successful downloads are recorded immediately. |
-| `downloads\progress.json` | Latest progress snapshot. |
-| `downloads\results.json` | Per-song results written at the end of download processing. |
-| `downloads\batches.jsonl` | Aggregate invocation timing and speed. |
-| `downloads\worker_batches.jsonl` | Timing and speed for each worker-sized batch. |
+| `data\Music\downloaded.json` | Authoritative tracker; successful downloads are recorded immediately. |
+| `data\Music\progress.json` | Latest progress snapshot. |
+| `data\Music\results.json` | Per-song results written at the end of download processing. |
+| `data\Music\batches.jsonl` | Aggregate invocation timing and speed. |
+| `data\Music\worker_batches.jsonl` | Timing and speed for each worker-sized batch. |
+| `data\Playlists\*.m3u` | Portable playlists generated from CSV attribution; editable in the Android app. |
 
-Catalog/song CSVs are versioned; everything in `downloads\` is Git-ignored.
+Catalog/song CSVs are versioned; everything in `data\` is Git-ignored.
 After interruption, resume the download-only command above. Logs may be stale;
 the tracker determines which songs are skipped.
 

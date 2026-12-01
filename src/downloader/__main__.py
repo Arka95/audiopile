@@ -9,7 +9,7 @@ def main(argv=None):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(
-        description="Download authorized YouTube audio into audiopile\\downloads."
+        description="Download authorized YouTube audio into audiopile\\data\\Music."
     )
     parser.add_argument("songs", nargs="*", help="Video URLs or quoted title-and-artist search queries")
     parser.add_argument("--csv", help="CSV containing song_title/artist_name or youtube_url")
@@ -35,7 +35,7 @@ def main(argv=None):
         label = result.song.title or result.song.youtube_url
         if result.error is not None:
             failures += 1
-            print(f"FAILED {label}: {result.error}")
+            print(f"FAILED {label} [{result.error_code}; attempts={result.attempts}]: {result.error}")
         else:
             status = "CACHED" if result.cached else "SAVED"
             print(f"{status} {label}: {result.path} (YouTube: {result.youtube_url})")

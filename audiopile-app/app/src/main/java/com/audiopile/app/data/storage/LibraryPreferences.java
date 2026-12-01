@@ -1,0 +1,77 @@
+package com.audiopile.app.data.storage;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.net.Uri;
+
+import androidx.annotation.Nullable;
+import com.audiopile.app.data.catalog.CatalogStores;
+
+public final class LibraryPreferences {
+    private static final String PREFERENCES_NAME = "audiopile_preferences";
+    private static final String KEY_LIBRARY_ROOT = "library_root_uri";
+
+    private final SharedPreferences preferences;
+    private final Context appContext;
+
+    public LibraryPreferences(Context context) {
+        appContext = context.getApplicationContext();
+        preferences = context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE);
+    }
+
+    public void setLibraryRoot(Uri uri) {
+        preferences.edit().putString(KEY_LIBRARY_ROOT, uri.toString()).apply();
+    }
+
+    @Nullable
+    public Uri getLibraryRoot() {
+        String value = preferences.getString(KEY_LIBRARY_ROOT, null);
+        if (value != null) return Uri.parse(value);
+        for (android.content.UriPermission permission : appContext.getContentResolver().getPersistedUriPermissions()) {
+            if (!permission.isReadPermission() || !permission.isWritePermission()) continue;
+            Uri uri = permission.getUri();
+            try {
+                if (isDefaultDocument(uri.getAuthority(),
+                        android.provider.DocumentsContract.getTreeDocumentId(uri))) {
+                    setLibraryRoot(uri);
+                    return uri;
+                }
+            } catch (IllegalArgumentException ignored) {
+                // Only an already-granted internal Audiopile tree is a usable implicit default.
+            }
+        }
+        return null;
+    }
+
+    static boolean isDefaultDocument(String authority, String documentId) {
+        return "com.android.externalstorage.documents".equals(authority)
+                && "primary:Audiopile".equalsIgnoreCase(documentId);
+    }
+
+    public static Uri defaultRootUri() {
+        return android.provider.DocumentsContract.buildDocumentUri(
+                "com.android.externalstorage.documents", "primary:Audiopile");
+    }
+
+    public void clearLibraryRoot() {
+        preferences.edit().remove(KEY_LIBRARY_ROOT).apply();
+    }
+
+    public CatalogStores.Backend getBackend() {
+        return CatalogStores.Backend.parse(preferences.getString("catalog_backend", "sqlite"));
+    }
+
+    public void setBackend(CatalogStores.Backend backend) {
+        preferences.edit().putString("catalog_backend", backend.value()).apply();
+    }
+
+    public int getMaxParallelDownloads() {
+        return com.audiopile.app.importing.DownloadBatches.limit(preferences.getInt(
+                "max_parallel_downloads", com.audiopile.app.importing.DownloadBatches.DEFAULT_PARALLEL));
+    }
+
+    public void setMaxParallelDownloads(int maximum) {
+        preferences.edit().putInt("max_parallel_downloads",
+                com.audiopile.app.importing.DownloadBatches.limit(maximum)).apply();
+    }
+}

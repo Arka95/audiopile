@@ -1,0 +1,23 @@
+*.iml
+.gradle/
+/local.properties
+/.idea/
+.DS_Store
+/build/
+/captures/
+.externalNativeBuild/
+.cxx/
+app/build/
+
+# Compiled distributions stay local; publish releases as downloadable assets.
+*.apk
+*.aab
+*.apks
+*.idsig
+
+# Local signing material and runtime dumps.
+*.jks
+*.keystore
+/keystore.properties
+/key.properties
+*.hprof

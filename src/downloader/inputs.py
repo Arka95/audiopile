@@ -10,6 +10,8 @@ import tempfile
 from threading import Lock
 from urllib.parse import parse_qs, urlsplit
 
+from ..common.media import parse_duration_seconds
+
 
 CSV_LOCK = Lock()
 
@@ -21,6 +23,7 @@ class Song:
     album: str = ""
     song_id: str = ""
     youtube_url: str = ""
+    duration_seconds: int | None = None
 
 
 def video_url(value):
@@ -53,14 +56,15 @@ def as_song(value):
             album=(value.get("album_name") or value.get("album") or "").strip(),
             song_id=(value.get("song_id") or "").strip(),
             youtube_url=(value.get("youtube_url") or "").strip(),
+            duration_seconds=parse_duration_seconds(
+                value.get("duration_seconds") if value.get("duration_seconds") is not None
+                else value.get("duration")
+            ),
         )
     else:
         raise ValueError("Each song must be a Song, search string, video URL or CSV-style mapping.")
     if song.youtube_url:
-        return Song(
-            title=song.title, artist=song.artist, album=song.album,
-            song_id=song.song_id, youtube_url=video_url(song.youtube_url),
-        )
+        return replace(song, youtube_url=video_url(song.youtube_url))
     if not song.title.strip():
         raise ValueError("Each song needs a title or a YouTube video URL.")
     return song
@@ -108,9 +112,15 @@ def load_songs_from_csv(path):
     return unique_songs(rows)
 
 
-def cache_youtube_urls(path, matches):
-    """Persist resolved (song, URL) pairs without dropping playlist duplicates."""
+def cache_youtube_urls(path, matches, replacements=()):
+    """Persist resolved links and verified replacements without dropping duplicates.
+    Replace a nonblank URL only when it still matches the expected previous link.
+    """
     updates = {song_key(song): video_url(url) for song, url in matches if url}
+    replacements = {
+        song_key(song): (video_url(previous), video_url(current))
+        for song, previous, current in replacements
+    }
     path = Path(path)
     with CSV_LOCK:
         with path.open(encoding="utf-8-sig", newline="") as file:
@@ -128,6 +138,11 @@ def cache_youtube_urls(path, matches):
                 url = updates.get(song_key(row), "")
                 row["youtube_url"] = url
                 changed += bool(url)
+            elif replacements:
+                replacement = replacements.get(song_key(row))
+                if replacement and video_url(row["youtube_url"]) == replacement[0]:
+                    row["youtube_url"] = replacement[1]
+                    changed += 1
         temporary = None
         try:
             with tempfile.NamedTemporaryFile(

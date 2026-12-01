@@ -1,0 +1,150 @@
+package com.audiopile.app.importing;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/** Pure Spotify public-page adapter retaining ordered occurrences and explicit completeness. */
+public final class SpotifyPlaylistMetadata {
+    private static final Pattern SCRIPT = Pattern.compile(
+            "<script\\b([^>]*)>(.*?)</script\\s*>", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
+    private static final int MAX_TRACKS = 20_000;
+
+    private SpotifyPlaylistMetadata() {}
+
+    /** Select the requested playlist's public entity and adapt V2/V3 track metadata.
+     * The reported total and pagination distinguish a full playlist from a public preview.
+     */
+    public static RemotePlaylist parse(String url, String html) throws ImportFailure {
+        String normalized = SpotifyLinks.canonical(url);
+        try {
+            JSONObject state = new JSONObject(new String(Base64.getDecoder().decode(
+                    script(html, "initialState").strip()), StandardCharsets.UTF_8));
+            JSONObject playlist = state.getJSONObject("entities").getJSONObject("items")
+                    .getJSONObject(SpotifyLinks.playlistUri(normalized));
+            if (!SpotifyLinks.playlistUri(normalized).equals(playlist.getString("uri"))) {
+                throw new IllegalArgumentException("The Spotify playlist identity changed.");
+            }
+            JSONObject content = playlist.getJSONObject("content");
+            JSONArray items = content.getJSONArray("items");
+            int total = content.getInt("totalCount");
+            if (total < 0 || total > MAX_TRACKS || items.length() > total) {
+                throw new IllegalArgumentException("The Spotify playlist count is invalid.");
+            }
+            List<RemoteTrack> tracks = new ArrayList<>();
+            for (int index = 0; index < items.length(); index++) {
+                tracks.add(track(items.getJSONObject(index), index + 1));
+            }
+            JSONObject paging = content.optJSONObject("pagingInfo");
+            boolean more = paging != null && !paging.isNull("nextOffset");
+            return new RemotePlaylist(normalized, playlist.getString("name"), tracks,
+                    tracks.size() == total && !more, total);
+        } catch (JSONException | IllegalArgumentException exception) {
+            throw ImportFailure.sourceUnavailable("The public Spotify playlist metadata is invalid or unavailable.");
+        }
+    }
+
+    /** Expand a public preview using the same playlist's embed data, retaining richer tags.
+     * Preserve the reported total and verify the ordered prefix even when Spotify caps the list.
+     */
+    public static RemotePlaylist expandWithEmbed(RemotePlaylist preview, String html) throws ImportFailure {
+        try {
+            JSONObject entity = new JSONObject(script(html, "__NEXT_DATA__")).getJSONObject("props")
+                    .getJSONObject("pageProps").getJSONObject("state").getJSONObject("data").getJSONObject("entity");
+            if (!"playlist".equals(entity.getString("type"))
+                    || !SpotifyLinks.playlistUri(preview.url()).equals(entity.getString("uri"))) {
+                throw new IllegalArgumentException("The Spotify embed belongs to a different playlist.");
+            }
+            JSONArray items = entity.getJSONArray("trackList");
+            if (items.length() < preview.tracks().size() || items.length() > preview.expectedCount()) {
+                throw ImportFailure.sourceUnavailable("The Spotify embed has an inconsistent song count.");
+            }
+            Map<String, RemoteTrack> metadata = new HashMap<>();
+            for (RemoteTrack track : preview.tracks()) metadata.put(track.songId(), track);
+            List<RemoteTrack> tracks = new ArrayList<>();
+            for (int index = 0; index < items.length(); index++) {
+                JSONObject item = items.getJSONObject(index);
+                if (!"track".equals(item.getString("entityType"))) {
+                    throw new IllegalArgumentException("The Spotify playlist contains a non-track item.");
+                }
+                String uri = item.getString("uri");
+                String id = SpotifyLinks.songId(uri);
+                if (index < preview.tracks().size() && !id.equals(preview.tracks().get(index).songId())) {
+                    throw new IllegalArgumentException("The Spotify playlist changed while reading it.");
+                }
+                RemoteTrack previous = metadata.get(id);
+                tracks.add(adapt(uri, item.getString("title"), item.getString("subtitle"),
+                        previous == null ? "" : previous.album(), index + 1, seconds(item.optLong("duration", -1))));
+            }
+            return new RemotePlaylist(preview.source(), preview.name(), tracks,
+                    tracks.size() == preview.expectedCount(), preview.expectedCount());
+        } catch (JSONException | IllegalArgumentException exception) {
+            throw ImportFailure.sourceUnavailable("The public Spotify embed metadata is invalid or unavailable.");
+        }
+    }
+
+    private static RemoteTrack track(JSONObject item, int position) throws JSONException {
+        JSONObject wrapper = item.optJSONObject("itemV3");
+        if (wrapper != null) {
+            JSONObject data = wrapper.getJSONObject("data");
+            JSONObject identity = data.getJSONObject("identityTrait");
+            JSONObject parent = identity.optJSONObject("contentHierarchyParent");
+            JSONObject album = parent == null ? null : parent.optJSONObject("identityTrait");
+            return adapt(data.getString("uri"), identity.getString("name"),
+                    artists(identity.getJSONObject("contributors").getJSONArray("items"), false),
+                    album == null ? "" : album.optString("name"), position,
+                    data.getJSONObject("consumptionExperienceTrait").getJSONObject("duration").getLong("seconds"));
+        }
+        JSONObject data = item.getJSONObject("itemV2").getJSONObject("data");
+        JSONObject duration = data.optJSONObject("trackDuration");
+        if (duration == null) duration = data.optJSONObject("duration");
+        JSONObject album = data.optJSONObject("albumOfTrack");
+        return adapt(data.getString("uri"), data.getString("name"),
+                artists(data.getJSONObject("artists").getJSONArray("items"), true),
+                album == null ? "" : album.optString("name"), position,
+                duration == null ? -1 : seconds(duration.optLong("totalMilliseconds", -1)));
+    }
+
+    private static String artists(JSONArray entries, boolean profiles) throws JSONException {
+        List<String> names = new ArrayList<>();
+        for (int index = 0; index < entries.length(); index++) {
+            JSONObject entry = entries.getJSONObject(index);
+            if (profiles) entry = entry.getJSONObject("profile");
+            String name = entry.getString("name").strip();
+            if (!name.isBlank()) names.add(name);
+        }
+        return String.join(", ", names);
+    }
+
+    private static RemoteTrack adapt(String uri, String title, String artist, String album,
+            int position, long duration) {
+        if (title.isBlank() || artist.isBlank() || duration < -1) {
+            throw new IllegalArgumentException("A Spotify track is missing metadata.");
+        }
+        return new RemoteTrack(SpotifyLinks.songId(uri), title.strip(), artist.strip(), album.strip(),
+                position, duration, SpotifyLinks.songUrl(uri));
+    }
+
+    private static long seconds(long millis) {
+        return millis < 0 ? -1 : millis / 1000;
+    }
+
+    private static String script(String html, String id) throws ImportFailure {
+        Pattern attribute = Pattern.compile("\\bid\\s*=\\s*(['\"])" + Pattern.quote(id) + "\\1",
+                Pattern.CASE_INSENSITIVE);
+        Matcher scripts = SCRIPT.matcher(html);
+        while (scripts.find()) {
+            if (attribute.matcher(scripts.group(1)).find()) return scripts.group(2);
+        }
+        throw ImportFailure.sourceUnavailable("The public Spotify page has no playlist metadata.");
+    }
+}
