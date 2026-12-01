@@ -1,4 +1,9 @@
-package com.audiopile.app.importing;
+package com.audiopile.app.importing.providers.spotify;
+
+import com.audiopile.app.importing.ImportFailure;
+import com.audiopile.app.importing.Playlist;
+import com.audiopile.app.importing.RemotePlaylist;
+import com.audiopile.app.importing.RemoteTrack;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -16,8 +21,8 @@ import static org.junit.Assert.*;
 /** Synthetic public Spotify metadata exercises extraction without network, media or credentials. */
 public class SpotifyPlaylistImporterTest {
     static final String ID = "37i9dQZF1DWXRqgorJj26U";
-    static final String URL = "https://open.spotify.com/playlist/" + ID;
-    static final String FIRST = "0ofHAoxe9vBkTCp2UQIavz";
+    public static final String URL = "https://open.spotify.com/playlist/" + ID;
+    public static final String FIRST = "0ofHAoxe9vBkTCp2UQIavz";
     private static final String SECOND = "0ofHAoxe9vBkTCp2UQIaVz";
 
     @Test public void adaptsCompleteV2MetadataAndRetainsRepeatedOccurrences() throws Exception {
@@ -167,7 +172,7 @@ public class SpotifyPlaylistImporterTest {
         return new SpotifyPlaylistImporter((url, stop) -> url.contains("/embed/") ? embed : page);
     }
 
-    static JSONObject item(String id) throws Exception {
+    public static JSONObject item(String id) throws Exception {
         JSONArray artists = new JSONArray()
                 .put(new JSONObject().put("profile", new JSONObject().put("name", "Artist One")))
                 .put(new JSONObject().put("profile", new JSONObject().put("name", "Artist Two")));
@@ -178,7 +183,7 @@ public class SpotifyPlaylistImporterTest {
                 .put("trackDuration", new JSONObject().put("totalMilliseconds", 185_900))));
     }
 
-    static String page(int total, JSONObject... items) throws Exception {
+    public static String page(int total, JSONObject... items) throws Exception {
         JSONObject playlist = new JSONObject().put("uri", "spotify:playlist:" + ID).put("name", "Synthetic rock")
                 .put("content", new JSONObject().put("items", new JSONArray(items)).put("totalCount", total)
                         .put("pagingInfo", new JSONObject().put("nextOffset",

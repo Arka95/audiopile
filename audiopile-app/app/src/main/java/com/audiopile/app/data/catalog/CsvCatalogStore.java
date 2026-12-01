@@ -82,6 +82,12 @@ public final class CsvCatalogStore implements CatalogStore {
         return result;
     }
 
+    @Override public synchronized Map<String, Integer> songCounts() {
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        for (CatalogSong song : songs.values()) counts.merge(song.playlistUrl(), 1, Integer::sum);
+        return counts;
+    }
+
     @Override public synchronized void putSong(CatalogSong song) throws IOException {
         if (!playlists.containsKey(song.playlistUrl())) {
             throw new IOException("The song has no playlist catalog entry.");

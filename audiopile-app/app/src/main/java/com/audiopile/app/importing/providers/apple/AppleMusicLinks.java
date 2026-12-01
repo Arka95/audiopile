@@ -1,4 +1,7 @@
-package com.audiopile.app.importing;
+package com.audiopile.app.importing.providers.apple;
+
+import com.audiopile.app.importing.ImportFailure;
+import com.audiopile.app.importing.PlaylistType;
 
 import java.net.URI;
 import java.net.URISyntaxException;

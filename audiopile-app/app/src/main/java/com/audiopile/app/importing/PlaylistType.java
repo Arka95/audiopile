@@ -1,5 +1,7 @@
 package com.audiopile.app.importing;
 
+import com.audiopile.app.importing.providers.amazon.AmazonLinks;
+
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.Locale;

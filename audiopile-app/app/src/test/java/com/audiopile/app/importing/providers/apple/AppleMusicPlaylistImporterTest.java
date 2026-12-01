@@ -1,4 +1,14 @@
-package com.audiopile.app.importing;
+package com.audiopile.app.importing.providers.apple;
+
+import com.audiopile.app.importing.ImportFailure;
+import com.audiopile.app.importing.Playlist;
+import com.audiopile.app.importing.PlaylistImporter;
+import com.audiopile.app.importing.PlaylistImporterRegistry;
+import com.audiopile.app.importing.PlaylistType;
+import com.audiopile.app.importing.RemotePlaylist;
+import com.audiopile.app.importing.RemoteTrack;
+import com.audiopile.app.importing.SongRetryHandler;
+import com.audiopile.app.importing.providers.amazon.AmazonLinks;
 
 import org.json.JSONArray;
 import org.json.JSONObject;

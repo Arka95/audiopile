@@ -1,4 +1,4 @@
-package com.audiopile.app.importing;
+package com.audiopile.app.importing.providers.amazon;
 
 import java.net.URI;
 import java.net.URISyntaxException;

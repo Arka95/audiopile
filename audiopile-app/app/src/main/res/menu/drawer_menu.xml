@@ -5,11 +5,10 @@
         <item android:id="@+id/nav_load" android:icon="@drawable/ic_folder" android:title="@string/menu_load" />
         <item android:id="@+id/nav_sync" android:icon="@drawable/ic_sync" android:title="@string/menu_sync" />
     </group>
-    <item android:title="Audiopile">
+    <item android:title="@string/app_name">
         <menu>
+            <item android:id="@+id/nav_settings" android:icon="@android:drawable/ic_menu_preferences" android:title="@string/menu_settings" />
             <item android:id="@+id/nav_about" android:icon="@drawable/ic_info" android:title="@string/menu_about" />
-            <item android:id="@+id/nav_backend" android:icon="@drawable/ic_folder" android:title="@string/catalog_backend" />
-            <item android:id="@+id/nav_parallel_downloads" android:icon="@drawable/ic_sync" android:title="@string/max_parallel_downloads" />
         </menu>
     </item>
 </menu>

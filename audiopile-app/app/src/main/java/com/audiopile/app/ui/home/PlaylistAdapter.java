@@ -2,6 +2,7 @@ package com.audiopile.app.ui.home;
 
 import android.view.LayoutInflater;
 import android.view.ViewGroup;
+import android.view.View;
 
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.DiffUtil;
@@ -11,6 +12,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.audiopile.app.R;
 import com.audiopile.app.data.model.PlaylistSummary;
 import com.audiopile.app.databinding.ItemPlaylistBinding;
+import com.audiopile.app.ui.common.PlaylistIcons;
 
 import java.util.Locale;
 
@@ -25,7 +27,7 @@ public final class PlaylistAdapter extends ListAdapter<PlaylistSummary, Playlist
                 public boolean areItemsTheSame(
                         @NonNull PlaylistSummary oldItem,
                         @NonNull PlaylistSummary newItem) {
-                    return oldItem.getDocumentUri().equals(newItem.getDocumentUri());
+                    return oldItem.getIdentity().equals(newItem.getIdentity());
                 }
 
                 @Override
@@ -35,7 +37,8 @@ public final class PlaylistAdapter extends ListAdapter<PlaylistSummary, Playlist
                     return oldItem.getName().equals(newItem.getName())
                             && oldItem.getFileName().equals(newItem.getFileName())
                             && oldItem.getSongCount() == newItem.getSongCount()
-                            && oldItem.getLastModified() == newItem.getLastModified();
+                            && oldItem.getLastModified() == newItem.getLastModified()
+                            && java.util.Objects.equals(oldItem.getRemotePlaylist(), newItem.getRemotePlaylist());
                 }
             };
 
@@ -68,6 +71,13 @@ public final class PlaylistAdapter extends ListAdapter<PlaylistSummary, Playlist
         }
 
         void bind(PlaylistSummary playlist) {
+            binding.providerIcon.setVisibility(playlist.isRemote() ? View.VISIBLE : View.GONE);
+            binding.monogramContainer.setVisibility(playlist.isRemote() ? View.GONE : View.VISIBLE);
+            if (playlist.isRemote()) {
+                binding.providerIcon.setImageResource(PlaylistIcons.drawable(playlist.getRemotePlaylist().type()));
+                binding.providerIcon.setContentDescription(binding.getRoot().getResources()
+                        .getString(PlaylistIcons.label(playlist.getRemotePlaylist().type())));
+            }
             String trimmed = playlist.getName().trim();
             binding.monogram.setText(trimmed.isEmpty()
                     ? "♪"

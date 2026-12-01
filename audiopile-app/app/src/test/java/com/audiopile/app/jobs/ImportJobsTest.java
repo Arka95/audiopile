@@ -43,6 +43,42 @@ public class ImportJobsTest {
         assertFalse(ImportJobs.canRetry(job(UUID.randomUUID(), WorkInfo.State.CANCELLED, "", 1, 2)));
     }
 
+    @Test public void removalHidesAllAttemptsWithoutAffectingSeparateSharesAndUndoRestoresTheLatest() {
+        String identity = UUID.randomUUID().toString();
+        WorkInfo first = job(UUID.randomUUID(), WorkInfo.State.FAILED, identity, 1, 2);
+        WorkInfo retry = job(UUID.randomUUID(), WorkInfo.State.SUCCEEDED, identity, 2, 0);
+        WorkInfo separate = job(UUID.randomUUID(), WorkInfo.State.CANCELLED, "", 3, 0);
+        List<WorkInfo> work = List.of(first, retry, separate);
+        assertTrue(ImportJobs.canRemove(work, retry));
+        Set<String> persistedRemoval = Set.of(ImportJobs.identity(retry));
+        assertEquals(List.of(separate), ImportJobs.visibleAttempts(work, persistedRemoval));
+        List<WorkInfo> restored = ImportJobs.visibleAttempts(work, Set.of());
+        assertEquals(2, restored.size());
+        assertTrue(restored.contains(retry));
+        assertFalse(restored.contains(first));
+    }
+
+    @Test public void staleFinishedRowsCannotRemoveActiveRetries() {
+        String identity = UUID.randomUUID().toString();
+        WorkInfo first = job(UUID.randomUUID(), WorkInfo.State.FAILED, identity, 1, 2);
+        for (WorkInfo.State state : List.of(WorkInfo.State.ENQUEUED, WorkInfo.State.RUNNING, WorkInfo.State.BLOCKED)) {
+            WorkInfo retry = job(UUID.randomUUID(), state, identity, 2, 0);
+            List<WorkInfo> work = List.of(first, retry);
+            assertFalse(ImportJobs.canRemove(work, first));
+            assertEquals(List.of(retry), ImportJobs.visibleAttempts(work, Set.of(identity)));
+        }
+        assertFalse(ImportJobs.canRemove(List.of(), first));
+    }
+
+    @Test public void retriesReuseImportedMetadataOnlyAfterSongPreparation() {
+        WorkInfo beforeImport = job(UUID.randomUUID(), WorkInfo.State.FAILED, "", 1, 0);
+        assertFalse(ImportJobs.hasImportedSongs(beforeImport));
+        WorkInfo partial = new WorkInfo(UUID.randomUUID(), WorkInfo.State.SUCCEEDED, Set.of(),
+                new Data.Builder().putString("name", "Playlist").putInt("total", 3).putInt("failed", 1).build());
+        assertTrue(ImportJobs.canRetry(partial));
+        assertTrue(ImportJobs.hasImportedSongs(partial));
+    }
+
     private static WorkInfo job(UUID id, WorkInfo.State state, String identity, long created, int failures) {
         java.util.Set<String> tags = new java.util.HashSet<>(Set.of(
                 ImportJobs.TAG, "playlist:https://music.amazon.in/playlists/SAME", "created:" + created));

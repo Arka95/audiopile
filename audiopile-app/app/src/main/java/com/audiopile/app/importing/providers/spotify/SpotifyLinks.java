@@ -1,8 +1,10 @@
-package com.audiopile.app.importing;
+package com.audiopile.app.importing.providers.spotify;
 
-import java.math.BigInteger;
+import com.audiopile.app.importing.ImportFailure;
+import com.audiopile.app.importing.ImportIds;
+import com.audiopile.app.importing.PlaylistType;
+
 import java.net.URI;
-import java.nio.charset.StandardCharsets;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -50,7 +52,7 @@ public final class SpotifyLinks {
      * Lowercase hexadecimal preserves every original ID byte; the source URL retains the native ID.
      */
     static String songId(String uri) {
-        return "spotify:" + new BigInteger(1, nativeTrackId(uri).getBytes(StandardCharsets.US_ASCII)).toString(16);
+        return ImportIds.providerSongId(PlaylistType.SPOTIFY, nativeTrackId(uri));
     }
 
     static String songUrl(String uri) {

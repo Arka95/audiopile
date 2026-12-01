@@ -1,6 +1,7 @@
 package com.audiopile.app.data.catalog;
 
 import com.audiopile.app.importing.RemoteTrack;
+import com.audiopile.app.importing.PlaylistType;
 import org.junit.Test;
 
 import java.io.IOException;
@@ -60,6 +61,34 @@ public class CsvCatalogStoreTest {
                     new CatalogPlaylist("url", "Name", "", false, -1, 0)));
             assertTrue(store.playlists().isEmpty());
         }
+    }
+
+    @Test public void legacyProviderTypesSurvivePortableCatalogRewrite() throws Exception {
+        String apple = "https://music.apple.com/us/playlist/name/pl.one";
+        String spotify = "https://open.spotify.com/playlist/ONE";
+        Map<String, String> disk = new HashMap<>();
+        disk.put(CsvCatalogStore.PLAYLIST_FILE, "playlist_name,playlist_url\r\n"
+                + "Apple," + apple + "\r\nSpotify," + spotify + "\r\n");
+        try (CsvCatalogStore store = new CsvCatalogStore(files(disk, false))) {
+            assertEquals(PlaylistType.APPLE, store.playlist(apple).type());
+            assertEquals(PlaylistType.SPOTIFY, store.playlist(spotify).type());
+            store.putPlaylist(store.playlist(apple).withDocument("content://library/playlist"));
+        }
+        List<Map<String, String>> exported = CsvCodec.read(disk.get(CsvCatalogStore.PLAYLIST_FILE));
+        assertEquals(List.of("APPLE", "SPOTIFY"), exported.stream().map(row -> row.get("playlist_type")).toList());
+        try (CsvCatalogStore reopened = new CsvCatalogStore(files(disk, false))) {
+            assertEquals(PlaylistType.APPLE, reopened.playlist(apple).type());
+            assertEquals("content://library/playlist", reopened.playlist(apple).documentUri());
+            assertEquals(2, reopened.playlists().size());
+        }
+    }
+
+    @Test public void unknownProviderValuesFallBackToTheStoredSourceUrl() {
+        assertEquals(PlaylistType.AMAZON, CatalogColumns.playlist(Map.of(
+                "playlist_url", "https://music.amazon.in/playlists/ONE", "playlist_type", "FUTURE")).type());
+        assertEquals(PlaylistType.YOUTUBE, CatalogColumns.playlist(Map.of(
+                "playlist_url", "https://music.youtube.com/playlist?list=ONE", "playlist_type", "UNKNOWN")).type());
+        assertEquals(PlaylistType.UNKNOWN, CatalogColumns.playlist(Map.of("playlist_url", "invalid")).type());
     }
 
     private static CsvCatalogStore.Files files(Map<String, String> content, boolean failWrites) {

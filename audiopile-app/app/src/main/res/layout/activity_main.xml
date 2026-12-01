@@ -15,25 +15,38 @@
             <com.google.android.material.tabs.TabItem android:layout_width="wrap_content"
                 android:layout_height="wrap_content" android:text="@string/downloads_tab" />
         </com.google.android.material.tabs.TabLayout>
-        <TextView android:id="@+id/jobs_hint" android:layout_width="match_parent"
-            android:layout_height="wrap_content" android:padding="16dp"
-            android:text="@string/share_playlist_hint" android:visibility="gone" />
-        <androidx.recyclerview.widget.RecyclerView android:id="@+id/jobs_list"
+        <androidx.coordinatorlayout.widget.CoordinatorLayout android:id="@+id/downloads_content"
             android:layout_width="match_parent" android:layout_height="0dp"
-            android:layout_weight="1" android:visibility="gone" />
+            android:layout_weight="1" android:visibility="gone">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical">
+                <TextView android:id="@+id/jobs_hint" android:layout_width="match_parent"
+                    android:layout_height="wrap_content" android:padding="16dp"
+                    android:text="@string/share_playlist_hint" />
+                <androidx.recyclerview.widget.RecyclerView android:id="@+id/jobs_list"
+                    android:layout_width="match_parent" android:layout_height="0dp"
+                    android:layout_weight="1" android:clipToPadding="false" android:paddingBottom="88dp" />
+            </LinearLayout>
+            <com.google.android.material.floatingactionbutton.FloatingActionButton android:id="@+id/add_download_button"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_gravity="bottom|end" android:layout_margin="16dp"
+                android:contentDescription="@string/add_download" app:srcCompat="@drawable/ic_add" />
+        </androidx.coordinatorlayout.widget.CoordinatorLayout>
         <androidx.core.widget.NestedScrollView android:id="@+id/playlists_content"
             android:layout_width="match_parent" android:layout_height="0dp"
             android:layout_weight="1" android:fillViewport="true">
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingBottom="24dp">
                 <com.google.android.material.card.MaterialCardView
+                    android:id="@+id/playlist_source_bar" android:clickable="true" android:focusable="true"
+                    android:foreground="?attr/selectableItemBackground"
                     android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_margin="16dp"
                     app:cardBackgroundColor="@color/audiopile_primary_container" app:cardCornerRadius="20dp" app:cardElevation="0dp">
-                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal" android:padding="20dp">
-                        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
-                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/home_title" android:textAppearance="?attr/textAppearanceHeadlineSmall" android:textColor="@color/audiopile_on_primary_container" android:textStyle="bold" />
-                            <TextView android:id="@+id/directory_status" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:maxLines="2" android:text="@string/library_not_configured" android:textAppearance="?attr/textAppearanceBodyMedium" android:textColor="@color/audiopile_on_primary_container" />
-                        </LinearLayout>
-                        <com.google.android.material.button.MaterialButton android:id="@+id/choose_directory_button" style="@style/Widget.Material3.Button.TonalButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:text="@string/choose_directory" />
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal" android:paddingStart="20dp" android:paddingEnd="12dp" android:paddingVertical="12dp">
+                        <TextView android:id="@+id/playlist_source_title" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/local_playlists" android:textAppearance="?attr/textAppearanceHeadlineSmall" android:textColor="@color/audiopile_on_primary_container" android:textStyle="bold" />
+                        <androidx.appcompat.widget.AppCompatImageButton android:id="@+id/sync_playlists_button"
+                            android:layout_width="56dp" android:layout_height="56dp" android:layout_marginStart="8dp"
+                            android:background="?attr/selectableItemBackgroundBorderless" android:padding="10dp"
+                            android:contentDescription="@string/sync_remote_playlists"
+                            app:srcCompat="@drawable/ic_sync" app:tint="@color/audiopile_on_primary_container" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
@@ -45,8 +58,8 @@
 
                 <LinearLayout android:id="@+id/empty_state" android:layout_width="match_parent" android:layout_height="260dp" android:gravity="center" android:orientation="vertical" android:padding="40dp">
                     <ImageView android:layout_width="64dp" android:layout_height="64dp" android:alpha="0.7" android:contentDescription="@string/no_playlists" android:src="@drawable/ic_folder" />
-                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="16dp" android:text="@string/no_playlists" android:textAppearance="?attr/textAppearanceTitleLarge" android:textColor="@color/audiopile_on_background" android:textStyle="bold" />
-                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:gravity="center" android:text="@string/no_playlists_detail" android:textAppearance="?attr/textAppearanceBodyMedium" android:textColor="@color/audiopile_outline" />
+                    <TextView android:id="@+id/empty_title" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="16dp" android:text="@string/no_playlists" android:textAppearance="?attr/textAppearanceTitleLarge" android:textColor="@color/audiopile_on_background" android:textStyle="bold" />
+                    <TextView android:id="@+id/empty_detail" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:gravity="center" android:text="@string/no_playlists_detail" android:textAppearance="?attr/textAppearanceBodyMedium" android:textColor="@color/audiopile_outline" />
                 </LinearLayout>
 
                 <androidx.recyclerview.widget.RecyclerView android:id="@+id/playlist_list" android:layout_width="match_parent" android:layout_height="wrap_content" android:clipToPadding="false" android:nestedScrollingEnabled="false" android:paddingHorizontal="16dp" android:paddingBottom="24dp" />

@@ -2,6 +2,11 @@ package com.audiopile.app.importing;
 
 import com.audiopile.app.data.catalog.*;
 import com.audiopile.app.data.model.PlaylistEntry;
+import com.audiopile.app.importing.providers.amazon.AmazonLinks;
+import com.audiopile.app.importing.providers.spotify.SpotifyPlaylistImporter;
+import com.audiopile.app.importing.providers.spotify.SpotifyPlaylistImporterTest;
+import com.audiopile.app.importing.providers.youtube.YouTubePlaylistImporter;
+import com.audiopile.app.importing.providers.youtube.YouTubePlaylistImporterTest;
 
 import org.junit.Test;
 
@@ -112,6 +117,30 @@ public class ImportWorkflowTest {
         }
     }
 
+    @Test public void youtubeImporterRefreshReusesAudioThroughTheSameTypedActionChain() throws Exception {
+        String sourceUrl = YouTubePlaylistImporterTest.URL;
+        try (CatalogStore store = new CsvCatalogStore(new MemoryFiles())) {
+            PlaylistImporter importer = new YouTubePlaylistImporter((url, stop) ->
+                    YouTubePlaylistImporterTest.page(5,
+                            YouTubePlaylistImporterTest.video(YouTubePlaylistImporterTest.FIRST)));
+            FakeLibrary library = new FakeLibrary();
+            FakeDownloader downloader = new FakeDownloader();
+            ImportWorkflow workflow = new ImportWorkflow(store, new PlaylistImporterRegistry(List.of(importer)),
+                    downloader, library, new SongRetryHandler(delay -> {}), () -> {}, progress -> {},
+                    new ImportMetrics("youtube-run"));
+            ImportWorkflow.Report result = workflow.run(YouTubePlaylistImporterTest.MUSIC_URL, false);
+            assertEquals(1, result.downloaded());
+            assertEquals(5, result.expectedCount());
+            assertFalse(result.countVerified());
+            assertEquals(PlaylistType.YOUTUBE, store.playlist(sourceUrl).type());
+            assertTrue(store.songs(sourceUrl).get(0).published());
+            assertEquals(1, library.publications);
+            assertEquals(1, workflow.run(sourceUrl, false).reused());
+            assertEquals(1, downloader.downloads);
+            assertEquals(1, store.songs(sourceUrl).size());
+        }
+    }
+
     @Test public void invalidImporterOutputCannotReachDownloads() throws Exception {
         try (CatalogStore store = new CsvCatalogStore(new MemoryFiles())) {
             PlaylistImporter importer = new PlaylistImporter(PlaylistType.AMAZON) {
@@ -176,6 +205,27 @@ public class ImportWorkflowTest {
             workflow(store, library, downloader, List.of(FIRST, FIRST), () -> {}).run(URL, false);
             assertEquals(2, store.songs(URL).size());
             assertEquals(1, downloader.downloads);
+        }
+    }
+
+    @Test public void refreshingAPlaylistDownloadsOnlyNewSongs() throws Exception {
+        try (CatalogStore store = new CsvCatalogStore(new MemoryFiles())) {
+            FakeLibrary library = new FakeLibrary();
+            FakeDownloader downloader = new FakeDownloader();
+            workflow(store, library, downloader, List.of(FIRST), () -> {}).run(URL, false);
+            assertEquals(1, downloader.downloads);
+
+            ImportWorkflow.Report refreshed = workflow(store, library, downloader,
+                    List.of(FIRST, SECOND), () -> {}).run(URL, false);
+            assertEquals(1, refreshed.downloaded());
+            assertEquals(1, refreshed.reused());
+            assertEquals(2, downloader.downloads);
+            assertEquals(2, store.songs(URL).size());
+            assertEquals(2, library.published.size());
+
+            workflow(store, library, downloader, List.of(FIRST, SECOND), () -> {}).run(URL, false);
+            assertEquals(2, downloader.downloads);
+            assertEquals(2, store.songs(URL).size());
         }
     }
 

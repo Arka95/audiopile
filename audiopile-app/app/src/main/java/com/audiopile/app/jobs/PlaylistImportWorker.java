@@ -90,7 +90,7 @@ public final class PlaylistImportWorker extends Worker {
                 ImportLibrary library = new ImportLibrary(files,
                         ((AudiopileApplication) context).getPlaylistRepository());
                 ImportWorkflow workflow = new ImportWorkflow(store,
-                        ((AudiopileApplication) context).getPlaylistImporters(), audio,
+                        ((AudiopileApplication) context).createPlaylistImporters(audio::readPlaylist), audio,
                         parallelLimit, library, new SongRetryHandler(), cancellation, this::update, metrics);
                 ImportWorkflow.Report report = workflow.run(
                         new ImportContracts.Request(playlist, getInputData().getBoolean("retry_only", false)));

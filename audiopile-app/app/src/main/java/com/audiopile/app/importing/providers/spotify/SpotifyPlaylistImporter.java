@@ -1,4 +1,11 @@
-package com.audiopile.app.importing;
+package com.audiopile.app.importing.providers.spotify;
+
+import com.audiopile.app.importing.Playlist;
+import com.audiopile.app.importing.PlaylistImporter;
+import com.audiopile.app.importing.PlaylistPageReader;
+import com.audiopile.app.importing.PlaylistType;
+import com.audiopile.app.importing.RemotePlaylist;
+import com.audiopile.app.importing.SongRetryHandler;
 
 import java.util.Objects;
 import java.io.IOException;

@@ -11,6 +11,7 @@ import androidx.work.OneTimeWorkRequest;
 import androidx.work.WorkInfo;
 import androidx.work.WorkManager;
 import com.audiopile.app.importing.Playlist;
+import com.audiopile.app.importing.ImportIds;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -32,13 +33,25 @@ public final class ImportJobs {
         if (!jobs.isEmpty()) WorkManager.getInstance(context).enqueue(jobs);
     }
 
+    /** Refresh each remote source through the ordinary import/download worker.
+     * Unique pending refreshes suppress repeated Sync taps while later completed runs remain repeatable.
+     */
+    public static void sync(Context context, List<Playlist> playlists) {
+        WorkManager manager = WorkManager.getInstance(context);
+        long created = System.currentTimeMillis();
+        for (Playlist playlist : playlists) {
+            manager.enqueueUniqueWork("audiopile-sync:" + ImportIds.hash(playlist.url()), ExistingWorkPolicy.KEEP,
+                    request(playlist, false, java.util.UUID.randomUUID().toString(), created++));
+        }
+    }
+
     /** Give an eligible failed job a new attempt budget while retaining its visible job identity.
      * Unique work suppresses repeated taps while an attempt is queued or running.
      */
-    public static void retry(Context context, WorkInfo job, boolean failedOnly) {
+    public static void retry(Context context, WorkInfo job) {
         if (!canRetry(job)) return;
         String identity = identity(job);
-        OneTimeWorkRequest attempt = request(new Playlist(source(job)), failedOnly, identity,
+        OneTimeWorkRequest attempt = request(new Playlist(source(job)), hasImportedSongs(job), identity,
                 Math.max(System.currentTimeMillis(), created(job) + 1));
         WorkManager.getInstance(context).enqueueUniqueWork(
                 "audiopile-retry:" + identity, ExistingWorkPolicy.KEEP, attempt);
@@ -47,6 +60,27 @@ public final class ImportJobs {
     public static boolean canRetry(WorkInfo job) {
         return job.getState() == WorkInfo.State.FAILED
                 || (job.getState() == WorkInfo.State.SUCCEEDED && job.getOutputData().getInt("failed", 0) > 0);
+    }
+
+    public static boolean hasImportedSongs(WorkInfo job) {
+        String name = job.getOutputData().getString("name");
+        return name != null && !name.isBlank() && job.getOutputData().getInt("total", 0) > 0;
+    }
+
+    /** Remove only a logical job whose latest attempt has finished.
+     * Rechecking current work prevents a stale failed tile from hiding a running retry.
+     */
+    public static boolean canRemove(List<WorkInfo> work, WorkInfo target) {
+        return latestAttempts(work).stream().anyMatch(job -> identity(job).equals(identity(target))
+                && job.getState().isFinished());
+    }
+
+    /** Filter whole logical histories, retaining active jobs even if an old record was removed.
+     * Separate shares of the same playlist remain independent.
+     */
+    public static List<WorkInfo> visibleAttempts(List<WorkInfo> work, java.util.Set<String> removed) {
+        return latestAttempts(work).stream()
+                .filter(job -> !job.getState().isFinished() || !removed.contains(identity(job))).toList();
     }
 
     public static String identity(WorkInfo job) {

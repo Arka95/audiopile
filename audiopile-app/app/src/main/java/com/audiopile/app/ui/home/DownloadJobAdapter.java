@@ -18,7 +18,11 @@ import com.audiopile.app.jobs.ImportJobs;
 
 /** Renders WorkManager state and persisted progress without owning background work. */
 public final class DownloadJobAdapter extends ListAdapter<WorkInfo, DownloadJobAdapter.Holder> {
-    public interface Actions { void cancel(WorkInfo job); void retry(WorkInfo job, boolean failedOnly); }
+    public interface Actions {
+        void cancel(WorkInfo job);
+        void retry(WorkInfo job);
+        void remove(WorkInfo job);
+    }
     private final Actions actions;
 
     public DownloadJobAdapter(Actions actions) {
@@ -76,12 +80,12 @@ public final class DownloadJobAdapter extends ListAdapter<WorkInfo, DownloadJobA
         view.jobProgress.setProgress(total == 0 ? 0
                 : Math.min(100, (completed * 100 + data.getInt("percent", 0)) / total));
         boolean retry = ImportJobs.canRetry(job);
-        boolean failedOnly = name != null && !name.isBlank() && total > 0;
+        boolean failedOnly = ImportJobs.hasImportedSongs(job);
         view.jobAction.setVisibility(!job.getState().isFinished() || retry ? View.VISIBLE : View.GONE);
         view.jobAction.setText(job.getState().isFinished()
                 ? failedOnly ? R.string.retry_failed : R.string.retry_import : R.string.cancel);
         view.jobAction.setOnClickListener(ignored -> {
-            if (job.getState().isFinished()) actions.retry(job, failedOnly); else actions.cancel(job);
+            if (job.getState().isFinished()) actions.retry(job); else actions.cancel(job);
         });
     }
 

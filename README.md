@@ -154,7 +154,8 @@ Copy the contents of `data\` to a directory on the phone, keeping `Music\` and
 `Playlists\` as siblings. In the [Android app](audiopile-app/README.md), choose
 that parent directory as the library root.
 
-The Android app also accepts shared public Amazon Music, Apple Music and Spotify playlist links and
+The Android app also accepts shared public Amazon Music, Apple Music, Spotify
+and YouTube Music playlist links and
 queues background imports in its **Downloads** tab. Select or create
 `Internal storage/Audiopile` once; new audio, playlists and portable metadata go
 under its `Music`, `Playlists` and `data` folders. SQLite is the default import
