@@ -27,6 +27,20 @@ brand colors and circular backgrounds are embedded in the vector resources.
 Provider badges retain their display bounds, with a thin theme-aware green ring
 and an inset brand-colored disc.
 
+Shared type and widget styles live in `res/values/styles.xml`; day/night color
+resources provide neutral light and charcoal palettes with green selection
+accents. Both themes inherit the same base theme, including system-bar styling.
+Library rows use flat, zero-elevation surfaces, while settings and download
+groups use restrained rounded panels. Tab backgrounds are stateful pills;
+their navigation and the local/remote library switch retain the existing view
+model contracts. Playlist headers keep their existing coordinated scrolling.
+Action artwork uses 24dp vectors inside touch targets of at least 48dp;
+provider badges remain vectors at their existing display sizes. Launcher PNGs
+use Android's mdpi through xxxhdpi density variants: 48-192px for legacy icons
+and 108-432px for adaptive layers. Android selects the matching density rather
+than decoding a full-size design reference. Reference screenshots and artwork
+are not bundled in the app.
+
 The Downloads floating action button validates pasted links through the same
 importer registry as Android share intents. Both entry points call one queue
 handler for WorkManager submission and folder/notification prompts.
@@ -283,15 +297,26 @@ readback through Audiopile and Android's independent metadata reader, encoded
 AAC sample hashes, actual silent decoding, seeking and cancellation cleanup.
 The fixture is generated from a 440 Hz sine wave; no third-party recording is used.
 
-On an idle test device, explicitly run:
+On an idle device, install updates and invoke instrumentation directly from
+`audiopile-app`:
 
 ```powershell
-gradle :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.audiopile.app.importing.audio.AudioContainerIntegrityTest
+$serial = 'YOUR_DEVICE_SERIAL'
+gradle :app:assembleDebug :app:assembleDebugAndroidTest
+adb -s $serial install -r app\build\outputs\apk\debug\app-debug.apk
+adb -s $serial install -r -t app\build\outputs\apk\androidTest\debug\app-debug-androidTest.apk
+adb -s $serial shell am instrument -w -e class com.audiopile.app.importing.audio.AudioContainerIntegrityTest com.audiopile.app.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-This installs the application and test APKs and executes the real Android media
-checks. Keep it separate from ordinary offline units and finish active imports
-before running it.
+The build produces both APKs; `install -r` updates the existing packages while
+retaining app data. `am instrument` runs only the named media integrity suite
+and leaves the application installed. Keep these real media checks separate
+from ordinary offline units and finish active imports before running them.
+Obtain approval before running tests that delete files or playlists.
+
+Use Gradle's `connectedDebugAndroidTest` task only on disposable test devices:
+its managed cleanup can uninstall the target application and erase private
+settings and download history. Do not use that cleanup on a personal library.
 
 `python -m unittest src.tests.test_id3_interop` verifies that Python Mutagen and
 the download tracker consume a Java-generated synthetic ID3v2.3 fixture.
