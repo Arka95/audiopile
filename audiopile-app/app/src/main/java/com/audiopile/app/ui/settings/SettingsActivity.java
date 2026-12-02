@@ -7,7 +7,6 @@ import android.view.View;
 
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
-import androidx.appcompat.app.AppCompatActivity;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.work.WorkManager;
 
@@ -20,7 +19,6 @@ import com.audiopile.app.importing.DownloadBatches;
 import com.audiopile.app.importing.audio.AudioFormat;
 import com.audiopile.app.importing.audio.AudioSettings;
 import com.audiopile.app.jobs.ImportJobs;
-import com.audiopile.app.ui.common.ScreenInsets;
 import com.audiopile.app.ui.common.NavigationActivity;
 import com.google.android.material.snackbar.Snackbar;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;

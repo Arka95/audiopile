@@ -10,7 +10,6 @@ import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.Nullable;
-import androidx.appcompat.app.AppCompatActivity;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.recyclerview.widget.LinearLayoutManager;
@@ -24,7 +23,6 @@ import com.audiopile.app.data.storage.PlaylistActions;
 import com.audiopile.app.importing.PlaylistType;
 import com.audiopile.app.databinding.ActivityPlaylistBinding;
 import com.audiopile.app.ui.common.UiState;
-import com.audiopile.app.ui.common.ScreenInsets;
 import com.audiopile.app.ui.common.PlaylistIcons;
 import com.audiopile.app.ui.common.PlaylistActionsViewModel;
 import com.audiopile.app.ui.common.NavigationActivity;
@@ -100,7 +98,6 @@ public final class PlaylistActivity extends NavigationActivity implements SongAd
         setupToolbar(playlistName);
         if (remotePlaylistUrl != null) {
             binding.addSongsButton.setVisibility(View.GONE);
-            binding.playlistEditHint.setVisibility(View.GONE);
             binding.emptyDetail.setText(R.string.no_remote_songs_detail);
             binding.providerIcon.setVisibility(View.VISIBLE);
             PlaylistType type = PlaylistType.UNKNOWN;
@@ -167,7 +164,24 @@ public final class PlaylistActivity extends NavigationActivity implements SongAd
 
             @Override
             public boolean isLongPressDragEnabled() {
-                return false;
+                return true;
+            }
+
+            @Override
+            public int getMovementFlags(@androidx.annotation.NonNull RecyclerView recyclerView,
+                                        @androidx.annotation.NonNull RecyclerView.ViewHolder holder) {
+                return adapter.isSongPosition(holder.getBindingAdapterPosition())
+                        ? super.getMovementFlags(recyclerView, holder) : 0;
+            }
+
+            @Override
+            public void onSelectedChanged(@Nullable RecyclerView.ViewHolder holder, int actionState) {
+                super.onSelectedChanged(holder, actionState);
+                if (holder != null && actionState == ItemTouchHelper.ACTION_STATE_DRAG) {
+                    holder.itemView.animate()
+                            .translationZ(8f * getResources().getDisplayMetrics().density)
+                            .setDuration(120).start();
+                }
             }
 
             @Override
@@ -175,6 +189,7 @@ public final class PlaylistActivity extends NavigationActivity implements SongAd
                     @androidx.annotation.NonNull RecyclerView recyclerView,
                     @androidx.annotation.NonNull RecyclerView.ViewHolder viewHolder) {
                 super.clearView(recyclerView, viewHolder);
+                viewHolder.itemView.animate().translationZ(0f).setDuration(120).start();
                 if (dragChangedOrder) {
                     dragChangedOrder = false;
                     viewModel.reorderTracks(adapter.snapshot());
@@ -311,13 +326,6 @@ public final class PlaylistActivity extends NavigationActivity implements SongAd
                 .setPositiveButton(R.string.remove, (dialog, which) ->
                         viewModel.removeTrack(position, entry.getPath()))
                 .show();
-    }
-
-    @Override
-    public void onDragRequested(RecyclerView.ViewHolder holder) {
-        if (remotePlaylistUrl == null && adapter.isSongPosition(holder.getBindingAdapterPosition())) {
-            itemTouchHelper.startDrag(holder);
-        }
     }
 
     @Override public void onShareRequested(PlaylistEntry entry) {

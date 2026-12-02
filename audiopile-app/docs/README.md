@@ -1,9 +1,9 @@
 # Android user guide
 
-[Back to Audiopile](../../README.md) | [Android quick start](../../audiopile-app/README.md) | [Development guide](dev.readme.md)
+[Back to Audiopile](../README.md) | [Development guide](dev.readme.md)
 
 Audiopile imports public playlists into a portable music library and edits
-local M3U playlists. See the [quick start](../../audiopile-app/README.md) to
+local M3U playlists. See the [quick start](../README.md) to
 build the app and import your first playlist.
 
 ## Import playlists
@@ -19,23 +19,23 @@ and network connectivity; playlist jobs run one at a time.
 | Spotify | `open.spotify.com/playlist/<id>` links, including locale and embed links. Public pages may expose only a preview; available tracks and the reported total are retained. |
 | YouTube / YouTube Music | Playlist links with a `list` parameter, including video links with playlist context. Unavailable videos are skipped. |
 
-The Downloads screen shows partial or unverified source totals. Failed songs
-can be retried on the same job tile; successful and cancelled jobs cannot.
-Swipe an eligible failed tile right to retry, or swipe a finished tile left to
-remove its record; Undo restores it. Removing a record does not delete library
-files. Each song has at most three attempts per job; retry starts a fresh budget.
+| Downloads action | Behavior |
+|---|---|
+| Retry failed songs | Swipe an eligible failed tile right. Retry keeps the tile and starts a fresh three-attempt budget. |
+| Remove a finished job | Swipe left; Undo restores it. Audio and playlists remain. |
+| Review source totals | Partial or unverified lists are identified on the tile. |
 
-Audiopile reuses attributed audio by source ID, or by title and artist when no
-source ID is available. YouTube playlist videos use their source video first;
-other sources initially use the top YouTube search result. Matching is
-heuristic, so check the selected recording if accuracy matters.
+Audiopile reuses audio by source ID, or by title and artist when no ID is
+available. YouTube playlist videos use their original video first; other sources
+initially use the top search result. Check the recording if accuracy matters.
 
 ## Find songs
 
-Open **All Songs** from the bottom navigation or drawer to browse local audio
-in the library's Music folder. Search filters song names and file paths as you
-type, ignoring case. Clear the query to show the full library. Tap a song to
-open it in your Android music player.
+Open **All Songs** to browse the Music folder. Search matches names and paths
+without regard to case. Tap a song to open it in your music player.
+
+Song rows show embedded artwork or the Audiopile icon. Bottom navigation stays
+pinned on playlist, song-picker and Settings screens.
 
 Inside a local playlist, **Add songs** opens the same searchable library with
 checkboxes. Selected songs stay selected when hidden by another search. Use
@@ -43,11 +43,18 @@ checkboxes. Selected songs stay selected when hidden by another search. Use
 
 ## Manage playlists
 
-Use the home dropdown to choose **Local Playlists** or **Remote Playlists**.
-Local playlists are M3U/M3U8 files: open one to add, remove or reorder songs.
-Tap a song to open it in a compatible player; its menu offers sharing and
-opening its folder. Remote playlists show catalog occurrences, including
-undownloaded songs, and are read-only.
+Choose **Local Playlists** or **Remote Playlists** from the home dropdown.
+Local M3Us can be edited; remote catalog playlists are read-only and include
+undownloaded songs.
+
+Hold a song tile, then drag it to reorder a local playlist. Standard haptic
+feedback marks drag start when enabled in the phone's settings.
+
+| Song action | Result |
+|---|---|
+| Tap, share or open folder | Opens the local file in a compatible app. |
+| Remove from playlist | Removes the selected occurrence only. |
+| Delete | After confirmation, deletes the audio and removes all occurrences from local playlists. Checkpoints are cleared; a remote sync can download it again. |
 
 Use the header Sync button to refresh all supported remote playlists, or a
 playlist's menu to sync it individually. Refresh appends source additions;
@@ -71,9 +78,10 @@ deleting playlists.
 | Download album art | Off by default. When enabled, available source artwork is embedded in new M4A files and can fill missing covers in existing M4A/MP3 files on sync. |
 
 The selected bitrate is the highest available at or below the preference, or
-the lowest above it. An unavailable format is reported; existing audio is
-reused. AAC is repackaged into M4A without re-encoding. WebM retains text tags
-without embedded artwork. Missing artwork does not fail a song.
+the lowest above it. An unavailable format is reported; existing audio is reused.
+
+AAC is repackaged into M4A without re-encoding. WebM retains text tags without
+embedded artwork. Missing artwork does not fail a song.
 
 The song picker recognizes MP3, M4A, WebM, AAC, FLAC, WAV, OGG, OPUS, WMA,
 ALAC, APE and DSF; playback depends on the selected player. New imports use
@@ -120,17 +128,19 @@ permissions and scan exclusions.
 
 ### Desktop interchange and recovery
 
-The Android tracker is `data/downloaded.json`; paths inside it are relative to
-`Music`. Existing tracker entries are trusted even if their audio is missing.
-Only an absent tracker triggers tag discovery; malformed trackers fail instead
-of triggering downloads. Legacy `Music/downloaded.json` is merged and migrated
-on import, with data-folder entries winning path conflicts.
+The Android tracker is `data/downloaded.json`; its paths are relative to
+`Music`. Existing entries are trusted even if audio is missing. An absent
+tracker triggers tag discovery; malformed trackers fail instead of downloading.
+
+Legacy `Music/downloaded.json` is merged and migrated on import. Data-folder
+entries win path conflicts.
 
 For desktop use, copy the Android tracker to `Music/downloaded.json` and pass
 the Android CSV paths to the Python commands in the
 [project guide](../../README.md). Preserve the tracker for M4A/WebM audio:
-desktop tag-only discovery is MP3-based. Desktop playlist regeneration replaces
-matching M3Us, including Android edits.
+desktop tag-only discovery is MP3-based.
+
+Desktop playlist regeneration replaces matching M3Us, including Android edits.
 
 ## Troubleshooting
 

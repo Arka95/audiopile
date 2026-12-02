@@ -5,7 +5,7 @@
 - [Usage manual](README.md)
 - [Development and pipeline](dev.readme.md)
 - [Debugging and TODO](debug.readme.md)
-- [Android implementation and validation](docs/android/dev.readme.md)
+- [Android implementation and validation](audiopile-app/docs/dev.readme.md)
 
 ## Source map
 

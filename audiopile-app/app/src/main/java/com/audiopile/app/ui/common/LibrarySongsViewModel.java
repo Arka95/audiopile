@@ -75,18 +75,33 @@ public final class LibrarySongsViewModel extends AndroidViewModel {
      * Only the latest request may publish, using the latest search query.
      */
     public void load() {
+        if (loading) return;
         long generation = ++loadGeneration;
         loading = true;
         loadError = null;
         publishTracks();
         executor.execute(() -> {
             try {
+                List<LibraryTrack> cached = repository.getCachedLibraryTracks();
+                long cachedArtworkGeneration = repository.getLibraryIndexGeneration();
+                mainExecutor.execute(() -> ((AudiopileApplication) getApplication()).getSongArtwork()
+                        .updateLibraryGeneration(cachedArtworkGeneration));
+                if (!cached.isEmpty()) {
+                    mainExecutor.execute(() -> {
+                        if (generation != loadGeneration) return;
+                        songList.setCachedTracks(cached);
+                        publishTracks();
+                    });
+                }
                 List<LibraryTrack> loaded = repository.loadLibraryTracks();
+                long artworkGeneration = repository.getLibraryIndexGeneration();
                 mainExecutor.execute(() -> {
                     if (generation != loadGeneration) return;
                     songList.setTracks(loaded);
                     selectedPaths.setValue(songList.getSelectedPaths());
                     loading = false;
+                    ((AudiopileApplication) getApplication()).getSongArtwork()
+                            .updateLibraryGeneration(artworkGeneration);
                     publishTracks();
                 });
             } catch (StorageException exception) {

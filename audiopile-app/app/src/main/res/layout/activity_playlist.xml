@@ -34,7 +34,6 @@
             </LinearLayout>
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
-    <TextView android:id="@+id/playlist_edit_hint" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingHorizontal="20dp" android:paddingBottom="12dp" android:lineSpacingExtra="2dp" android:text="@string/reorder_hint" android:textAppearance="?attr/textAppearanceBodySmall" android:textColor="@color/audiopile_outline" />
     <ProgressBar android:id="@+id/progress" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent" android:layout_height="4dp" android:indeterminate="true" android:visibility="gone" />
     </LinearLayout>
     </com.google.android.material.appbar.AppBarLayout>

@@ -383,6 +383,11 @@ public final class LibraryFiles {
      * Return the parent's own document wrapper so parent navigation remains intact.
      */
     private DocumentFile child(DocumentFile parent, String name) throws IOException {
+        return findChild(resolver, parent, name);
+    }
+
+    static DocumentFile findChild(android.content.ContentResolver resolver, DocumentFile parent, String name)
+            throws IOException {
         Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(
                 parent.getUri(), DocumentsContract.getDocumentId(parent.getUri()));
         String documentId = null;

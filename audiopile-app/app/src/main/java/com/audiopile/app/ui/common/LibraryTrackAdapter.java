@@ -88,7 +88,6 @@ public final class LibraryTrackAdapter extends RecyclerView.Adapter<LibraryTrack
             this.track = track;
             binding.title.setText(track.getTitle());
             binding.artist.setText(track.getArtist().isBlank() ? track.getLibraryPath() : track.getArtist());
-            binding.dragHandle.setVisibility(View.GONE);
             binding.trackNumber.setVisibility(View.GONE);
             binding.albumArt.setVisibility(View.VISIBLE);
             binding.selected.setVisibility(selectable ? View.VISIBLE : View.GONE);
@@ -106,6 +105,9 @@ public final class LibraryTrackAdapter extends RecyclerView.Adapter<LibraryTrack
             if (itemView.isAttachedToWindow()) loadArtwork();
         }
 
-        void loadArtwork() { if (track != null) artwork.load(binding.albumArt, track.getRelativePlaylistPath()); }
+        void loadArtwork() {
+            if (track != null) artwork.load(binding.albumArt, track.getRelativePlaylistPath(),
+                    track.getArtworkVersion());
+        }
     }
 }

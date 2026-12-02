@@ -20,8 +20,14 @@ import com.audiopile.app.data.storage.LibraryPreferences;
 import com.audiopile.app.data.storage.PlaylistRepository;
 import com.audiopile.app.jobs.ImportJobs;
 
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.lang.ref.WeakReference;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
@@ -32,9 +38,11 @@ import java.util.concurrent.TimeUnit;
 
 /** Shares bounded, single-flight embedded thumbnails across local song screens. */
 public final class LocalArtworkLoader {
-    private record Key(String root, String path, int pixels, long revision) {}
+    private record Key(String root, String path, int pixels, long revision, String fileVersion) {}
     private record Cover(Bitmap bitmap) {}
     private static final int MEMORY_KIB = 8 * 1024;
+    private static final long DISK_BYTES = 32L * 1024 * 1024;
+    private static final int DISK_FILES = 512;
     private static final int MAX_EMBEDDED_BYTES = 4 * 1024 * 1024;
     private final Context context;
     private final PlaylistRepository repository;
@@ -49,6 +57,7 @@ public final class LocalArtworkLoader {
         }
     };
     private long revision;
+    private volatile long libraryGeneration;
     private long workFingerprint = Long.MIN_VALUE;
 
     private static final class Request {
@@ -60,15 +69,22 @@ public final class LocalArtworkLoader {
         this.context = context.getApplicationContext();
         this.repository = repository;
         this.preferences = preferences;
+        this.diskDirectory = new File(this.context.getCacheDir(), "song-artwork");
     }
+
+    private final File diskDirectory;
 
     /** Bind only visible local rows, resetting recycled artwork before asynchronous lookup.
      * Concurrent requests for the same library/path share one decode, including cached misses.
      */
     public void load(ImageView view, String path) {
+        load(view, path, "");
+    }
+
+    public void load(ImageView view, String path, String fileVersion) {
         var root = preferences.getLibraryRoot();
         int pixels = Math.max(1, Math.round(48 * view.getResources().getDisplayMetrics().density));
-        Key key = root == null ? null : new Key(root.toString(), path, pixels, revision);
+        Key key = root == null ? null : new Key(root.toString(), path, pixels, revision, fileVersion);
         if (key != null && key.equals(view.getTag())) return;
         cancel(view);
         view.setImageResource(R.mipmap.ic_launcher);
@@ -92,8 +108,19 @@ public final class LocalArtworkLoader {
             request.future = executor.submit(() -> {
                 Bitmap bitmap = null;
                 try {
-                    if (key.root.equals(String.valueOf(preferences.getLibraryRoot()))) bitmap = decode(key);
-                } catch (IOException | RuntimeException ignored) {
+                    if (key.root.equals(String.valueOf(preferences.getLibraryRoot()))) {
+                        File disk = diskFile(key);
+                        if (disk.exists()) {
+                            bitmap = BitmapFactory.decodeFile(disk.getPath());
+                            if (bitmap == null) disk.delete();
+                            else disk.setLastModified(System.currentTimeMillis());
+                        }
+                        if (bitmap == null && !disk.exists() && !missingFile(key).exists()) {
+                            bitmap = decode(key);
+                            cacheOnDisk(key, bitmap);
+                        }
+                    }
+                } catch (IOException | com.audiopile.app.data.storage.StorageException | RuntimeException ignored) {
                     // Unsupported, absent or inaccessible artwork keeps the application icon.
                 }
                 Bitmap result = bitmap;
@@ -123,7 +150,7 @@ public final class LocalArtworkLoader {
         }
     }
 
-    private Bitmap decode(Key key) throws IOException {
+    private Bitmap decode(Key key) throws IOException, com.audiopile.app.data.storage.StorageException {
         var location = repository.resolveAudio(key.path);
         MediaMetadataRetriever reader = new MediaMetadataRetriever();
         byte[] bytes;
@@ -146,6 +173,77 @@ public final class LocalArtworkLoader {
         Bitmap decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
         return decoded == null ? null : ThumbnailUtils.extractThumbnail(decoded, key.pixels, key.pixels,
                 ThumbnailUtils.OPTIONS_RECYCLE_INPUT);
+    }
+
+    /** Adopt the library index generation so disk entries survive process restarts but expire on edits. */
+    public void updateLibraryGeneration(long generation) {
+        if (libraryGeneration == generation) return;
+        libraryGeneration = generation;
+        invalidate();
+    }
+
+    private File diskFile(Key key) {
+        return new File(diskDirectory, diskKey(key) + ".jpg");
+    }
+
+    private File missingFile(Key key) {
+        return new File(diskDirectory, diskKey(key) + ".missing");
+    }
+
+    private String diskKey(Key key) {
+        String version = key.fileVersion.isBlank() ? Long.toString(libraryGeneration) : key.fileVersion;
+        String identity = key.root + "\n" + key.path + "\n" + key.pixels + "\n" + version;
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(identity.getBytes(StandardCharsets.UTF_8));
+            StringBuilder result = new StringBuilder(digest.length * 2);
+            for (byte value : digest) result.append(String.format(java.util.Locale.ROOT, "%02x", value & 0xff));
+            return result.toString();
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException("SHA-256 is unavailable.", impossible);
+        }
+    }
+
+    private void cacheOnDisk(Key key, Bitmap bitmap) {
+        if (!diskDirectory.exists() && !diskDirectory.mkdirs()) return;
+        File target = bitmap == null ? missingFile(key) : diskFile(key);
+        File temporary = new File(diskDirectory, target.getName() + ".tmp");
+        try {
+            if (bitmap == null) {
+                if (!temporary.createNewFile() && !temporary.exists()) return;
+            } else {
+                try (FileOutputStream output = new FileOutputStream(temporary)) {
+                    if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 86, output)) {
+                        temporary.delete();
+                        return;
+                    }
+                }
+            }
+            if (!temporary.renameTo(target)) {
+                temporary.delete();
+                return;
+            }
+            trimDiskCache();
+        } catch (IOException ignored) {
+            temporary.delete();
+        }
+    }
+
+    private void trimDiskCache() {
+        File[] files = diskDirectory.listFiles();
+        if (files == null) return;
+        long bytes = 0;
+        for (File file : files) bytes += file.length();
+        if (bytes <= DISK_BYTES && files.length <= DISK_FILES) return;
+        Arrays.sort(files, java.util.Comparator.comparingLong(File::lastModified));
+        for (File file : files) {
+            if (bytes <= DISK_BYTES && files.length <= DISK_FILES) break;
+            long fileBytes = file.length();
+            if (file.delete()) {
+                bytes -= fileBytes;
+                files = Arrays.stream(files).filter(candidate -> !candidate.equals(file)).toArray(File[]::new);
+            }
+        }
     }
 
     private void complete(Key key, Request request, Bitmap bitmap) {

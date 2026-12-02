@@ -40,7 +40,6 @@
     <string name="add_songs">Add songs</string>
     <string name="no_songs">This playlist is empty</string>
     <string name="no_songs_detail">Add tracks from the Music folder in your configured Audiopile directory.</string>
-    <string name="reorder_hint">Hold and drag the grip to reorder. Changes are saved directly to the playlist file.</string>
     <string name="reorder_song">Reorder song</string>
     <string name="remove_song">Remove song</string>
     <string name="remove_song_question">Remove “%1$s” from this playlist?</string>

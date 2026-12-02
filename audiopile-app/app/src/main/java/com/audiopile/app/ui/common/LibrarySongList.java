@@ -26,10 +26,19 @@ public final class LibrarySongList {
      * Filtering uses the current query without discarding hidden selections.
      */
     public void setTracks(List<LibraryTrack> tracks) {
+        setTracks(tracks, true);
+    }
+
+    /** Publish cached rows without treating an unverified snapshot as authoritative for selections. */
+    public void setCachedTracks(List<LibraryTrack> tracks) {
+        setTracks(tracks, false);
+    }
+
+    private void setTracks(List<LibraryTrack> tracks, boolean pruneSelections) {
         this.tracks = List.copyOf(tracks);
         availablePaths.clear();
         for (LibraryTrack track : tracks) availablePaths.add(track.getRelativePlaylistPath());
-        selectedPaths.retainAll(availablePaths);
+        if (pruneSelections) selectedPaths.retainAll(availablePaths);
         filter();
     }
 
