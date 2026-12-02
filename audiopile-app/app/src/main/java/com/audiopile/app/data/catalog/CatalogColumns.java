@@ -11,19 +11,19 @@ import java.util.Map;
 public final class CatalogColumns {
     public static final List<String> PLAYLISTS = List.of(
             "playlist_name", "playlist_url", "document_uri", "count_verified", "expected_count", "updated_at",
-            "playlist_type");
+            "playlist_type", "last_synced_at");
     public static final List<String> SONGS = List.of(
             "song_id", "song_title", "artist_name", "album_name", "playlist_name",
             "playlist_position", "duration", "song_url", "playlist_url", "source_profile",
             "youtube_url", "song_key", "local_path", "status", "error_code", "return_code",
-            "attempt_run_id", "attempts", "published");
+            "attempt_run_id", "attempts", "published", "artwork_url", "playlist_artwork_url");
 
     private CatalogColumns() {}
 
     public static Map<String, String> row(CatalogPlaylist playlist) {
         return ordered(PLAYLISTS, List.of(playlist.name(), playlist.url(), playlist.documentUri(),
                 Boolean.toString(playlist.countVerified()), Integer.toString(playlist.expectedCount()),
-                Long.toString(playlist.updatedAt()), playlist.type().name()));
+                Long.toString(playlist.updatedAt()), playlist.type().name(), Long.toString(playlist.lastSyncedAt())));
     }
 
     public static Map<String, String> row(CatalogSong song, String playlistName) {
@@ -32,13 +32,15 @@ public final class CatalogColumns {
                 playlistName, Integer.toString(track.position()), formatDuration(track.durationSeconds()),
                 track.songUrl(), song.playlistUrl(), song.sourceProfile(), song.youtubeUrl(), song.key(),
                 song.localPath(), song.status(), song.errorCode(), Integer.toString(song.returnCode()),
-                song.attemptRunId(), Integer.toString(song.attempts()), Boolean.toString(song.published())));
+                song.attemptRunId(), Integer.toString(song.attempts()), Boolean.toString(song.published()),
+                track.artworkUrl(), track.playlistArtworkUrl()));
     }
 
     public static CatalogPlaylist playlist(Map<String, String> row) {
         return new CatalogPlaylist(value(row, "playlist_url"), value(row, "playlist_name"),
                 value(row, "document_uri"), Boolean.parseBoolean(value(row, "count_verified")),
-                (int) number(row, "expected_count", -1), number(row, "updated_at", 0), playlistType(row));
+                (int) number(row, "expected_count", -1), number(row, "updated_at", 0), playlistType(row),
+                number(row, "last_synced_at", 0));
     }
 
     private static PlaylistType playlistType(Map<String, String> row) {
@@ -58,7 +60,7 @@ public final class CatalogColumns {
         RemoteTrack track = new RemoteTrack(value(row, "song_id"), value(row, "song_title"),
                 value(row, "artist_name"), value(row, "album_name"),
                 (int) number(row, "playlist_position", 0), duration(value(row, "duration")),
-                value(row, "song_url"));
+                value(row, "song_url"), value(row, "artwork_url"), value(row, "playlist_artwork_url"));
         String key = value(row, "song_key");
         String status = value(row, "status");
         return new CatalogSong(key.isBlank() ? defaultKey : key, value(row, "playlist_url"), track,

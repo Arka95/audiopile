@@ -98,6 +98,30 @@ public final class PortableAudioIndex {
         save();
     }
 
+    /** Remove every attribution for a deleted file without rediscovering or reading audio.
+     * Other records and their extra metadata remain intact in the portable tracker.
+     */
+    static String withoutPath(String text, String playlistPath) throws IOException {
+        if (!playlistPath.regionMatches(true, 0, "../Music/", 0, "../Music/".length())) {
+            throw new IOException("The deleted song is outside Music.");
+        }
+        String path = playlistPath.substring("../Music/".length());
+        validate(path);
+        try {
+            JSONArray records = new JSONArray(text);
+            JSONArray retained = new JSONArray();
+            for (int index = 0; index < records.length(); index++) {
+                JSONObject record = records.getJSONObject(index);
+                if (!SongDeletion.pathKey(record.getString("path")).equals(SongDeletion.pathKey(path))) {
+                    retained.put(record);
+                }
+            }
+            return retained.toString(2);
+        } catch (JSONException exception) {
+            throw new IOException("The download tracker cannot be updated.", exception);
+        }
+    }
+
     private void load(String text) throws IOException {
         try {
             JSONArray records = new JSONArray(text);

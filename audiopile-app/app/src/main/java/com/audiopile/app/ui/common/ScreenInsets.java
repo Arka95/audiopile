@@ -28,7 +28,9 @@ public final class ScreenInsets {
         ViewCompat.setOnApplyWindowInsetsListener(root, (view, windowInsets) -> {
             Insets safe = windowInsets.getInsets(
                     WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
-            view.setPadding(left + safe.left, top + safe.top, right + safe.right, bottom + safe.bottom);
+            int keyboard = windowInsets.getInsets(WindowInsetsCompat.Type.ime()).bottom;
+            view.setPadding(left + safe.left, top + safe.top, right + safe.right,
+                    bottom + Math.max(safe.bottom, keyboard));
             return WindowInsetsCompat.CONSUMED;
         });
         ViewCompat.requestApplyInsets(root);

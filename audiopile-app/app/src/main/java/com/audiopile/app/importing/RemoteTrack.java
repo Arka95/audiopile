@@ -3,13 +3,29 @@ package com.audiopile.app.importing;
 /** Canonical Audiopile song metadata, independent of provider, persistence and download adapters. */
 public record RemoteTrack(
         String songId, String title, String artist, String album,
-        int position, long durationSeconds, String songUrl) {
+        int position, long durationSeconds, String songUrl,
+        String artworkUrl, String playlistArtworkUrl) {
+    public RemoteTrack(String songId, String title, String artist, String album,
+            int position, long durationSeconds, String songUrl) {
+        this(songId, title, artist, album, position, durationSeconds, songUrl, "", "");
+    }
+
     public RemoteTrack {
         songId = songId == null ? "" : songId;
         title = title == null ? "" : title;
         artist = artist == null ? "" : artist;
         album = album == null ? "" : album;
         songUrl = songUrl == null ? "" : songUrl;
+        artworkUrl = artworkUrl == null ? "" : artworkUrl;
+        playlistArtworkUrl = playlistArtworkUrl == null ? "" : playlistArtworkUrl;
+    }
+
+    /** Retain artwork references alongside this recording's existing identity and attribution.
+     * Source artwork and the playlist fallback remain distinct until image retrieval.
+     */
+    public RemoteTrack withArtwork(String artwork, String fallback) {
+        return new RemoteTrack(songId, title, artist, album, position, durationSeconds,
+                songUrl, artwork, fallback);
     }
 
     /** Match Python's ID-first song key; provider namespaces keep non-Amazon identifiers distinct.

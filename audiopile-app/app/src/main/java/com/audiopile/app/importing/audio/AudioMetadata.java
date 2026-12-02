@@ -30,11 +30,43 @@ public final class AudioMetadata {
      * Only a downloader-owned temporary file is modified, before shared-library publication.
      */
     public static void write(File file, RemoteTrack track, String url) throws IOException {
+        write(file, track, url, null);
+    }
+
+    /** Embed source tags and an optional normalized JPEG in a downloader-owned temporary file.
+     * WebM retains text tags because its standard excludes cover attachments.
+     */
+    public static void write(File file, RemoteTrack track, String url, byte[] artwork) throws IOException {
         Tags tags = new Tags(track.title(), track.artist(), track.album(), track.songId(), url);
         switch (AudioFormat.fromFilename(file.getName())) {
-            case M4A -> Mp4AudioMetadata.write(file, tags);
+            case M4A -> Mp4AudioMetadata.write(file, tags, artwork);
             case WEBM -> WebmAudioMetadata.write(file, tags);
         }
+    }
+
+    /** Inspect existing M4A or MP3 cover data before fetching an optional replacement.
+     * Other containers return empty artwork without attempting an incompatible parser.
+     */
+    public static byte[] readArtwork(InputStream input, String path) throws IOException {
+        String lower = path.toLowerCase(Locale.ROOT);
+        if (lower.endsWith(".m4a")) return Mp4AudioMetadata.readArtwork(input);
+        if (lower.endsWith(".mp3")) return Mp3Metadata.readArtwork(input);
+        return new byte[0];
+    }
+
+    public static boolean supportsArtwork(String path) {
+        String lower = path.toLowerCase(Locale.ROOT);
+        return lower.endsWith(".m4a") || lower.endsWith(".mp3");
+    }
+
+    /** Fill a missing cover on a private staging copy without rewriting the existing text tags.
+     * Existing embedded artwork and all encoded media bytes are preserved.
+     */
+    public static void addMissingArtwork(File file, byte[] artwork) throws IOException {
+        String lower = file.getName().toLowerCase(Locale.ROOT);
+        if (lower.endsWith(".mp3")) Mp3Metadata.addMissingArtwork(file, artwork);
+        else if (lower.endsWith(".m4a")) Mp4AudioMetadata.write(file, null, artwork);
+        else throw new IOException("The audio format does not support cover enrichment.");
     }
 
     /** Select a bounded container reader by extension, keeping legacy ID3 attribution discoverable.

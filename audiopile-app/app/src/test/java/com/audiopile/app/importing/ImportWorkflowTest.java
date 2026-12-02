@@ -22,6 +22,38 @@ public class ImportWorkflowTest {
     private static final RemoteTrack FIRST = track("A", 1);
     private static final RemoteTrack SECOND = track("B", 2);
 
+    @Test public void borrowedDownloaderRemainsUsableAcrossGroupsAndRuns() throws Exception {
+        try (CatalogStore store = new CsvCatalogStore(new MemoryFiles())) {
+            FakeLibrary library = new FakeLibrary();
+            class Stateful implements ImportWorkflow.Downloader {
+                boolean closed;
+                int searches;
+                public String search(RemoteTrack track, int variant, Set<String> excluded) {
+                    if (closed) throw new IllegalStateException("closed");
+                    searches++;
+                    return "video";
+                }
+                public File download(RemoteTrack track, String url, boolean fresh) {
+                    if (closed) throw new IllegalStateException("closed");
+                    return new File(track.songId() + ".mp3");
+                }
+                public boolean quarantineInvalidSource() { return false; }
+                public void close() { closed = true; }
+            }
+            Stateful downloader = new Stateful();
+            PlaylistImport importer = (playlist, stop) ->
+                    new RemotePlaylist(playlist, "Playlist", List.of(FIRST, SECOND), true, 2);
+            ImportWorkflow workflow = new ImportWorkflow(store, importer, downloader, library,
+                    new SongRetryHandler(delay -> {}), () -> {}, progress -> {}, new ImportMetrics("borrowed"));
+            assertEquals(2, workflow.run(URL, false).downloaded());
+            assertEquals(2, workflow.run(URL, false).reused());
+            assertEquals(2, downloader.searches);
+            assertFalse(downloader.closed);
+            downloader.close();
+            assertTrue(downloader.closed);
+        }
+    }
+
     @Test public void retriesAgeBlockedAudioAndPublishesPartialSuccess() throws Exception {
         MemoryFiles files = new MemoryFiles();
         try (CatalogStore store = new CsvCatalogStore(files)) {
@@ -36,15 +68,19 @@ public class ImportWorkflowTest {
             assertEquals(1, library.publications);
             assertEquals(1, library.exports);
             assertTrue(store.songs(URL).stream().allMatch(CatalogSong::published));
+            assertTrue(store.playlist(URL).lastSyncedAt() > 0);
+            assertEquals(store.playlist(URL).lastSyncedAt(), library.lastExportedSync);
         }
         try (CatalogStore reloaded = new CsvCatalogStore(files)) {
             assertEquals(2, reloaded.songs(URL).size());
             assertTrue(reloaded.songs(URL).stream().allMatch(song -> CatalogSong.DOWNLOADED.equals(song.status())));
+            assertTrue(reloaded.playlist(URL).lastSyncedAt() > 0);
         }
     }
 
     @Test public void failuresDoNotPreventSuccessfulSongsFromBeingPublished() throws Exception {
         try (CatalogStore store = new CsvCatalogStore(new MemoryFiles())) {
+            store.putPlaylist(new CatalogPlaylist(URL, "Playlist", "", true, 2, 0).withLastSyncedAt(123));
             FakeLibrary library = new FakeLibrary();
             FakeDownloader downloader = new FakeDownloader();
             downloader.failSecond = true;
@@ -54,6 +90,7 @@ public class ImportWorkflowTest {
             assertEquals(1, report.failed());
             assertEquals(1, library.published.size());
             assertEquals("invalid_input", store.songs(URL).get(1).errorCode());
+            assertEquals(123, store.playlist(URL).lastSyncedAt());
         }
     }
 
@@ -68,6 +105,7 @@ public class ImportWorkflowTest {
             assertEquals(1, library.exports);
             assertTrue(store.songs(URL).get(0).published());
             assertFalse(store.songs(URL).get(1).published());
+            assertEquals(0, store.playlist(URL).lastSyncedAt());
         }
     }
 
@@ -174,6 +212,7 @@ public class ImportWorkflowTest {
             assertTrue(failure.getSuppressed()[0] instanceof IOException);
             assertEquals(1, library.exports);
             assertFalse(store.songs(URL).get(0).published());
+            assertEquals(0, store.playlist(URL).lastSyncedAt());
         }
     }
 
@@ -189,6 +228,31 @@ public class ImportWorkflowTest {
             workflow(store, library, downloader, List.of(FIRST), () -> {}).run(URL, true);
             assertEquals(1, downloader.downloads);
             assertTrue(store.songs(URL).get(0).published());
+            assertTrue(store.playlist(URL).lastSyncedAt() > 0);
+        }
+    }
+
+    @Test public void failedExportRetainsLastSuccessfulSyncAndRetryAdvancesItWithoutRedownloading() throws Exception {
+        MemoryFiles files = new MemoryFiles();
+        try (CatalogStore store = new CsvCatalogStore(files)) {
+            store.putPlaylist(new CatalogPlaylist(URL, "Playlist", "", true, 1, 0).withLastSyncedAt(123));
+            FakeLibrary library = new FakeLibrary();
+            FakeDownloader downloader = new FakeDownloader();
+            library.failExport = true;
+            assertThrows(IOException.class, () -> workflow(store, library, downloader,
+                    List.of(FIRST), () -> {}).run(URL, false));
+            assertEquals(123, store.playlist(URL).lastSyncedAt());
+            library.failExport = false;
+            ImportWorkflow.Report result = workflow(store, library, downloader,
+                    List.of(FIRST), () -> {}).run(URL, false);
+            assertEquals(1, result.reused());
+            assertEquals(1, downloader.downloads);
+            assertTrue(store.playlist(URL).lastSyncedAt() > 123);
+            assertEquals(store.playlist(URL).lastSyncedAt(), library.lastExportedSync);
+            assertEquals(library.lastExportedSync, result.publication().playlist().orElseThrow().lastSyncedAt());
+        }
+        try (CatalogStore reopened = new CsvCatalogStore(files)) {
+            assertTrue(reopened.playlist(URL).lastSyncedAt() > 123);
         }
     }
 
@@ -233,6 +297,7 @@ public class ImportWorkflowTest {
         MemoryFiles files = new MemoryFiles();
         java.util.concurrent.CountDownLatch started = new java.util.concurrent.CountDownLatch(2);
         java.util.concurrent.atomic.AtomicInteger downloads = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicInteger closes = new java.util.concurrent.atomic.AtomicInteger();
         try (CatalogStore store = new CsvCatalogStore(files)) {
             FakeLibrary library = new FakeLibrary();
             ImportWorkflow.DownloaderFactory factory = (track, percent) -> new ImportWorkflow.Downloader() {
@@ -245,6 +310,7 @@ public class ImportWorkflowTest {
                     return new File(item.songId() + ".mp3");
                 }
                 public boolean quarantineInvalidSource() { return false; }
+                public void close() { closes.incrementAndGet(); }
             };
             ImportWorkflow workflow = new ImportWorkflow(store,
                     (playlist, stop) -> new RemotePlaylist(playlist, "Playlist", List.of(FIRST, FIRST, SECOND), true, 3),
@@ -255,6 +321,7 @@ public class ImportWorkflowTest {
             assertEquals(1, result.reused());
             assertEquals(0, result.failed());
             assertEquals(2, downloads.get());
+            assertEquals(2, closes.get());
             assertEquals(3, library.published.size());
         }
         try (CatalogStore reloaded = new CsvCatalogStore(files)) {
@@ -296,6 +363,87 @@ public class ImportWorkflowTest {
                 progress -> {}, new ImportMetrics("run"));
     }
 
+    @Test public void artworkDisabledReusesSongsWithoutCoverChecksOrRewrites() throws Exception {
+        try (CatalogStore store = new CsvCatalogStore(new MemoryFiles())) {
+            FakeLibrary library = new FakeLibrary();
+            FakeDownloader downloader = new FakeDownloader();
+            RemoteTrack track = FIRST.withArtwork("https://images.example/song.jpg", "");
+            workflow(store, library, downloader, List.of(track), () -> {}).run(URL, false);
+            CatalogSong previous = store.songs(URL).get(0);
+            ImportWorkflow.Report report = workflow(store, library, downloader,
+                    List.of(track), () -> {}).run(URL, false);
+            assertEquals(1, report.reused());
+            assertEquals(0, report.downloaded());
+            assertEquals(1, downloader.downloads);
+            assertEquals(0, library.artworkChecks);
+            assertEquals(previous, store.songs(URL).get(0));
+        }
+    }
+
+    @Test public void syncRefreshesArtworkOnCompletedOccurrencesWithoutRedownloadingOrResettingThem() throws Exception {
+        try (CatalogStore store = new CsvCatalogStore(new MemoryFiles())) {
+            FakeLibrary library = new FakeLibrary();
+            FakeDownloader downloader = new FakeDownloader();
+            downloader.artworkEnabled = true;
+            workflow(store, library, downloader, List.of(FIRST), () -> {}).run(URL, false);
+            CatalogSong previous = store.songs(URL).get(0);
+            RemoteTrack refreshed = FIRST.withArtwork("https://images.example/song.jpg",
+                    "https://images.example/playlist.jpg");
+            ImportWorkflow.Report report = workflow(store, library, downloader,
+                    List.of(refreshed), () -> {}).run(URL, false);
+            CatalogSong updated = store.songs(URL).get(0);
+            assertEquals(1, report.reused());
+            assertEquals(1, downloader.downloads);
+            assertEquals(previous.withArtwork(refreshed), updated);
+            assertEquals(List.of(refreshed), library.enrichments);
+            assertEquals(List.of(previous.localPath()), library.enrichedPaths);
+        }
+    }
+
+    @Test public void optionalArtworkFailureKeepsDownloadedAudioAndCancellationStillFinalizes() throws Exception {
+        try (CatalogStore store = new CsvCatalogStore(new MemoryFiles())) {
+            FakeLibrary library = new FakeLibrary();
+            FakeDownloader downloader = new FakeDownloader();
+            downloader.artworkEnabled = true;
+            workflow(store, library, downloader, List.of(FIRST), () -> {}).run(URL, false);
+            library.artworkFailure = new IOException("Unavailable image");
+            assertEquals(1, workflow(store, library, downloader,
+                    List.of(FIRST), () -> {}).run(URL, false).reused());
+            assertEquals(CatalogSong.DOWNLOADED, store.songs(URL).get(0).status());
+            library.artworkFailure = new InterruptedException();
+            assertThrows(InterruptedException.class, () -> workflow(store, library, downloader,
+                    List.of(FIRST), () -> {}).run(URL, false));
+            assertEquals(1, downloader.downloads);
+            assertEquals(3, library.exports);
+            assertEquals(1, library.publications);
+        }
+    }
+
+    @Test public void factoryFailurePreservesCloseAndCancellationErrors() throws Exception {
+        try (CatalogStore store = new CsvCatalogStore(new MemoryFiles())) {
+            IOException closeFailure = new IOException("close");
+            IllegalStateException cancelFailure = new IllegalStateException("cancel");
+            ImportWorkflow.DownloaderFactory factory = new ImportWorkflow.DownloaderFactory() {
+                public ImportWorkflow.Downloader open(RemoteTrack track, java.util.function.IntConsumer progress) {
+                    return new ImportWorkflow.Downloader() {
+                        public String search(RemoteTrack item, int variant, Set<String> excluded)
+                                throws InterruptedException { throw new InterruptedException(); }
+                        public File download(RemoteTrack item, String url, boolean fresh) { return null; }
+                        public boolean quarantineInvalidSource() { return false; }
+                        public void close() throws IOException { throw closeFailure; }
+                    };
+                }
+                public void cancel() { throw cancelFailure; }
+            };
+            ImportWorkflow workflow = new ImportWorkflow(store,
+                    (playlist, stop) -> new RemotePlaylist(playlist, "Playlist", List.of(FIRST), true, 1),
+                    factory, 1, new FakeLibrary(), new SongRetryHandler(delay -> {}), () -> {},
+                    progress -> {}, new ImportMetrics("failure"));
+            InterruptedException failure = assertThrows(InterruptedException.class, () -> workflow.run(URL, false));
+            assertArrayEquals(new Throwable[]{closeFailure, cancelFailure}, failure.getSuppressed());
+        }
+    }
+
     private static RemoteTrack track(String id, int position) {
         return new RemoteTrack(id, "Song " + id, "Artist", "Album", position, 120, "");
     }
@@ -312,6 +460,8 @@ public class ImportWorkflowTest {
         boolean ageBlock;
         boolean failSecond;
         boolean cancelSecond;
+        boolean artworkEnabled;
+        public boolean artworkEnabled() { return artworkEnabled; }
         public String search(RemoteTrack track, int variant, Set<String> excluded) {
             if (variant > 0) { audioFallbacks++; assertFalse(excluded.isEmpty()); }
             return variant > 0 ? "audio" : "video";
@@ -330,6 +480,12 @@ public class ImportWorkflowTest {
         int publications;
         int exports;
         boolean failPublication;
+        boolean failExport;
+        long lastExportedSync;
+        Exception artworkFailure;
+        int artworkChecks;
+        List<RemoteTrack> enrichments = new ArrayList<>();
+        List<String> enrichedPaths = new ArrayList<>();
         List<CatalogSong> published = List.of();
         public ImportWorkflow.ExistingAudio existing(RemoteTrack track) { return null; }
         public String save(File file, RemoteTrack track, String url) { return "../Music/" + file.getName(); }
@@ -339,6 +495,18 @@ public class ImportWorkflowTest {
             published = songs.stream().filter(song -> CatalogSong.DOWNLOADED.equals(song.status())).toList();
             return "document";
         }
-        public void exportMetadata(CatalogStore store) { exports++; }
+        public void exportMetadata(CatalogStore store) throws IOException {
+            exports++;
+            if (failExport) throw new IOException("Export unavailable");
+            List<CatalogPlaylist> playlists = store.playlists();
+            lastExportedSync = playlists.isEmpty() ? 0 : playlists.get(0).lastSyncedAt();
+        }
+        public void enrichArtwork(ImportWorkflow.ExistingAudio audio, RemoteTrack track,
+                ImportWorkflow.Downloader downloader, SongRetryHandler.Cancellation stop) throws Exception {
+            artworkChecks++;
+            if (artworkFailure != null) throw artworkFailure;
+            enrichments.add(track);
+            enrichedPaths.add(audio.path());
+        }
     }
 }

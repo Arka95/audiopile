@@ -8,21 +8,6 @@
             android:id="@+id/toolbar" android:layout_width="match_parent" android:layout_height="?attr/actionBarSize"
             style="@style/Widget.Audiopile.Toolbar" app:title="@string/app_name" />
 
-        <com.google.android.material.tabs.TabLayout android:id="@+id/tabs"
-            android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginHorizontal="16dp" android:minHeight="52dp"
-            android:background="@color/audiopile_background"
-            app:tabMode="scrollable" app:tabGravity="start" app:tabMinWidth="0dp"
-            app:tabBackground="@drawable/bg_tab_selector" app:tabIndicatorHeight="0dp"
-            app:tabPaddingStart="20dp" app:tabPaddingEnd="20dp"
-            app:tabTextAppearance="@style/TextAppearance.Audiopile.Chip"
-            app:tabTextColor="@color/audiopile_on_surface"
-            app:tabSelectedTextColor="@color/audiopile_on_primary">
-            <com.google.android.material.tabs.TabItem android:layout_width="wrap_content"
-                android:layout_height="wrap_content" android:text="@string/playlists_tab" />
-            <com.google.android.material.tabs.TabItem android:layout_width="wrap_content"
-                android:layout_height="wrap_content" android:text="@string/downloads_tab" />
-        </com.google.android.material.tabs.TabLayout>
         <androidx.coordinatorlayout.widget.CoordinatorLayout android:id="@+id/downloads_content"
             android:layout_width="match_parent" android:layout_height="0dp"
             android:layout_weight="1" android:visibility="gone">
@@ -54,27 +39,19 @@
             android:layout_weight="1" android:fillViewport="true">
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingBottom="24dp">
                 <com.google.android.material.card.MaterialCardView
-                    android:id="@+id/playlist_source_bar" android:clickable="true" android:focusable="true"
-                    android:foreground="?attr/selectableItemBackground"
+                    android:id="@+id/playlist_source_bar"
                     android:layout_width="match_parent" android:layout_height="wrap_content"
                     android:layout_marginHorizontal="20dp" android:layout_marginTop="20dp" android:layout_marginBottom="8dp"
                     app:cardBackgroundColor="@color/audiopile_background" app:cardCornerRadius="0dp"
                     app:cardElevation="0dp" app:strokeWidth="0dp">
                     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal" android:paddingVertical="8dp">
-                        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
-                            android:layout_weight="1" android:orientation="vertical">
-                            <TextView android:id="@+id/playlist_source_title" android:layout_width="match_parent"
-                                android:layout_height="wrap_content" android:text="@string/local_playlists"
-                                android:textAppearance="?attr/textAppearanceHeadlineSmall" android:textColor="@color/audiopile_on_background" />
-                            <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content"
-                                android:layout_marginTop="6dp" android:gravity="center_vertical" android:orientation="horizontal">
-                                <ImageView android:layout_width="16dp" android:layout_height="16dp"
-                                    android:importantForAccessibility="no" android:src="@drawable/ic_switch_library" />
-                                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                                    android:layout_marginStart="6dp" android:text="@string/switch_library_hint"
-                                    android:textAppearance="?attr/textAppearanceBodySmall" android:textColor="@color/audiopile_outline" />
-                            </LinearLayout>
-                        </LinearLayout>
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/playlist_source_button" style="@style/Widget.Audiopile.Button.Outlined"
+                            android:layout_width="wrap_content" android:layout_height="wrap_content"
+                            android:minHeight="48dp" android:gravity="start|center_vertical"
+                            android:text="@string/local_playlists"
+                            app:icon="@drawable/ic_arrow_drop_down" app:iconGravity="textEnd" />
+                        <Space android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
                         <androidx.appcompat.widget.AppCompatImageButton android:id="@+id/sync_playlists_button"
                             android:layout_width="48dp" android:layout_height="48dp" android:layout_marginStart="12dp"
                             android:background="@drawable/bg_icon_button"
@@ -102,6 +79,16 @@
                 <androidx.recyclerview.widget.RecyclerView android:id="@+id/playlist_list" android:layout_width="match_parent" android:layout_height="wrap_content" android:clipToPadding="false" android:nestedScrollingEnabled="false" android:paddingHorizontal="16dp" android:paddingBottom="24dp" />
             </LinearLayout>
         </androidx.core.widget.NestedScrollView>
+        <LinearLayout android:id="@+id/all_songs_content"
+            android:layout_width="match_parent" android:layout_height="0dp"
+            android:layout_weight="1" android:orientation="vertical" android:visibility="gone">
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginHorizontal="20dp" android:layout_marginTop="24dp"
+                android:text="@string/all_songs" android:textAppearance="?attr/textAppearanceHeadlineSmall"
+                android:textColor="@color/audiopile_on_background" />
+            <include android:id="@+id/all_songs_library" layout="@layout/content_library_songs"
+                android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
+        </LinearLayout>
     </LinearLayout>
 
     <com.google.android.material.navigation.NavigationView android:id="@+id/navigation_view" android:layout_width="320dp" android:layout_height="match_parent" android:layout_gravity="start" android:background="@color/audiopile_background" app:headerLayout="@layout/nav_header" app:menu="@menu/drawer_menu" app:itemHorizontalPadding="20dp" app:itemIconPadding="16dp" app:itemTextAppearance="@style/TextAppearance.Audiopile.RowTitle" />

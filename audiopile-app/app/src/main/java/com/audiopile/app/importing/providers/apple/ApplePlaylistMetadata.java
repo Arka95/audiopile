@@ -88,9 +88,19 @@ public final class ApplePlaylistMetadata {
             }
             long millis = item.optLong("duration", -1);
             tracks.add(new RemoteTrack("apple:" + id, title, artist, album, index + 1,
-                    millis < 0 ? -1 : millis / 1000, song.toASCIIString()));
+                    millis < 0 ? -1 : millis / 1000, song.toASCIIString(), artwork(item), ""));
         }
-        return new RemotePlaylist(url, name, tracks, expected >= 0, expected);
+        return new RemotePlaylist(url, name, tracks, expected >= 0, expected, artwork(header));
+    }
+
+    /** Request mobile-sized JPEGs from Apple's public artwork template.
+     * Missing optional image metadata leaves the playlist cover available as fallback.
+     */
+    private static String artwork(JSONObject item) {
+        JSONObject artwork = item.optJSONObject("artwork");
+        JSONObject dictionary = artwork == null ? null : artwork.optJSONObject("dictionary");
+        return dictionary == null ? "" : dictionary.optString("url")
+                .replace("{w}", "256").replace("{h}", "256").replace("{f}", "jpg");
     }
 
     private static String identifier(JSONObject descriptor) {

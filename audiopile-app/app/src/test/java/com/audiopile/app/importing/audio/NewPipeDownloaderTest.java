@@ -119,6 +119,48 @@ public class NewPipeDownloaderTest {
         }
     }
 
+    @Test public void artworkOffSkipsImageRequestsForNewAndReusedAudio() throws Exception {
+        byte[] source = AudioMetadataTest.m4a();
+        RemoteTrack original = TRACK.withArtwork("https://images.example/original.jpg", "");
+        List<String> reads = new java.util.ArrayList<>();
+        try (var group = new NewPipeDownloader.Group(temp.newFolder(), "no-cover", SETTINGS, () -> {},
+                new FakeExtractor(), url -> {
+                    reads.add(url);
+                    return new HttpAudioTransferTest.FakeConnection(200, source, source.length, null);
+                }, (file, format, stop) -> {}, image -> {
+                    throw new AssertionError("Artwork decoding must remain disabled.");
+                });
+             var child = group.open(original, ignored -> {})) {
+            File output = child.download(original, VIDEO, false);
+            assertNull(child.artwork(original));
+            try (var input = Files.newInputStream(output.toPath())) {
+                assertEquals(0, AudioMetadata.readArtwork(input, output.getName()).length);
+            }
+            assertEquals(List.of("https://example.test/audio"), reads);
+        }
+    }
+
+    @Test public void embedsOriginalRecordingArtworkAfterContainerPreparation() throws Exception {
+        byte[] source = AudioMetadataTest.m4a();
+        byte[] jpeg = {(byte) 0xff, (byte) 0xd8, 4, (byte) 0xff, (byte) 0xd9};
+        RemoteTrack original = TRACK.withArtwork("https://images.example/original.jpg", "");
+        List<String> reads = new java.util.ArrayList<>();
+        try (var group = new NewPipeDownloader.Group(temp.newFolder(), "cover",
+                new AudioSettings(AudioFormat.M4A, 192, true), () -> {},
+                new FakeExtractor(), url -> {
+                    reads.add(url);
+                    byte[] content = url.endsWith(".jpg") ? new byte[]{1} : source;
+                    return new HttpAudioTransferTest.FakeConnection(200, content, content.length, null);
+                }, (file, format, stop) -> {}, image -> jpeg);
+             var child = group.open(original, ignored -> {})) {
+            File output = child.download(original, VIDEO, false);
+            try (var input = Files.newInputStream(output.toPath())) {
+                assertArrayEquals(jpeg, AudioMetadata.readArtwork(input, output.getName()));
+            }
+            assertEquals(List.of("https://example.test/audio", "https://images.example/original.jpg"), reads);
+        }
+    }
+
     private static class FakeExtractor implements NewPipeDownloader.Extractor {
         int searches;
         int streamReads;

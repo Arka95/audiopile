@@ -1,7 +1,5 @@
 package com.audiopile.app.importing;
 
-import com.audiopile.app.importing.providers.amazon.AmazonLinks;
-
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -80,15 +78,6 @@ public class PortableMetadataTest {
         tag.write(new byte[]{0,0,0,(byte)payload.size(),0,0});
         payload.writeTo(tag);
         assertEquals("B012345678", Mp3Metadata.read(new ByteArrayInputStream(tag.toByteArray())).songId());
-    }
-
-    @Test public void shareParserAcceptsMultiplePlaylistsAndRejectsOtherHosts() {
-        assertEquals(List.of("https://music.amazon.in/playlists/ONE",
-                        "https://music.amazon.com/user-playlists/TWO"),
-                AmazonLinks.fromText(List.of("Listen https://music.amazon.in/playlists/ONE?ref=share\n"
-                        + "https://music.amazon.com/user-playlists/TWO. "
-                        + "https://music.amazon.in/playlists/ONE "
-                        + "https://evil.example/playlists/BAD")));
     }
 
     @Test public void retryPolicyBackoffIsBoundedAndCancellationPropagates() throws Exception {

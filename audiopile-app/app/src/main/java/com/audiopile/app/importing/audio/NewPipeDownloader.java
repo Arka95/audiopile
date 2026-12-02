@@ -42,6 +42,7 @@ public final class NewPipeDownloader implements ImportWorkflow.Downloader {
     private final IntConsumer progress;
     private final File root;
     private final HttpAudioTransfer transfer;
+    private final ArtworkLoader artwork;
     private final AtomicBoolean cancelled = new AtomicBoolean();
     private final Object lifecycle = new Object();
     private Thread operation;
@@ -57,6 +58,7 @@ public final class NewPipeDownloader implements ImportWorkflow.Downloader {
         this.progress = progress;
         root = new File(group.parent, "audiopile-" + ImportIds.hash(group.runId).substring(0, 16) + "-" + UUID.randomUUID());
         transfer = new HttpAudioTransfer(group.connections, this::check);
+        artwork = new ArtworkLoader(group.connections, group.images, group.artworkCache, this::check);
     }
 
     /** Owns job-scoped downloads/settings while the Java SDK shares only stateless HTTP configuration.
@@ -70,6 +72,8 @@ public final class NewPipeDownloader implements ImportWorkflow.Downloader {
         private final SongRetryHandler.Cancellation stop;
         private final HttpAudioTransfer.Connections connections;
         private final ContainerPreparer containers;
+        private final ArtworkLoader.Normalizer images;
+        private final ArtworkLoader.Cache artworkCache;
         private final Set<NewPipeDownloader> children = ConcurrentHashMap.newKeySet();
         private final AtomicBoolean cancelled = new AtomicBoolean();
         private final AtomicInteger active = new AtomicInteger();
@@ -83,6 +87,12 @@ public final class NewPipeDownloader implements ImportWorkflow.Downloader {
 
         Group(File parent, String runId, AudioSettings settings, SongRetryHandler.Cancellation stop,
                 Extractor extractor, HttpAudioTransfer.Connections connections, ContainerPreparer containers) {
+            this(parent, runId, settings, stop, extractor, connections, containers, BitmapArtwork::normalize);
+        }
+
+        Group(File parent, String runId, AudioSettings settings, SongRetryHandler.Cancellation stop,
+                Extractor extractor, HttpAudioTransfer.Connections connections, ContainerPreparer containers,
+                ArtworkLoader.Normalizer images) {
             this.parent = parent;
             this.runId = runId;
             this.settings = settings;
@@ -90,6 +100,8 @@ public final class NewPipeDownloader implements ImportWorkflow.Downloader {
             this.extractor = extractor;
             this.connections = connections;
             this.containers = containers;
+            this.images = images;
+            this.artworkCache = new ArtworkLoader.Cache(parent);
         }
 
         private NewPipeDownloader child(SongRetryHandler.Cancellation stop, IntConsumer progress)
@@ -122,7 +134,12 @@ public final class NewPipeDownloader implements ImportWorkflow.Downloader {
             cancel();
             IOException failure = null;
             for (NewPipeDownloader child : children) {
-                try { child.close(); } catch (IOException error) { failure = error; }
+                try { child.close(); } catch (IOException error) {
+                    if (failure == null) failure = error; else failure.addSuppressed(error);
+                }
+            }
+            try { artworkCache.close(); } catch (IOException error) {
+                if (failure == null) failure = error; else failure.addSuppressed(error);
             }
             if (failure != null) throw failure;
         }
@@ -182,7 +199,9 @@ public final class NewPipeDownloader implements ImportWorkflow.Downloader {
                 check();
                 try {
                     group.containers.prepare(output, selected.format(), this::check);
-                    AudioMetadata.write(output, track, canonical);
+                    byte[] cover = artworkEnabled() && selected.format() == AudioFormat.M4A
+                            ? artwork.load(track) : null;
+                    AudioMetadata.write(output, track, canonical, cover);
                 }
                 catch (AudioMetadata.InvalidAudioException malformed) {
                     throw new ImportFailure(ImportFailure.Code.INVALID_SOURCE, -1, "The source audio could not be verified.");
@@ -196,6 +215,15 @@ public final class NewPipeDownloader implements ImportWorkflow.Downloader {
             }
         });
     }
+
+    /** Resolve normalized source artwork independently of media search or transfer.
+     * Existing recordings use this same owned loader for metadata-only enrichment.
+     */
+    @Override public synchronized byte[] artwork(RemoteTrack track) throws Exception {
+        return artworkEnabled() ? run(() -> artwork.load(track)) : null;
+    }
+
+    @Override public boolean artworkEnabled() { return group.settings.downloadArtwork(); }
 
     private static String filename(RemoteTrack track, String url, AudioFormat format) {
         String title = track.title().replaceAll("[<>:\"/\\\\|?*\\p{Cntrl}]", "_").strip();
@@ -258,6 +286,7 @@ public final class NewPipeDownloader implements ImportWorkflow.Downloader {
     private void cancel() {
         cancelled.set(true);
         transfer.close();
+        artwork.close();
         synchronized (lifecycle) { if (operation != null) operation.interrupt(); }
     }
 

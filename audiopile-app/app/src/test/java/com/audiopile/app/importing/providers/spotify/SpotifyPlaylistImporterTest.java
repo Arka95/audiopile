@@ -168,6 +168,22 @@ public class SpotifyPlaylistImporterTest {
         assertEquals(URL, SpotifyLinks.canonical(SpotifyLinks.embed(URL)));
     }
 
+    @Test public void retainsAlbumArtworkAndCarriesPlaylistFallbackThroughEmbedExpansion() throws Exception {
+        JSONObject first = item(FIRST);
+        first.getJSONObject("itemV2").getJSONObject("data").getJSONObject("albumOfTrack")
+                .put("coverArt", new JSONObject().put("sources", new JSONArray()
+                        .put(new JSONObject().put("url", "https://images.example/song.jpg").put("width", 300))));
+        JSONObject entity = new JSONObject().put("type", "playlist").put("uri", "spotify:playlist:" + ID)
+                .put("trackList", new JSONArray().put(entry(FIRST)).put(entry(SECOND)))
+                .put("coverArt", new JSONObject().put("sources", new JSONArray()
+                        .put(new JSONObject().put("url", "https://images.example/playlist.jpg").put("width", 300))));
+        RemotePlaylist result = importer(page(2, first), entityEmbed(entity))
+                .importPlaylist(new Playlist(URL), () -> {});
+        assertEquals("https://images.example/song.jpg", result.tracks().get(0).artworkUrl());
+        assertEquals("", result.tracks().get(1).artworkUrl());
+        assertEquals("https://images.example/playlist.jpg", result.tracks().get(1).playlistArtworkUrl());
+    }
+
     private static SpotifyPlaylistImporter importer(String page, String embed) {
         return new SpotifyPlaylistImporter((url, stop) -> url.contains("/embed/") ? embed : page);
     }
@@ -202,6 +218,10 @@ public class SpotifyPlaylistImporterTest {
     private static String embed(String id, JSONObject... items) throws Exception {
         JSONObject entity = new JSONObject().put("type", "playlist").put("uri", "spotify:playlist:" + id)
                 .put("trackList", new JSONArray(items));
+        return entityEmbed(entity);
+    }
+
+    private static String entityEmbed(JSONObject entity) throws Exception {
         JSONObject state = new JSONObject().put("props", new JSONObject().put("pageProps", new JSONObject()
                 .put("state", new JSONObject().put("data", new JSONObject().put("entity", entity)))));
         return "<script id='__NEXT_DATA__' type='application/json'>" + state + "</script>";

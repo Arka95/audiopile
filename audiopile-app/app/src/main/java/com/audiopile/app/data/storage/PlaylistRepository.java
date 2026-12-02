@@ -17,7 +17,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
-import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
@@ -70,6 +69,7 @@ public final class PlaylistRepository {
 
     public synchronized List<PlaylistSummary> loadPlaylistSummaries() throws StorageException {
         DocumentFile playlistsDirectory = requireChildDirectory("Playlists", true);
+        recoverPlaylists(playlistsDirectory);
         List<PlaylistSummary> playlists = new ArrayList<>();
         for (DocumentFile file : safeListFiles(playlistsDirectory)) {
             if (!file.isFile() || !isPlaylistFile(file.getName())) {
@@ -88,8 +88,10 @@ public final class PlaylistRepository {
     }
 
     public synchronized PlaylistDocument loadPlaylist(String documentUri) throws StorageException {
-        DocumentFile file = DocumentFile.fromSingleUri(appContext, Uri.parse(documentUri));
-        if (file == null || !file.exists() || !file.canRead()) {
+        DocumentFile directory = requireChildDirectory("Playlists", false);
+        documentUri = recoverPlaylists(directory).getOrDefault(documentUri, documentUri);
+        DocumentFile file = playlistChild(directory, documentUri);
+        if (file == null || !file.canRead()) {
             throw new StorageException("The playlist file is unavailable or cannot be read.");
         }
         PlaylistDocument playlist = readPlaylist(file);
@@ -108,10 +110,12 @@ public final class PlaylistRepository {
     public synchronized void deletePlaylist(String documentUri) throws StorageException {
         try {
             DocumentFile directory = requireChildDirectory("Playlists", false);
+            documentUri = recoverPlaylists(directory).getOrDefault(documentUri, documentUri);
             for (DocumentFile file : safeListFiles(directory)) {
                 if (file.getUri().toString().equals(documentUri)
                         && file.isFile() && isPlaylistFile(file.getName())) {
                     if (!file.delete()) throw new StorageException("Unable to delete the playlist file.");
+                    forgetAliases(documentUri);
                     return;
                 }
             }
@@ -135,7 +139,7 @@ public final class PlaylistRepository {
             }
             for (DocumentFile child : safeListFiles(node.directory)) {
                 String name = child.getName();
-                if (name == null || name.isBlank()) {
+                if (name == null || name.isBlank() || name.startsWith(".audiopile-")) {
                     continue;
                 }
                 String libraryPath = node.relativePath.isEmpty()
@@ -151,7 +155,8 @@ public final class PlaylistRepository {
                     tracks.add(new LibraryTrack(
                             playlistPath,
                             label,
-                            "Music/" + libraryPath));
+                            "Music/" + libraryPath,
+                            tags.title().isBlank() ? displayName(name) : tags.title(), tags.artist()));
                 }
             }
         }
@@ -171,8 +176,8 @@ public final class PlaylistRepository {
                 updated.add(entryWithTags(path));
             }
         }
-        writePlaylist(documentUri, updated);
-        return new PlaylistDocument(current.getName(), documentUri, updated);
+        String uri = writePlaylist(current.getDocumentUri(), updated);
+        return new PlaylistDocument(current.getName(), uri, updated);
     }
 
     public synchronized PlaylistDocument removeTrack(String documentUri, int index, String expectedPath)
@@ -185,8 +190,8 @@ public final class PlaylistRepository {
             throw new StorageException("The playlist changed outside Audiopile. Sync and try again.");
         }
         updated.remove(index);
-        writePlaylist(documentUri, updated);
-        return new PlaylistDocument(current.getName(), documentUri, updated);
+        String uri = writePlaylist(current.getDocumentUri(), updated);
+        return new PlaylistDocument(current.getName(), uri, updated);
     }
 
     public synchronized PlaylistDocument reorderTracks(String documentUri, List<PlaylistEntry> orderedEntries)
@@ -196,8 +201,8 @@ public final class PlaylistRepository {
             throw new StorageException("The playlist changed while it was being reordered. Sync and try again.");
         }
         List<PlaylistEntry> snapshot = List.copyOf(orderedEntries);
-        writePlaylist(documentUri, snapshot);
-        return new PlaylistDocument(current.getName(), documentUri, snapshot);
+        String uri = writePlaylist(current.getDocumentUri(), snapshot);
+        return new PlaylistDocument(current.getName(), uri, snapshot);
     }
 
     private PlaylistDocument readPlaylist(DocumentFile file) throws StorageException {
@@ -230,6 +235,51 @@ public final class PlaylistRepository {
                     mime != null && mime.startsWith("audio/") ? mime : "audio/*");
         } catch (SecurityException exception) {
             throw new StorageException("Audiopile no longer has access to this audio file.", exception);
+        }
+    }
+
+    /** Delete one confined Music file only after removing all local memberships and checkpoints.
+     * The shared import lock prevents deletion racing downloads or library reconfiguration.
+     */
+    public void deleteAudio(String path) throws StorageException {
+        var lock = ((com.audiopile.app.AudiopileApplication) appContext).getLibraryConfigurationLock();
+        if (!lock.tryLock()) throw new StorageException(appContext.getString(com.audiopile.app.R.string.configuration_locked));
+        try {
+            if (!com.audiopile.app.jobs.ImportJobs.pendingSources(appContext).isEmpty()) {
+                throw new StorageException(appContext.getString(com.audiopile.app.R.string.configuration_locked));
+            }
+            synchronized (this) { deleteAudioLocked(path); }
+        } catch (IOException | SecurityException failure) {
+            throw new StorageException("Unable to delete the song safely.", failure);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private void deleteAudioLocked(String path) throws IOException, StorageException {
+        DocumentFile target = musicFile(path);
+        try (SongDownloadState checkpoints = new SongDownloadState(appContext, preferences, path)) {
+            SongDeletion.delete(new SongDeletion.Storage() {
+                public List<PlaylistDocument> playlists() throws StorageException {
+                    DocumentFile directory = requireChildDirectory("Playlists", true);
+                    recoverPlaylists(directory);
+                    List<PlaylistDocument> result = new ArrayList<>();
+                    for (DocumentFile file : safeListFiles(directory)) {
+                        if (file.isFile() && isPlaylistFile(file.getName())
+                                && !safeName(file).startsWith(".audiopile-")) result.add(readPlaylist(file));
+                    }
+                    return result;
+                }
+                public String writePlaylist(String uri, List<PlaylistEntry> entries) throws StorageException {
+                    uri = recoverPlaylists(requireChildDirectory("Playlists", false)).getOrDefault(uri, uri);
+                    return PlaylistRepository.this.writePlaylist(uri, entries);
+                }
+                public void clearCheckpoints() throws StorageException { checkpoints.clear(); }
+                public void restoreCheckpoints() throws StorageException { checkpoints.restore(); }
+                public void deleteFile() throws StorageException {
+                    if (!target.delete()) throw new StorageException("The audio provider could not delete this song.");
+                }
+            }, path);
         }
     }
 
@@ -278,17 +328,129 @@ public final class PlaylistRepository {
         return AudioMetadata.EMPTY;
     }
 
-    private void writePlaylist(String documentUri, List<PlaylistEntry> entries) throws StorageException {
-        Uri uri = Uri.parse(documentUri);
+    private String writePlaylist(String documentUri, List<PlaylistEntry> entries) throws StorageException {
         byte[] bytes = serialize(entries);
-        try (OutputStream output = contentResolver.openOutputStream(uri, "rwt")) {
-            if (output == null) {
-                throw new StorageException("The playlist provider did not return writable content.");
+        try {
+            DocumentFile directory = requireChildDirectory("Playlists", false);
+            DocumentFile current = playlistChild(directory, documentUri);
+            if (current == null || current.getName() == null) {
+                throw new StorageException("The playlist file is no longer available.");
             }
-            output.write(bytes);
-            output.flush();
+            LibraryFiles files = new LibraryFiles(appContext, preferences.getLibraryRoot());
+            String updated = files.writePlaylist(current.getName(), new String(bytes, StandardCharsets.UTF_8));
+            try {
+                relinkCatalog(documentUri, updated);
+                markLinked(files, documentUri);
+            } catch (IOException | SecurityException deferred) {
+                android.util.Log.w("Audiopile", "Playlist link repair deferred: " + deferred.getClass().getSimpleName());
+            }
+            return updated;
         } catch (IOException | SecurityException exception) {
             throw new StorageException("Unable to update the playlist file.", exception);
+        }
+    }
+
+    private DocumentFile playlistChild(DocumentFile directory, String uri) {
+        for (DocumentFile file : safeListFiles(directory)) {
+            if (file.isFile() && isPlaylistFile(file.getName()) && file.getUri().toString().equals(uri)) return file;
+        }
+        return null;
+    }
+
+    private java.util.Map<String, String> recoverPlaylists(DocumentFile directory) throws StorageException {
+        java.util.Map<String, String> recovered = new java.util.HashMap<>();
+        try {
+            LibraryFiles files = new LibraryFiles(appContext, preferences.getLibraryRoot());
+            String prefix = ".audiopile-previous-";
+            for (DocumentFile file : safeListFiles(directory)) {
+                String name = file.getName();
+                if (name == null || !name.startsWith(prefix) || !isPlaylistFile(name)) continue;
+                String oldUri = file.getUri().toString();
+                String originalName = name.substring(prefix.length());
+                files.recoverPrevious(directory, originalName);
+                DocumentFile restored = findChildIgnoreCase(directory, originalName);
+                if (restored != null) {
+                    String updated = restored.getUri().toString();
+                    recovered.put(oldUri, updated);
+                }
+            }
+            android.content.SharedPreferences journal =
+                    appContext.getSharedPreferences("playlist_replacements", Context.MODE_PRIVATE);
+            for (java.util.Map.Entry<String, ?> entry : journal.getAll().entrySet()) {
+                if (!(entry.getValue() instanceof String value)) continue;
+                org.json.JSONObject record = new org.json.JSONObject(value);
+                if (!preferences.getLibraryRoot().toString().equals(record.getString("root"))) continue;
+                String oldUri = record.getString("uri");
+                String updatedUri = record.optString("updated");
+                DocumentFile restored = updatedUri.isEmpty()
+                        ? findChildIgnoreCase(directory, record.getString("name"))
+                        : playlistChild(directory, updatedUri);
+                if (restored == null) restored = findChildIgnoreCase(directory, record.getString("name"));
+                if (restored == null) continue;
+                String updated = restored.getUri().toString();
+                recovered.put(oldUri, updated);
+                if (updatedUri.isEmpty()) files.recordPlaylistReplacement(entry.getKey(), oldUri, updated);
+                if (record.optBoolean("linked")) continue;
+                java.util.concurrent.locks.ReentrantLock lock =
+                        ((com.audiopile.app.AudiopileApplication) appContext).getLibraryConfigurationLock();
+                if (!lock.tryLock()) continue;
+                try {
+                    relinkCatalog(oldUri, updated);
+                    markLinked(files, oldUri);
+                } finally {
+                    lock.unlock();
+                }
+            }
+            return recovered;
+        } catch (IOException | SecurityException | org.json.JSONException exception) {
+            throw new StorageException("Unable to recover an interrupted playlist update.", exception);
+        }
+    }
+
+    private void markLinked(LibraryFiles files, String uri) throws IOException {
+        try {
+            android.content.SharedPreferences journal = files.replacementJournal();
+            String key = com.audiopile.app.importing.ImportIds.hash(preferences.getLibraryRoot() + "\n" + uri);
+            String value = journal.getString(key, null);
+            if (value == null) return;
+            org.json.JSONObject record = new org.json.JSONObject(value).put("linked", true);
+            if (!journal.edit().putString(key, record.toString()).commit()) {
+                throw new IOException("Unable to record repaired playlist linkage.");
+            }
+
+        } catch (org.json.JSONException exception) {
+            throw new IOException("Unable to record repaired playlist linkage.", exception);
+        }
+    }
+
+    private void forgetAliases(String uri) throws StorageException {
+        android.content.SharedPreferences journal =
+                appContext.getSharedPreferences("playlist_replacements", Context.MODE_PRIVATE);
+        android.content.SharedPreferences.Editor edit = journal.edit();
+        try {
+            for (java.util.Map.Entry<String, ?> entry : journal.getAll().entrySet()) {
+                if (!(entry.getValue() instanceof String value)) continue;
+                org.json.JSONObject record = new org.json.JSONObject(value);
+                if (preferences.getLibraryRoot().toString().equals(record.optString("root"))
+                        && uri.equals(record.optString("updated"))) edit.remove(entry.getKey());
+            }
+            edit.commit();
+        } catch (org.json.JSONException exception) {
+            throw new StorageException("Unable to clear playlist recovery records.", exception);
+        }
+    }
+
+    private void relinkCatalog(String oldUri, String newUri) throws IOException {
+        LibraryFiles files = new LibraryFiles(appContext, preferences.getLibraryRoot());
+        try (com.audiopile.app.data.catalog.CatalogStore store =
+                     com.audiopile.app.data.catalog.CatalogStores.open(
+                             appContext, preferences.getLibraryRoot(), preferences.getBackend(), files)) {
+            for (com.audiopile.app.data.catalog.CatalogPlaylist playlist : store.playlists()) {
+                if (oldUri.equals(playlist.documentUri())) store.putPlaylist(playlist.withDocument(newUri));
+            }
+            if (preferences.getBackend() == com.audiopile.app.data.catalog.CatalogStores.Backend.SQLITE) {
+                com.audiopile.app.data.catalog.CatalogStores.exportPortable(store, files);
+            }
         }
     }
 
@@ -328,7 +490,33 @@ public final class PlaylistRepository {
     }
 
     @Nullable
-    private static DocumentFile findChildIgnoreCase(DocumentFile parent, String name) {
+    private DocumentFile findChildIgnoreCase(DocumentFile parent, String name) {
+        try {
+            Uri children = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(
+                    parent.getUri(), android.provider.DocumentsContract.getDocumentId(parent.getUri()));
+            String[] columns = {android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME};
+            String match = null;
+            try (android.database.Cursor cursor = contentResolver.query(children, columns, null, null, null)) {
+                if (cursor != null) {
+                    while (cursor.moveToNext()) {
+                        if (name.equalsIgnoreCase(cursor.getString(1))) {
+                            match = cursor.getString(0);
+                            break;
+                        }
+                    }
+                    if (match == null) return null;
+                }
+            }
+            if (match != null) {
+                for (DocumentFile child : safeListFiles(parent)) {
+                    if (match.equals(android.provider.DocumentsContract.getDocumentId(child.getUri()))) return child;
+                }
+                return null;
+            }
+        } catch (IllegalArgumentException | UnsupportedOperationException unsupported) {
+            // Providers without child projections retain the existing name-based lookup.
+        }
         for (DocumentFile child : safeListFiles(parent)) {
             if (child.getName() != null && child.getName().equalsIgnoreCase(name)) {
                 return child;

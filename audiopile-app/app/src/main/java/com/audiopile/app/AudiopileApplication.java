@@ -27,6 +27,7 @@ public final class AudiopileApplication extends Application implements androidx.
     private RemotePlaylistRepository remotePlaylistRepository;
     private PlaylistImporterRegistry playlistImporters;
     private PlaylistActions playlistActions;
+    private com.audiopile.app.ui.common.LocalArtworkLoader songArtwork;
     private final java.util.concurrent.locks.ReentrantLock libraryConfigurationLock =
             new java.util.concurrent.locks.ReentrantLock();
 
@@ -97,6 +98,17 @@ public final class AudiopileApplication extends Application implements androidx.
 
     public RemotePlaylistRepository getRemotePlaylistRepository() { return remotePlaylistRepository; }
     public PlaylistActions getPlaylistActions() { return playlistActions; }
+
+    public synchronized com.audiopile.app.ui.common.LocalArtworkLoader getSongArtwork() {
+        if (songArtwork == null) songArtwork = new com.audiopile.app.ui.common.LocalArtworkLoader(
+                this, playlistRepository, new LibraryPreferences(this));
+        return songArtwork;
+    }
+
+    @Override public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (songArtwork != null) songArtwork.trimMemory();
+    }
 
     @Override
     public androidx.work.Configuration getWorkManagerConfiguration() {

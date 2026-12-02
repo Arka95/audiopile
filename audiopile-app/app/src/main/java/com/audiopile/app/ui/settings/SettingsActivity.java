@@ -7,7 +7,6 @@ import android.view.View;
 
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
-import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.work.WorkManager;
@@ -22,11 +21,13 @@ import com.audiopile.app.importing.audio.AudioFormat;
 import com.audiopile.app.importing.audio.AudioSettings;
 import com.audiopile.app.jobs.ImportJobs;
 import com.audiopile.app.ui.common.ScreenInsets;
+import com.audiopile.app.ui.common.NavigationActivity;
 import com.google.android.material.snackbar.Snackbar;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import java.text.NumberFormat;
 
 /** Dedicated library, catalog and download configuration with active-job protection. */
-public final class SettingsActivity extends AppCompatActivity {
+public final class SettingsActivity extends NavigationActivity {
     private ActivitySettingsBinding binding;
     private SettingsViewModel viewModel;
     private LibraryPreferences preferences;
@@ -39,14 +40,13 @@ public final class SettingsActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         binding = ActivitySettingsBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
-        ScreenInsets.apply(getWindow(), binding.getRoot());
         preferences = new LibraryPreferences(this);
         viewModel = new ViewModelProvider(this).get(SettingsViewModel.class);
         binding.toolbar.setNavigationOnClickListener(view -> getOnBackPressedDispatcher().onBackPressed());
         binding.chooseDirectoryButton.setOnClickListener(view -> directoryPicker.launch(LibraryPreferences.defaultRootUri()));
         binding.backendButton.setOnClickListener(view -> chooseBackend());
         binding.parallelButton.setOnClickListener(view -> chooseParallelDownloads());
-        configureAudioDropdowns();
+        configureAudioSettings();
         WorkManager.getInstance(this).getWorkInfosByTagLiveData(ImportJobs.TAG).observe(this, work -> {
             jobsLoaded = true;
             unfinishedJobs = work.stream().anyMatch(job -> !job.getState().isFinished());
@@ -80,6 +80,7 @@ public final class SettingsActivity extends AppCompatActivity {
         AudioSettings audio = preferences.getAudioSettings();
         binding.preferredFormatDropdown.setText(audioFormatLabel(audio.format()), false);
         binding.preferredBitrateDropdown.setText(getString(R.string.audio_bitrate_kbps, audio.bitrateKbps()), false);
+        binding.downloadArtworkSwitch.setChecked(audio.downloadArtwork());
         binding.progress.setVisibility(viewModel.isChangingSettings() ? View.VISIBLE : View.GONE);
         binding.configurationStatus.setVisibility(unfinishedJobs ? View.VISIBLE : View.GONE);
     }
@@ -114,7 +115,7 @@ public final class SettingsActivity extends AppCompatActivity {
     private void chooseBackend() {
         if (!jobsLoaded || unfinishedJobs || viewModel.isChangingSettings()) return;
         CatalogStores.Backend current = preferences.getBackend();
-        new AlertDialog.Builder(this).setTitle(R.string.catalog_backend)
+        new MaterialAlertDialogBuilder(this).setTitle(R.string.catalog_backend)
                 .setSingleChoiceItems(new String[]{getString(R.string.backend_sqlite), getString(R.string.backend_csv)},
                         current == CatalogStores.Backend.SQLITE ? 0 : 1, (dialog, choice) -> {
                             dialog.dismiss();
@@ -126,7 +127,7 @@ public final class SettingsActivity extends AppCompatActivity {
     private void chooseParallelDownloads() {
         String[] choices = new String[DownloadBatches.HARD_MAX];
         for (int index = 0; index < choices.length; index++) choices[index] = Integer.toString(index + 1);
-        new AlertDialog.Builder(this).setTitle(R.string.max_parallel_downloads)
+        new MaterialAlertDialogBuilder(this).setTitle(R.string.max_parallel_downloads)
                 .setSingleChoiceItems(choices, preferences.getMaxParallelDownloads() - 1, (dialog, selected) -> {
                     preferences.setMaxParallelDownloads(selected + 1);
                     dialog.dismiss();
@@ -134,16 +135,18 @@ public final class SettingsActivity extends AppCompatActivity {
                 }).setNegativeButton(android.R.string.cancel, null).show();
     }
 
-    /** Bind two source-preference dropdowns to validated settings captured by subsequent jobs.
-     * Native stream selection preserves the offered bitrate rather than re-encoding audio.
+    /** Bind format, bitrate and optional artwork controls to next-job preferences.
+     * Each job captures immutable settings so active imports keep their original choices.
      */
-    private void configureAudioDropdowns() {
+    private void configureAudioSettings() {
         AudioFormat[] formats = AudioFormat.values();
         String[] labels = new String[formats.length];
         for (int index = 0; index < formats.length; index++) labels[index] = audioFormatLabel(formats[index]);
         binding.preferredFormatDropdown.setSimpleItems(labels);
         binding.preferredFormatDropdown.setOnItemClickListener((parent, view, index, id) -> {
-            preferences.setAudioSettings(new AudioSettings(formats[index], preferences.getAudioSettings().bitrateKbps()));
+            AudioSettings current = preferences.getAudioSettings();
+            preferences.setAudioSettings(new AudioSettings(
+                    formats[index], current.bitrateKbps(), current.downloadArtwork()));
             render();
         });
         String[] bitrates = new String[AudioSettings.BITRATES.size()];
@@ -152,9 +155,16 @@ public final class SettingsActivity extends AppCompatActivity {
         }
         binding.preferredBitrateDropdown.setSimpleItems(bitrates);
         binding.preferredBitrateDropdown.setOnItemClickListener((parent, view, index, id) -> {
+            AudioSettings current = preferences.getAudioSettings();
             preferences.setAudioSettings(new AudioSettings(
-                    preferences.getAudioSettings().format(), AudioSettings.BITRATES.get(index)));
+                    current.format(), AudioSettings.BITRATES.get(index), current.downloadArtwork()));
             render();
+        });
+        binding.downloadArtworkSwitch.setOnCheckedChangeListener((button, enabled) -> {
+            AudioSettings current = preferences.getAudioSettings();
+            if (current.downloadArtwork() != enabled) {
+                preferences.setAudioSettings(new AudioSettings(current.format(), current.bitrateKbps(), enabled));
+            }
         });
     }
 

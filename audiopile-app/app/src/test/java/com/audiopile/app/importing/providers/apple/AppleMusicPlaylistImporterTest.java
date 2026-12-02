@@ -58,6 +58,13 @@ public class AppleMusicPlaylistImporterTest {
         assertEquals(ImportFailure.Code.SOURCE_UNAVAILABLE, failure.code());
     }
 
+    @Test public void resolvesTrackArtworkTo256PixelJpegs() throws Exception {
+        JSONObject track = item("123", "First").put("artwork", new JSONObject().put("dictionary",
+                new JSONObject().put("url", "https://images.example/album/{w}x{h}.{f}")));
+        RemotePlaylist result = source(page(1, track)).importPlaylist(new Playlist(URL), () -> {});
+        assertEquals("https://images.example/album/256x256.jpg", result.tracks().get(0).artworkUrl());
+    }
+
     @Test public void rejectsMissingAttributionAndMalformedPublicPages() throws Exception {
         JSONObject missing = item("123", "First");
         missing.remove("title");
@@ -92,33 +99,11 @@ public class AppleMusicPlaylistImporterTest {
         assertEquals(0, requests.get());
     }
 
-    @Test public void routesMixedSharesThroughRegisteredSourcesAndDeduplicatesWithinTheShare() throws Exception {
-        AtomicInteger amazonReads = new AtomicInteger();
-        PlaylistImporter amazon = new PlaylistImporter(PlaylistType.AMAZON) {
-            protected String canonicalUrl(String url) { return AmazonLinks.canonical(url); }
-            protected RemotePlaylist extract(Playlist playlist, SongRetryHandler.Cancellation stop) {
-                amazonReads.incrementAndGet();
-                return new RemotePlaylist(playlist, "Amazon", List.of(), true, 0);
-            }
-        };
-        PlaylistImporterRegistry sources = new PlaylistImporterRegistry(
-                List.of(amazon, source(page(1, item("123", "First")))));
-        assertEquals(List.of(new Playlist("https://music.amazon.in/playlists/ONE"), new Playlist(URL)),
-                sources.fromText(List.of("Listen https://music.amazon.in/playlists/ONE?ref=share "
-                        + URL + "?app=music " + URL + ". https://evil.example/playlist/WRONG")));
-        assertEquals("apple:123", sources.importPlaylist(new Playlist(URL), () -> {}).tracks().get(0).songId());
-        assertEquals(0, amazonReads.get());
-        sources.importPlaylist(new Playlist("https://music.amazon.in/playlists/ONE"), () -> {});
-        assertEquals(1, amazonReads.get());
-        assertThrows(IllegalArgumentException.class,
-                () -> sources.importPlaylist(new Playlist("https://example.com/playlist/unknown"), () -> {}));
-    }
-
     private static AppleMusicPlaylistImporter source(String html) {
         return new AppleMusicPlaylistImporter((url, stop) -> html);
     }
 
-    private static JSONObject item(String id, String title) throws Exception {
+    public static JSONObject item(String id, String title) throws Exception {
         return new JSONObject().put("title", title).put("artistName", "Artist").put("duration", 185_900)
                 .put("contentDescriptor", descriptor(id).put("kind", "song")
                         .put("url", "https://music.apple.com/us/album/example/456?i=" + id))
@@ -129,7 +114,7 @@ public class AppleMusicPlaylistImporterTest {
         return new JSONObject().put("identifiers", new JSONObject().put("storeAdamID", id));
     }
 
-    private static String page(int expected, Object... tracks) throws Exception {
+    public static String page(int expected, Object... tracks) throws Exception {
         JSONObject header = new JSONObject().put("itemKind", "containerDetailHeaderLockup")
                 .put("items", new JSONArray().put(new JSONObject().put("title", "Example & Friends")
                         .put("trackCount", expected).put("contentDescriptor", descriptor(ID))));

@@ -22,16 +22,13 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class PlaylistViewModel extends AndroidViewModel {
-    public enum FileAction { SHARE, OPEN_FOLDER }
-    public record ResolvedFileAction(FileAction action, PlaylistRepository.AudioLocation location) {}
     private final PlaylistRepository repository;
     private final RemotePlaylistRepository remoteRepository;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final MutableLiveData<UiState<PlaylistDocument>> playlist =
             new MutableLiveData<>(UiState.idle());
     private final MutableLiveData<Event<String>> messages = new MutableLiveData<>();
-    private final MutableLiveData<Event<ResolvedFileAction>> fileActions = new MutableLiveData<>();
-    private String documentUri;
+    private volatile String documentUri;
 
     public PlaylistViewModel(@NonNull Application application) {
         super(application);
@@ -45,22 +42,6 @@ public final class PlaylistViewModel extends AndroidViewModel {
 
     public LiveData<Event<String>> getMessages() {
         return messages;
-    }
-
-    public LiveData<Event<ResolvedFileAction>> getFileActions() { return fileActions; }
-
-    /** Resolve selected audio off the main thread and deliver one lifecycle-observed UI action.
-     * Missing or inaccessible files produce a safe message without changing playlist membership.
-     */
-    public void requestFileAction(PlaylistEntry entry, FileAction action) {
-        executor.execute(() -> {
-            try {
-                fileActions.postValue(new Event<>(new ResolvedFileAction(
-                        action, repository.resolveAudio(entry.getPath()))));
-            } catch (StorageException exception) {
-                messages.postValue(new Event<>(exception.getMessage()));
-            }
-        });
     }
 
     public void load(String uri) {
@@ -77,14 +58,14 @@ public final class PlaylistViewModel extends AndroidViewModel {
         if (documentUri == null || paths.isEmpty()) {
             return;
         }
-        runMutation(() -> repository.addTracks(documentUri, paths), getApplication().getString(R.string.songs_added));
+        runEdit(() -> repository.addTracks(documentUri, paths), getApplication().getString(R.string.songs_added));
     }
 
     public void removeTrack(int index, String expectedPath) {
         if (documentUri == null) {
             return;
         }
-        runMutation(
+        runEdit(
                 () -> repository.removeTrack(documentUri, index, expectedPath),
                 getApplication().getString(R.string.song_removed));
     }
@@ -93,9 +74,24 @@ public final class PlaylistViewModel extends AndroidViewModel {
         if (documentUri == null) {
             return;
         }
-        runMutation(
+        runEdit(
                 () -> repository.reorderTracks(documentUri, orderedEntries),
                 "Playlist order saved");
+    }
+
+    private void runEdit(PlaylistOperation operation, String message) {
+        runMutation(() -> {
+            java.util.concurrent.locks.ReentrantLock lock =
+                    ((AudiopileApplication) getApplication()).getLibraryConfigurationLock();
+            if (!lock.tryLock()) {
+                throw new StorageException("Finish or cancel downloads before editing playlists.");
+            }
+            try {
+                return operation.execute();
+            } finally {
+                lock.unlock();
+            }
+        }, message);
     }
 
     private void runMutation(PlaylistOperation operation, String successMessage) {
@@ -105,6 +101,7 @@ public final class PlaylistViewModel extends AndroidViewModel {
         executor.execute(() -> {
             try {
                 PlaylistDocument updated = operation.execute();
+                if (documentUri != null) documentUri = updated.getDocumentUri();
                 playlist.postValue(UiState.success(updated));
                 if (successMessage != null) {
                     messages.postValue(new Event<>(successMessage));

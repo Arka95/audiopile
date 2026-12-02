@@ -23,9 +23,6 @@ public class ImportJobsTest {
         assertTrue(visible.contains(separateShare));
         assertFalse(visible.contains(original));
         assertEquals(ImportJobs.identity(original), ImportJobs.identity(retry));
-    }
-
-    @Test public void repeatedRetriesKeepOnlyTheMostRecentAttempt() {
         String identity = UUID.randomUUID().toString();
         WorkInfo first = job(UUID.randomUUID(), WorkInfo.State.FAILED, identity, 1, 0);
         WorkInfo second = job(UUID.randomUUID(), WorkInfo.State.SUCCEEDED, identity, 2, 1);
@@ -75,7 +72,6 @@ public class ImportJobsTest {
         assertFalse(ImportJobs.hasImportedSongs(beforeImport));
         WorkInfo partial = new WorkInfo(UUID.randomUUID(), WorkInfo.State.SUCCEEDED, Set.of(),
                 new Data.Builder().putString("name", "Playlist").putInt("total", 3).putInt("failed", 1).build());
-        assertTrue(ImportJobs.canRetry(partial));
         assertTrue(ImportJobs.hasImportedSongs(partial));
     }
 

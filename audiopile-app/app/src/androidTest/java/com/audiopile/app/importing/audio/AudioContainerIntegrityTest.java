@@ -88,7 +88,7 @@ public class AudioContainerIntegrityTest {
         return file;
     }
 
-    private static byte[] encodedSamples(File file) throws Exception {
+    static byte[] encodedSamples(File file) throws Exception {
         MediaExtractor extractor = new MediaExtractor();
         try (FileInputStream input = new FileInputStream(file)) {
             extractor.setDataSource(input.getFD());
@@ -122,7 +122,7 @@ public class AudioContainerIntegrityTest {
         } finally { reader.release(); }
     }
 
-    private static void assertDecodingAndSeeking(File file) throws Exception {
+    static void assertDecodingAndSeeking(File file) throws Exception {
         MediaExtractor extractor = new MediaExtractor();
         try (FileInputStream input = new FileInputStream(file)) {
             extractor.setDataSource(input.getFD());

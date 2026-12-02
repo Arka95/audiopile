@@ -51,7 +51,7 @@ public final class SpotifyPlaylistMetadata {
             JSONObject paging = content.optJSONObject("pagingInfo");
             boolean more = paging != null && !paging.isNull("nextOffset");
             return new RemotePlaylist(normalized, playlist.getString("name"), tracks,
-                    tracks.size() == total && !more, total);
+                    tracks.size() == total && !more, total, artwork(playlist));
         } catch (JSONException | IllegalArgumentException exception) {
             throw ImportFailure.sourceUnavailable("The public Spotify playlist metadata is invalid or unavailable.");
         }
@@ -87,10 +87,13 @@ public final class SpotifyPlaylistMetadata {
                 }
                 RemoteTrack previous = metadata.get(id);
                 tracks.add(adapt(uri, item.getString("title"), item.getString("subtitle"),
-                        previous == null ? "" : previous.album(), index + 1, seconds(item.optLong("duration", -1))));
+                        previous == null ? "" : previous.album(), index + 1, seconds(item.optLong("duration", -1)))
+                        .withArtwork(previous == null ? artwork(item) : previous.artworkUrl(), ""));
             }
+            String cover = artwork(entity);
             return new RemotePlaylist(preview.source(), preview.name(), tracks,
-                    tracks.size() == preview.expectedCount(), preview.expectedCount());
+                    tracks.size() == preview.expectedCount(), preview.expectedCount(),
+                    cover.isBlank() ? preview.artworkUrl() : cover);
         } catch (JSONException | IllegalArgumentException exception) {
             throw ImportFailure.sourceUnavailable("The public Spotify embed metadata is invalid or unavailable.");
         }
@@ -106,7 +109,8 @@ public final class SpotifyPlaylistMetadata {
             return adapt(data.getString("uri"), identity.getString("name"),
                     artists(identity.getJSONObject("contributors").getJSONArray("items"), false),
                     album == null ? "" : album.optString("name"), position,
-                    data.getJSONObject("consumptionExperienceTrait").getJSONObject("duration").getLong("seconds"));
+                    data.getJSONObject("consumptionExperienceTrait").getJSONObject("duration").getLong("seconds"))
+                    .withArtwork(artwork(album == null ? identity : album), "");
         }
         JSONObject data = item.getJSONObject("itemV2").getJSONObject("data");
         JSONObject duration = data.optJSONObject("trackDuration");
@@ -115,7 +119,39 @@ public final class SpotifyPlaylistMetadata {
         return adapt(data.getString("uri"), data.getString("name"),
                 artists(data.getJSONObject("artists").getJSONArray("items"), true),
                 album == null ? "" : album.optString("name"), position,
-                duration == null ? -1 : seconds(duration.optLong("totalMilliseconds", -1)));
+                duration == null ? -1 : seconds(duration.optLong("totalMilliseconds", -1)))
+                .withArtwork(album == null ? "" : artwork(album), "");
+    }
+
+    /** Select the smallest exposed source at least 256 pixels wide, otherwise the largest.
+     * Only known cover/image containers are traversed; image retrieval still validates the payload.
+     */
+    private static String artwork(JSONObject object) {
+        for (String key : List.of("coverArt", "visualIdentity", "image", "images", "sources", "items")) {
+            JSONObject nested = object.optJSONObject(key);
+            if (nested != null) {
+                String found = artwork(nested);
+                if (!found.isBlank()) return found;
+            }
+            JSONArray entries = object.optJSONArray(key);
+            if (entries == null) continue;
+            String selected = "";
+            int score = Integer.MAX_VALUE;
+            for (int index = 0; index < entries.length(); index++) {
+                JSONObject entry = entries.optJSONObject(index);
+                if (entry == null) continue;
+                String url = entry.optString("url");
+                if (url.isBlank()) url = artwork(entry);
+                int width = Math.max(0, entry.optInt("width", 0));
+                int rank = width >= 256 ? width : 1_000_000 - Math.min(width, 999_999);
+                if (!url.isBlank() && rank < score) {
+                    selected = url;
+                    score = rank;
+                }
+            }
+            if (!selected.isBlank()) return selected;
+        }
+        return "";
     }
 
     private static String artists(JSONArray entries, boolean profiles) throws JSONException {

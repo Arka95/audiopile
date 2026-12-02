@@ -13,6 +13,9 @@ import com.audiopile.app.R;
 import com.audiopile.app.data.model.PlaylistEntry;
 import com.audiopile.app.databinding.ItemRecommendationsFooterBinding;
 import com.audiopile.app.databinding.ItemSongBinding;
+import com.audiopile.app.AudiopileApplication;
+import com.audiopile.app.ui.common.LocalArtworkLoader;
+import com.audiopile.app.ui.common.LocalSongMenu;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -24,6 +27,8 @@ public final class SongAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
         void onDragRequested(RecyclerView.ViewHolder holder);
         void onShareRequested(PlaylistEntry entry);
         void onOpenFolderRequested(PlaylistEntry entry);
+        void onPlayRequested(PlaylistEntry entry);
+        void onDeleteRequested(PlaylistEntry entry);
     }
 
     private static final int VIEW_TYPE_SONG = 1;
@@ -32,6 +37,7 @@ public final class SongAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
     private final List<PlaylistEntry> entries = new ArrayList<>();
     private final Listener listener;
     private final boolean editable;
+    private LocalArtworkLoader artwork;
 
     public SongAdapter(Listener listener, boolean editable) {
         this.listener = listener;
@@ -71,6 +77,7 @@ public final class SongAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
     public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
         LayoutInflater inflater = LayoutInflater.from(parent.getContext());
         if (viewType == VIEW_TYPE_SONG) {
+            if (editable) artwork = ((AudiopileApplication) parent.getContext().getApplicationContext()).getSongArtwork();
             return new SongViewHolder(ItemSongBinding.inflate(inflater, parent, false));
         }
         return new RecommendationsViewHolder(
@@ -89,12 +96,29 @@ public final class SongAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
         return entries.size() + 1;
     }
 
+    @Override public void onViewAttachedToWindow(@NonNull RecyclerView.ViewHolder holder) {
+        if (editable && holder instanceof SongViewHolder song) song.loadArtwork();
+    }
+
+    @Override public void onViewDetachedFromWindow(@NonNull RecyclerView.ViewHolder holder) {
+        if (editable && holder instanceof SongViewHolder song) artwork.cancel(song.binding.albumArt);
+    }
+
+    @Override public void onViewRecycled(@NonNull RecyclerView.ViewHolder holder) {
+        if (editable && holder instanceof SongViewHolder song) artwork.cancel(song.binding.albumArt);
+    }
+
     final class SongViewHolder extends RecyclerView.ViewHolder {
         private final ItemSongBinding binding;
+        private PlaylistEntry entry;
 
         SongViewHolder(ItemSongBinding binding) {
             super(binding.getRoot());
             this.binding = binding;
+            if (editable) binding.getRoot().setOnClickListener(view -> {
+                int position = getBindingAdapterPosition();
+                if (isSongPosition(position)) listener.onPlayRequested(entries.get(position));
+            });
             binding.dragHandle.setOnTouchListener((view, event) -> {
                 if (editable && event.getActionMasked() == MotionEvent.ACTION_DOWN) {
                     listener.onDragRequested(this);
@@ -105,6 +129,9 @@ public final class SongAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
         }
 
         void bind(PlaylistEntry entry, int position) {
+            this.entry = entry;
+            binding.card.setClickable(editable);
+            binding.card.setFocusable(editable);
             binding.trackNumber.setText(Integer.toString(position + 1));
             binding.title.setText(entry.getTitle());
             binding.artist.setText(entry.getArtist());
@@ -112,22 +139,27 @@ public final class SongAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
             binding.dragHandle.setVisibility(editable ? View.VISIBLE : View.GONE);
             binding.songMenu.setVisibility(editable ? View.VISIBLE : View.GONE);
             binding.songMenu.setOnClickListener(editable ? view -> showMenu(entry) : null);
+            binding.selected.setVisibility(View.GONE);
+            binding.albumArt.setVisibility(editable ? View.VISIBLE : View.GONE);
+            if (editable) {
+                artwork.cancel(binding.albumArt);
+                binding.albumArt.setImageResource(R.mipmap.ic_launcher);
+                if (itemView.isAttachedToWindow()) loadArtwork();
+            }
         }
 
         private void showMenu(PlaylistEntry entry) {
-            PopupMenu menu = new PopupMenu(binding.getRoot().getContext(), binding.songMenu);
-            menu.inflate(R.menu.song_actions);
-            menu.setOnMenuItemClickListener(item -> {
+            LocalSongMenu.show(binding.songMenu, true, action -> {
                 int position = getBindingAdapterPosition();
-                if (!isSongPosition(position) || !entries.get(position).getPath().equals(entry.getPath())) return false;
-                if (item.getItemId() == R.id.action_share_song) listener.onShareRequested(entry);
-                else if (item.getItemId() == R.id.action_open_song_folder) listener.onOpenFolderRequested(entry);
-                else if (item.getItemId() == R.id.action_remove_song) listener.onRemoveRequested(position, entry);
-                else return false;
-                return true;
+                if (!isSongPosition(position) || !entries.get(position).getPath().equals(entry.getPath())) return;
+                if (action == LocalSongMenu.Action.SHARE) listener.onShareRequested(entry);
+                else if (action == LocalSongMenu.Action.OPEN_FOLDER) listener.onOpenFolderRequested(entry);
+                else if (action == LocalSongMenu.Action.DELETE) listener.onDeleteRequested(entry);
+                else if (action == LocalSongMenu.Action.REMOVE_FROM_PLAYLIST) listener.onRemoveRequested(position, entry);
             });
-            menu.show();
         }
+
+        void loadArtwork() { if (entry != null) artwork.load(binding.albumArt, entry.getPath()); }
     }
 
     static final class RecommendationsViewHolder extends RecyclerView.ViewHolder {

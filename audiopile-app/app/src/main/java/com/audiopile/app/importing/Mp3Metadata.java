@@ -19,6 +19,8 @@ import java.util.Map;
 public final class Mp3Metadata {
     public record Tags(String title, String artist, String album, String songId, String youtubeUrl) {}
     private static final Tags EMPTY = new Tags("", "", "", "", "");
+    private static final int MAX_ARTWORK_TAG_BYTES = 32 * 1024 * 1024;
+    private record ArtworkTag(byte[] header, byte[] body, int framesEnd, byte[] picture, int originalBytes) {}
 
     private Mp3Metadata() {}
 
@@ -111,6 +113,109 @@ public final class Mp3Metadata {
                 values.getOrDefault("youtube_url", ""));
     }
 
+    /** Read embedded APIC image bytes from bounded ID3v2.3/v2.4 metadata.
+     * Unsupported tag layouts fail safely so optional enrichment cannot replace existing artwork.
+     */
+    public static byte[] readArtwork(InputStream source) throws IOException {
+        return artworkTag(source).picture();
+    }
+
+    /** Add a front-cover APIC frame while retaining every original frame and encoded audio byte.
+     * Only the caller's private staging file is replaced after the complete tagged copy is synced.
+     */
+    public static void addMissingArtwork(File file, byte[] artwork) throws IOException {
+        ArtworkTag tag;
+        try (InputStream input = new FileInputStream(file)) { tag = artworkTag(input); }
+        if (tag.picture().length > 0 || artwork == null || artwork.length == 0) return;
+        ByteArrayOutputStream picture = new ByteArrayOutputStream();
+        picture.write(0);
+        picture.write("image/jpeg".getBytes(StandardCharsets.ISO_8859_1));
+        picture.write(new byte[]{0, 3, 0});
+        picture.write(artwork);
+        ByteArrayOutputStream added = new ByteArrayOutputStream();
+        frame(added, "APIC", picture.toByteArray(), tag.header()[3]);
+        int size = Math.max(tag.body().length, tag.framesEnd() + added.size());
+        if (size > MAX_ARTWORK_TAG_BYTES) throw new IOException("The ID3 artwork tag is too large.");
+        byte[] header = tag.header().clone();
+        System.arraycopy(synchsafe(size), 0, header, 6, 4);
+        File temporary = File.createTempFile("mp3-artwork-", ".mp3", file.getParentFile());
+        try {
+            try (FileInputStream input = new FileInputStream(file);
+                 FileOutputStream output = new FileOutputStream(temporary)) {
+                skip(input, tag.originalBytes());
+                output.write(header);
+                output.write(tag.body(), 0, tag.framesEnd());
+                added.writeTo(output);
+                output.write(new byte[size - tag.framesEnd() - added.size()]);
+                byte[] buffer = new byte[32768];
+                int count;
+                while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+                output.getFD().sync();
+            }
+            Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(temporary.toPath());
+        }
+    }
+
+    /** Parse supported tag framing without decoding or rebuilding unrelated metadata.
+     * Extended/unsynchronised layouts remain untouched rather than risking checksums or frame offsets.
+     */
+    private static ArtworkTag artworkTag(InputStream source) throws IOException {
+        byte[] header = new byte[10];
+        int length = 10;
+        try { new DataInputStream(source).readFully(header); }
+        catch (EOFException incomplete) { length = 0; }
+        if (header[0] != 'I' || header[1] != 'D' || header[2] != '3') {
+            return new ArtworkTag(new byte[]{'I', 'D', '3', 3, 0, 0, 0, 0, 0, 0},
+                    new byte[0], 0, new byte[0], 0);
+        }
+        if (length != 10 || (header[3] != 3 && header[3] != 4) || (header[5] & 0xdf) != 0) {
+            throw new IOException("The ID3 layout cannot be safely enriched.");
+        }
+        int size = unsynchsafe(header, 6);
+        if (size > MAX_ARTWORK_TAG_BYTES) throw new IOException("The ID3 artwork tag is too large.");
+        byte[] body = new byte[size];
+        new DataInputStream(source).readFully(body);
+        int position = 0;
+        byte[] picture = new byte[0];
+        while (position + 10 <= body.length && body[position] != 0) {
+            String name = new String(body, position, 4, StandardCharsets.ISO_8859_1);
+            int bytes = header[3] == 4 ? unsynchsafe(body, position + 4) : integer(body, position + 4);
+            if (!name.matches("[A-Z0-9]{4}") || bytes < 0 || bytes > body.length - position - 10) {
+                throw new IOException("Invalid ID3 artwork frame length.");
+            }
+            if (name.equals("APIC")) {
+                if (body[position + 8] != 0 || body[position + 9] != 0) {
+                    throw new IOException("The existing ID3 picture uses unsupported frame flags.");
+                }
+                picture = picture(body, position + 10, position + 10 + bytes);
+            }
+            position += 10 + bytes;
+        }
+        for (int index = position; index < body.length; index++) {
+            if (body[index] != 0) throw new IOException("Invalid ID3 artwork padding.");
+        }
+        return new ArtworkTag(header, body, position, picture, 10 + size);
+    }
+
+    /** Separate APIC MIME/type/description fields from the actual embedded image payload.
+     * Both single-byte and UTF-16 description terminators are retained and understood.
+     */
+    private static byte[] picture(byte[] body, int start, int end) throws IOException {
+        if (start >= end) throw new IOException("The existing ID3 picture is incomplete.");
+        int step = body[start] == 1 || body[start] == 2 ? 2 : 1;
+        int mimeEnd = start + 1;
+        while (mimeEnd < end && body[mimeEnd] != 0) mimeEnd++;
+        for (int index = mimeEnd + 2; index + step <= end; index += step) {
+            if (body[index] == 0 && (step == 1 || body[index + 1] == 0)) {
+                if (index + step >= end) break;
+                return java.util.Arrays.copyOfRange(body, index + step, end);
+            }
+        }
+        throw new IOException("The existing ID3 picture is incomplete.");
+    }
+
     private static void decodeFrame(Map<String, String> values, String name, byte[] data) {
         if (data.length < 2) {
             return;
@@ -178,9 +283,15 @@ public final class Mp3Metadata {
     }
 
     private static void frame(ByteArrayOutputStream output, String name, byte[] bytes) throws IOException {
+        frame(output, name, bytes, 3);
+    }
+
+    private static void frame(ByteArrayOutputStream output, String name, byte[] bytes, int version) throws IOException {
         output.write(name.getBytes(StandardCharsets.ISO_8859_1));
         int size = bytes.length;
-        output.write(new byte[]{(byte) (size >>> 24), (byte) (size >>> 16), (byte) (size >>> 8), (byte) size, 0, 0});
+        output.write(version == 4 ? synchsafe(size)
+                : new byte[]{(byte) (size >>> 24), (byte) (size >>> 16), (byte) (size >>> 8), (byte) size});
+        output.write(new byte[]{0, 0});
         output.write(bytes);
     }
 
