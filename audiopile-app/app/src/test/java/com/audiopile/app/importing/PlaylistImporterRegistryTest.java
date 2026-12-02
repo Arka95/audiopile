@@ -2,6 +2,8 @@ package com.audiopile.app.importing;
 
 import com.audiopile.app.importing.providers.apple.AppleMusicLinks;
 import com.audiopile.app.importing.providers.apple.AppleMusicPlaylistImporter;
+import com.audiopile.app.importing.providers.apple.AppleMusicPlaylistImporterTest;
+import com.audiopile.app.importing.providers.amazon.AmazonLinks;
 import com.audiopile.app.importing.providers.spotify.SpotifyPlaylistImporter;
 import com.audiopile.app.importing.providers.youtube.YouTubePlaylistImporter;
 import com.audiopile.app.importing.providers.youtube.YouTubePlaylistImporterTest;
@@ -71,5 +73,31 @@ public class PlaylistImporterRegistryTest {
                 YouTubePlaylistImporterTest.MUSIC_URL, YouTubePlaylistImporterTest.URL));
         assertEquals(List.of(PlaylistType.SPOTIFY, PlaylistType.APPLE, PlaylistType.YOUTUBE),
                 parsed.stream().map(Playlist::type).toList());
+    }
+
+    @Test public void mixedAmazonAndAppleSharesRouteAndExtract() throws Exception {
+        AtomicInteger amazonReads = new AtomicInteger();
+        PlaylistImporter amazon = new PlaylistImporter(PlaylistType.AMAZON) {
+            protected String canonicalUrl(String url) { return AmazonLinks.canonical(url); }
+            protected RemotePlaylist extract(Playlist playlist, SongRetryHandler.Cancellation stop) {
+                amazonReads.incrementAndGet();
+                return new RemotePlaylist(playlist, "Amazon", List.of(), true, 0);
+            }
+        };
+        String appleUrl = "https://music.apple.com/us/playlist/example/pl.u-Example123";
+        String applePage = AppleMusicPlaylistImporterTest.page(1, AppleMusicPlaylistImporterTest.item("123", "First"));
+        PlaylistImporterRegistry sources = new PlaylistImporterRegistry(List.of(amazon,
+                new AppleMusicPlaylistImporter((url, stop) -> applePage)));
+        List<Playlist> parsed = sources.fromText(List.of("Listen https://music.amazon.in/playlists/ONE?ref=share "
+                + "https://music.amazon.com/user-playlists/TWO. https://music.amazon.in/playlists/ONE "
+                + appleUrl + "?app=music " + appleUrl + ". https://evil.example/playlist/WRONG"));
+        assertEquals(List.of(new Playlist("https://music.amazon.in/playlists/ONE"),
+                new Playlist("https://music.amazon.com/user-playlists/TWO"), new Playlist(appleUrl)), parsed);
+        assertEquals("apple:123", sources.importPlaylist(parsed.get(2), () -> {}).tracks().get(0).songId());
+        assertEquals(0, amazonReads.get());
+        assertEquals("Amazon", sources.importPlaylist(parsed.get(0), () -> {}).name());
+        assertEquals(1, amazonReads.get());
+        assertThrows(IllegalArgumentException.class,
+                () -> sources.importPlaylist(new Playlist("https://example.com/playlist/unknown"), () -> {}));
     }
 }

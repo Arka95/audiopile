@@ -114,8 +114,16 @@ public final class PlaylistImportWorker extends Worker {
             Thread.currentThread().interrupt();
             return Result.failure(data(outcome).build());
         } catch (Exception exception) {
+            ImportFailure failure = ImportFailure.classify(exception);
+            Throwable cause = exception;
+            for (int depth = 0; depth < 8 && cause.getCause() != null && cause.getCause() != cause; depth++) {
+                cause = cause.getCause();
+            }
+            android.util.Log.e("AudiopileImport", "Import failed: code=" + failure.code().value()
+                    + ", type=" + exception.getClass().getSimpleName()
+                    + ", cause=" + cause.getClass().getSimpleName());
             return Result.failure(data("failed")
-                    .putString("error_code", ImportFailure.classify(exception).code().value()).build());
+                    .putString("error_code", failure.code().value()).build());
         } finally {
             if (files != null) {
                 try {
@@ -124,6 +132,7 @@ public final class PlaylistImportWorker extends Worker {
                             .put("download_engine", "newpipe").put("extractor_version", NewPipeDownloader.Group.version())
                             .put("preferred_format", audioSettings.format().extension())
                             .put("preferred_bitrate_kbps", audioSettings.bitrateKbps())
+                            .put("download_album_art", audioSettings.downloadArtwork())
                             .put("max_parallel_downloads", parallelLimit).put("peak_audio_operations", peakOperations)
                             .put("action_ms", new JSONObject(metrics.spans()));
                     files.writeDiagnostic(metrics.runId(), record.toString());

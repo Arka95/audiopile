@@ -63,6 +63,27 @@ public class CsvCatalogStoreTest {
         }
     }
 
+    @Test public void artworkReferencesRoundTripWithoutChangingIdentityOrDownloadCheckpoints() throws Exception {
+        Map<String, String> disk = new HashMap<>();
+        String url = "https://music.amazon.in/playlists/X";
+        RemoteTrack original = new RemoteTrack("ID", "Title", "Artist", "Album", 2, 200, "");
+        RemoteTrack decorated = original.withArtwork("https://images.example/song.jpg",
+                "https://images.example/playlist.jpg");
+        CatalogSong saved = CatalogSong.pending("key", url, original).beginAttempt("run")
+                .completed("video", "../Music/original.m4a").markPublished().withArtwork(decorated);
+        try (CsvCatalogStore store = new CsvCatalogStore(files(disk, false))) {
+            store.putPlaylist(new CatalogPlaylist(url, "Playlist", "", true, 1, 0));
+            store.putSong(saved);
+        }
+        try (CsvCatalogStore store = new CsvCatalogStore(files(disk, false))) {
+            assertEquals(saved, store.songs(url).get(0));
+            assertEquals(original.identity(), decorated.identity());
+            assertEquals(com.audiopile.app.importing.ImportIds.metadataSignature(original),
+                    com.audiopile.app.importing.ImportIds.metadataSignature(decorated));
+            assertEquals(saved, store.downloaded(original));
+        }
+    }
+
     @Test public void legacyProviderTypesSurvivePortableCatalogRewrite() throws Exception {
         String apple = "https://music.apple.com/us/playlist/name/pl.one";
         String spotify = "https://open.spotify.com/playlist/ONE";
@@ -72,13 +93,15 @@ public class CsvCatalogStoreTest {
         try (CsvCatalogStore store = new CsvCatalogStore(files(disk, false))) {
             assertEquals(PlaylistType.APPLE, store.playlist(apple).type());
             assertEquals(PlaylistType.SPOTIFY, store.playlist(spotify).type());
-            store.putPlaylist(store.playlist(apple).withDocument("content://library/playlist"));
+            assertEquals(0, store.playlist(apple).lastSyncedAt());
+            store.putPlaylist(store.playlist(apple).withLastSyncedAt(456).withDocument("content://library/playlist"));
         }
         List<Map<String, String>> exported = CsvCodec.read(disk.get(CsvCatalogStore.PLAYLIST_FILE));
         assertEquals(List.of("APPLE", "SPOTIFY"), exported.stream().map(row -> row.get("playlist_type")).toList());
         try (CsvCatalogStore reopened = new CsvCatalogStore(files(disk, false))) {
             assertEquals(PlaylistType.APPLE, reopened.playlist(apple).type());
             assertEquals("content://library/playlist", reopened.playlist(apple).documentUri());
+            assertEquals(456, reopened.playlist(apple).lastSyncedAt());
             assertEquals(2, reopened.playlists().size());
         }
     }

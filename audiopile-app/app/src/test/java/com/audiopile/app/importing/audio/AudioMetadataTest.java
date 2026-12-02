@@ -113,6 +113,114 @@ public class AudioMetadataTest {
         }
     }
 
+    @Test public void m4aEmbedsBinaryJpegCoverWithoutMovingEncodedMedia() throws Exception {
+        File file = temp.newFile("cover.m4a");
+        byte[] source = m4a();
+        byte[] jpeg = {(byte) 0xff, (byte) 0xd8, 0, (byte) 0xff, (byte) 0xd9};
+        Files.write(file.toPath(), source);
+        AudioMetadata.write(file, TRACK, VIDEO, jpeg);
+        byte[] tagged = Files.readAllBytes(file.toPath());
+        int cover = new String(tagged, StandardCharsets.ISO_8859_1).lastIndexOf("covr");
+        assertTrue(cover > source.length);
+        assertEquals(13, ByteBuffer.wrap(tagged).getInt(cover + 12));
+        assertArrayEquals(Arrays.copyOfRange(source, source.length - 4, source.length),
+                Arrays.copyOfRange(tagged, source.length - 4, source.length));
+        assertEquals(60, ByteBuffer.wrap(tagged).getInt(source.length + 24));
+        try (var input = Files.newInputStream(file.toPath())) {
+            assertArrayEquals(jpeg, AudioMetadata.readArtwork(input, file.getName()));
+        }
+        assertTags(file);
+        AudioMetadata.write(file, TRACK, VIDEO);
+        try (var input = Files.newInputStream(file.toPath())) {
+            assertArrayEquals(jpeg, AudioMetadata.readArtwork(input, file.getName()));
+        }
+    }
+
+    @Test public void missingCoverEnrichmentPreservesTextAndNeverReplacesAnExistingCover() throws Exception {
+        File file = temp.newFile("enriched.m4a");
+        Files.write(file.toPath(), m4a());
+        AudioMetadata.write(file, TRACK, VIDEO);
+        byte[] jpeg = {(byte) 0xff, (byte) 0xd8, 5, (byte) 0xff, (byte) 0xd9};
+        AudioMetadata.addMissingArtwork(file, jpeg);
+        assertTags(file);
+        try (var input = Files.newInputStream(file.toPath())) {
+            assertArrayEquals(jpeg, AudioMetadata.readArtwork(input, file.getName()));
+        }
+        byte[] enriched = Files.readAllBytes(file.toPath());
+        AudioMetadata.addMissingArtwork(file, new byte[]{1, 2, 3});
+        assertArrayEquals(enriched, Files.readAllBytes(file.toPath()));
+    }
+
+    @Test public void mp3CoverEnrichmentPreservesAudioAndRawV3V4Frames() throws Exception {
+        byte[] audio = new byte[64];
+        for (int index = 0; index < audio.length; index++) audio[index] = (byte) index;
+        byte[] jpeg = new byte[300];
+        jpeg[0] = (byte) 0xff; jpeg[1] = (byte) 0xd8;
+        jpeg[298] = (byte) 0xff; jpeg[299] = (byte) 0xd9;
+        for (int version : new int[]{0, 3, 4}) {
+            File file = temp.newFile("cover-v" + version + ".mp3");
+            Files.write(file.toPath(), audio);
+            if (version != 0) Mp3Metadata.write(file, TRACK, VIDEO);
+            byte[] original = Files.readAllBytes(file.toPath());
+            int oldTag = version == 0 ? 0 : mp3TagLength(original);
+            if (version != 0) {
+                boolean privateFrame = false;
+                original[3] = (byte) version;
+                for (int position = 10; position < oldTag;) {
+                    int size = ByteBuffer.wrap(original).getInt(position + 4);
+                    String name = new String(original, position, 4, StandardCharsets.ISO_8859_1);
+                    if (!privateFrame && name.equals("TXXX")) {
+                        System.arraycopy("XZZZ".getBytes(StandardCharsets.ISO_8859_1), 0, original, position, 4);
+                        privateFrame = true;
+                    }
+                    if (version == 4) {
+                        for (int index = 0; index < 4; index++) {
+                            original[position + 4 + index] = (byte) (size >>> (21 - 7 * index) & 127);
+                        }
+                    }
+                    position += 10 + size;
+                }
+                Files.write(file.toPath(), original);
+            }
+            AudioMetadata.Tags tags;
+            try (var input = Files.newInputStream(file.toPath())) {
+                tags = AudioMetadata.read(input, file.getName());
+            }
+            AudioMetadata.addMissingArtwork(file, jpeg);
+            byte[] updated = Files.readAllBytes(file.toPath());
+            assertEquals(version == 0 ? 3 : version, updated[3]);
+            assertArrayEquals(audio, Arrays.copyOfRange(updated, mp3TagLength(updated), updated.length));
+            if (oldTag > 0) {
+                assertArrayEquals(Arrays.copyOfRange(original, 10, oldTag),
+                        Arrays.copyOfRange(updated, 10, oldTag));
+            }
+            try (var input = Files.newInputStream(file.toPath())) {
+                assertEquals(tags, AudioMetadata.read(input, file.getName()));
+            }
+            try (var input = Files.newInputStream(file.toPath())) {
+                assertArrayEquals(jpeg, AudioMetadata.readArtwork(input, file.getName()));
+            }
+            AudioMetadata.addMissingArtwork(file, new byte[]{1, 2, 3});
+            assertArrayEquals(updated, Files.readAllBytes(file.toPath()));
+        }
+    }
+
+    @Test public void unsupportedMp3TagLayoutsAreNotModified() throws Exception {
+        File file = temp.newFile("extended.mp3");
+        Files.write(file.toPath(), new byte[64]);
+        Mp3Metadata.write(file, TRACK, VIDEO);
+        byte[] original = Files.readAllBytes(file.toPath());
+        original[5] = 0x40;
+        Files.write(file.toPath(), original);
+        assertThrows(java.io.IOException.class, () -> AudioMetadata.addMissingArtwork(file, new byte[]{1}));
+        assertArrayEquals(original, Files.readAllBytes(file.toPath()));
+    }
+
+    private static int mp3TagLength(byte[] bytes) {
+        return 10 + ((bytes[6] & 127) << 21 | (bytes[7] & 127) << 14
+                | (bytes[8] & 127) << 7 | bytes[9] & 127);
+    }
+
     static byte[] m4a() throws Exception {
         byte[] ftyp = box("ftyp", new byte[16]);
         byte[] chunkTable = new byte[12];

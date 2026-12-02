@@ -68,7 +68,10 @@ public final class NewPipeClient implements NewPipeDownloader.Extractor {
             }
         }
         stop.check();
-        return NewPipePlaylistMetadata.adapt(source, info.getName(), info.getStreamCount(), items, complete);
+        RemotePlaylist result = NewPipePlaylistMetadata.adapt(
+                source, info.getName(), info.getStreamCount(), items, complete);
+        return new RemotePlaylist(result.source(), result.name(), result.tracks(), result.countVerified(),
+                result.expectedCount(), NewPipePlaylistMetadata.thumbnail(info.getThumbnails()));
     }
 
     /** Extract a bounded candidate list for the shared recording matcher, leaving retries to the workflow.

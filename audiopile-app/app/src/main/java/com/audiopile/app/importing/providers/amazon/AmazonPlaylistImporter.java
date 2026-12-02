@@ -48,25 +48,66 @@ public final class AmazonPlaylistImporter extends PlaylistImporter {
     private static final int MAX_ROWS = 20_000;
     private static final Pattern COUNT = Pattern.compile("([\\d,]+)\\s+(?:songs?|tracks?)\\b",
             Pattern.CASE_INSENSITIVE);
-    private static final String SNAPSHOT = """
+    static final String SNAPSHOT = """
             (() => {
               const h = document.querySelector('music-detail-header[headline]');
-              const ready = !!document.querySelector(
+              const legacyReady = !!document.querySelector(
                 'music-detail-header[headline], music-vertical-item[primary-href], ' +
                 'music-image-row[primary-text], .music-primary-text');
-              const rows = [...document.querySelectorAll(
+              const legacyRows = [...document.querySelectorAll(
                 'music-image-row[primary-text][primary-href]')].map(e => ({
                   href: e.getAttribute('primary-href') || '',
                   title: e.getAttribute('primary-text') || '',
                   artist: e.getAttribute('secondary-text-1') || '',
                   album: e.getAttribute('secondary-text-2') || '',
+                  artwork: e.getAttribute('image-src') || '',
                   key: e.getAttribute('data-key') || '',
                   position: e.querySelector('.index')?.textContent.trim() || '',
                   duration: e.querySelector('.col4')?.textContent.trim() || ''
               }));
+              const headline = document.querySelector('[data-testid="PageHeaderMetadata_Headline"]');
+              const playlistId = location.pathname.split('/').filter(Boolean).pop();
+              let name = headline?.textContent.trim() || '';
+              let total = document.querySelector(
+                '[data-testid="PageHeaderMetadata_TertiaryBox_TrackCount"]')?.textContent.trim() || '';
+              const modernRows = [];
+              for (const e of document.querySelectorAll('[data-testid="ListItem"]')) {
+                let fiber = e[Object.keys(e).find(k => k.startsWith('__reactFiber$'))];
+                for (let depth = 0; fiber && depth < 32; depth++, fiber = fiber.return) {
+                  const p = fiber.memoizedProps;
+                  const t = p?.trackRef;
+                  if (t?.__typename !== 'Track' || !/^[A-Z0-9]{10}$/.test(t.id || '') ||
+                      p.playlistRef?.id !== playlistId) continue;
+                  if (!name) name = p.playlistRef.title || '';
+                  if (!total && Number.isInteger(p.totalCount)) total = p.totalCount + ' songs';
+                  const images = (t.images || []).filter(i => i.url && i.width > 0);
+                  const rank = i => i.width >= 256 ? i.width : 1000000 - i.width;
+                  images.sort((a, b) => rank(a) - rank(b));
+                  const seconds = Math.max(0, Math.floor(Number(t.duration) || 0));
+                  const position = Number.isInteger(p.index) && p.index >= 0
+                    ? String(p.index + 1)
+                    : e.querySelector('[aria-label^="Track "]')?.getAttribute('aria-label')
+                        .replace(/[^0-9]/g, '') || '';
+                  modernRows.push({
+                    href: '/tracks/' + t.id, title: t.title || '',
+                    artist: (t.contributingArtists?.edges || []).map(a => a.node?.name)
+                      .filter(Boolean).join(', '),
+                    album: t.album?.title || '',
+                    artwork: images[0]?.url || e.querySelector('img')?.src || '',
+                    key: '', position,
+                    duration: Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
+                  });
+                  break;
+                }
+              }
+              const rows = legacyRows.length ? legacyRows : modernRows;
+              const ready = legacyReady || (!!headline &&
+                (modernRows.length > 0 || /^0\\s+(songs?|tracks?)\\b/i.test(total)));
               return JSON.stringify({ready, rows, title: document.title,
-                name: h?.getAttribute('headline') || '',
-                total: h?.getAttribute('tertiary-text') || ''});
+                name: h?.getAttribute('headline') || name,
+                artwork: h?.getAttribute('image-src') ||
+                  document.querySelector('[data-testid="Tile_ImageBackground"] img')?.src || '',
+                total: h?.getAttribute('tertiary-text') || total});
             })()
             """;
     private static final String SCROLL = """
@@ -331,6 +372,7 @@ public final class AmazonPlaylistImporter extends PlaylistImporter {
         private final String url;
         private final Map<String, RemoteTrack> rows = new LinkedHashMap<>();
         private String name = "";
+        private String artwork = "";
         private int expected = -1;
 
         Collector(String url) {
@@ -342,6 +384,7 @@ public final class AmazonPlaylistImporter extends PlaylistImporter {
         }
 
         void add(JSONObject snapshot) throws JSONException {
+            if (!snapshot.optString("artwork").isBlank()) artwork = snapshot.optString("artwork");
             String headline = snapshot.optString("name");
             if (!headline.isBlank()) {
                 name = headline;
@@ -371,10 +414,14 @@ public final class AmazonPlaylistImporter extends PlaylistImporter {
                 if (rows.size() >= MAX_ROWS && !rows.containsKey(key)) {
                     throw new JSONException("Playlist row limit exceeded.");
                 }
+                RemoteTrack previous = rows.get(key);
+                String image = row.optString("artwork");
+                if (image.isBlank() && previous != null) image = previous.artworkUrl();
                 rows.put(key, new RemoteTrack(id, row.optString("title"), row.optString("artist"),
                         row.optString("album"), position.matches("\\d{1,8}")
                         ? Integer.parseInt(position) : Integer.MAX_VALUE,
-                        duration(row.optString("duration")), URI.create(url).resolve(href).toString()));
+                        duration(row.optString("duration")), URI.create(url).resolve(href).toString(),
+                        image, ""));
             }
         }
 
@@ -385,10 +432,10 @@ public final class AmazonPlaylistImporter extends PlaylistImporter {
             for (RemoteTrack track : sorted) {
                 tracks.add(new RemoteTrack(track.songId(), track.title(), track.artist(), track.album(),
                         track.position() == Integer.MAX_VALUE ? tracks.size() + 1 : track.position(),
-                        track.durationSeconds(), track.songUrl()));
+                        track.durationSeconds(), track.songUrl(), track.artworkUrl(), ""));
             }
             return new RemotePlaylist(url, name.isBlank() ? "Amazon Music playlist" : name,
-                    tracks, expected >= 0 && expected == tracks.size() && !capped, expected);
+                    tracks, expected >= 0 && expected == tracks.size() && !capped, expected, artwork);
         }
     }
 

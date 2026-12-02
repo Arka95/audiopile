@@ -59,6 +59,20 @@ public class AmazonPlaylistImporterTest {
         assertFalse(collector.playlist(false).countVerified());
     }
 
+    @Test public void retainsEachSongsArtworkWhileKeepingThePlaylistCoverAsFallback() throws Exception {
+        AmazonPlaylistImporter.Collector collector = new AmazonPlaylistImporter.Collector(URL);
+        collector.add(snapshot("2 songs",
+                row("/songs/ONE", "First", "1", "").put("artwork", "https://images.example/one.jpg"),
+                row("/songs/TWO", "Second", "2", ""))
+                .put("artwork", "https://images.example/playlist.jpg"));
+        collector.add(snapshot("2 songs", row("/songs/ONE", "First", "1", "")));
+        RemotePlaylist result = collector.playlist(false);
+        assertEquals("https://images.example/one.jpg", result.tracks().get(0).artworkUrl());
+        assertEquals("", result.tracks().get(1).artworkUrl());
+        assertEquals("https://images.example/playlist.jpg", result.tracks().get(0).playlistArtworkUrl());
+        assertEquals(result.artworkUrl(), result.tracks().get(1).playlistArtworkUrl());
+    }
+
     private static JSONObject snapshot(String total, JSONObject... rows) throws Exception {
         return new JSONObject().put("name", "Public playlist").put("total", total)
                 .put("rows", new JSONArray(rows));

@@ -25,17 +25,22 @@ public final class ImportWorkflow {
         String search(RemoteTrack track, int variant, Set<String> excluded) throws Exception;
         File download(RemoteTrack track, String url, boolean fresh) throws Exception;
         boolean quarantineInvalidSource() throws Exception;
+        default boolean artworkEnabled() { return false; }
+        default byte[] artwork(RemoteTrack track) throws Exception { return null; }
         @Override default void close() throws Exception {}
     }
     public interface DownloaderFactory {
         Downloader open(RemoteTrack track, IntConsumer percent) throws Exception;
         default void cancel() {}
+        default boolean ownsChildren() { return true; }
     }
     public interface Library {
         ExistingAudio existing(RemoteTrack track) throws IOException;
         String save(File file, RemoteTrack track, String youtubeUrl) throws IOException;
         String publish(CatalogPlaylist playlist, List<CatalogSong> songs) throws IOException;
         void exportMetadata(CatalogStore store) throws IOException;
+        default void enrichArtwork(ExistingAudio audio, RemoteTrack track, Downloader downloader,
+                SongRetryHandler.Cancellation stop) throws Exception {}
     }
 
     private final CatalogStore store;
@@ -51,7 +56,10 @@ public final class ImportWorkflow {
     public ImportWorkflow(CatalogStore store, PlaylistImport importer, Downloader downloader, Library library,
             SongRetryHandler retry, SongRetryHandler.Cancellation cancellation,
             ProgressListener listener, ImportMetrics metrics) {
-        this(store, importer, (track, percent) -> downloader, 1, library, retry, cancellation, listener, metrics);
+        this(store, importer, new DownloaderFactory() {
+            @Override public Downloader open(RemoteTrack track, IntConsumer percent) { return downloader; }
+            @Override public boolean ownsChildren() { return false; }
+        }, 1, library, retry, cancellation, listener, metrics);
     }
 
     public ImportWorkflow(CatalogStore store, PlaylistImport importer, DownloaderFactory downloaders,
@@ -87,6 +95,8 @@ public final class ImportWorkflow {
         Throwable failure = null;
         try {
             downloaded = importing.andThen(downloading).execute(normalized);
+            run.cancellation.check();
+            run.downloadsCompleted = true;
         } catch (Exception | Error exception) {
             failure = exception;
             throw exception;

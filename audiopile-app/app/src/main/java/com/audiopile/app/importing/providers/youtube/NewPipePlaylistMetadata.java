@@ -6,6 +6,7 @@ import com.audiopile.app.importing.RemotePlaylist;
 import com.audiopile.app.importing.RemoteTrack;
 
 import org.schabi.newpipe.extractor.stream.StreamInfoItem;
+import org.schabi.newpipe.extractor.Image;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -35,14 +36,24 @@ final class NewPipePlaylistMetadata {
                 String url = YouTubeLinks.canonicalVideo(item.getUrl());
                 String id = url.substring(url.lastIndexOf('=') + 1);
                 tracks.add(new RemoteTrack(YouTubeLinks.songId(id), item.getName(), item.getUploaderName(), "",
-                        index + 1, item.getDuration(), url));
+                        index + 1, item.getDuration(), url, thumbnail(item.getThumbnails()), ""));
             } catch (IllegalArgumentException unavailable) {
                 // Unsupported/non-video entries never reach the shared download action.
             }
+
         }
         if (count >= 0 && count < entries.size()) {
             throw ImportFailure.sourceUnavailable("The YouTube playlist count is inconsistent.");
         }
         return new RemotePlaylist(source, title, tracks, allPages && count >= 0 && count == tracks.size(), (int) count);
+    }
+
+    /** Choose a mobile-sized native video thumbnail when no album artwork is exposed.
+     * Prefer the smallest source meeting the output width, with larger-than-source upscaling last.
+     */
+    static String thumbnail(List<Image> images) {
+        return images.stream().min(java.util.Comparator.comparingInt(image ->
+                image.getWidth() >= 256 ? image.getWidth() : 1_000_000 - Math.max(0, image.getWidth())))
+                .map(Image::getUrl).orElse("");
     }
 }

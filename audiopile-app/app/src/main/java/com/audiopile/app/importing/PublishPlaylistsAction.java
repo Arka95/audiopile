@@ -24,6 +24,7 @@ final class PublishPlaylistsAction
     }
 
     @Override public ImportContracts.Published execute(ImportContracts.PublicationRequest request) throws Exception {
+        CatalogPlaylist synced = null;
         try {
             if (request.playlist().isEmpty()) return new ImportContracts.Published(Optional.empty(), 0);
             CatalogPlaylist playlist = request.playlist().get();
@@ -35,18 +36,34 @@ final class PublishPlaylistsAction
             List<CatalogSong> pending = songs.stream()
                     .filter(song -> CatalogSong.DOWNLOADED.equals(song.status()) && !song.published()).toList();
             if (!pending.isEmpty()) {
-                String document = run.metrics.measure("playlist_publish", () -> library.publish(playlist, songs));
-                CatalogPlaylist published = playlist.withDocument(document);
-                store.putPlaylist(published);
+                CatalogPlaylist source = playlist;
+                String document = run.metrics.measure("playlist_publish", () -> library.publish(source, songs));
+                playlist = playlist.withDocument(document);
+                store.putPlaylist(playlist);
                 for (CatalogSong song : pending) store.putSong(song.markPublished());
-                return new ImportContracts.Published(Optional.of(published), pending.size());
             }
-            return new ImportContracts.Published(Optional.of(playlist), 0);
+            if (run.downloadsCompleted && run.failed.get() == 0) {
+                synced = playlist.withLastSyncedAt(System.currentTimeMillis());
+                store.putPlaylist(synced);
+                playlist = synced;
+            }
+            return new ImportContracts.Published(Optional.of(playlist), pending.size());
         } finally {
-            run.metrics.measure("metadata_export", () -> {
-                library.exportMetadata(store);
-                return null;
-            });
+            try {
+                run.metrics.measure("metadata_export", () -> {
+                    library.exportMetadata(store);
+                    return null;
+                });
+            } catch (Exception | Error failure) {
+                if (synced != null) {
+                    try {
+                        store.putPlaylist(synced.withLastSyncedAt(request.playlist().orElseThrow().lastSyncedAt()));
+                    } catch (Exception | Error rollback) {
+                        failure.addSuppressed(rollback);
+                    }
+                }
+                throw failure;
+            }
         }
     }
 }

@@ -17,6 +17,7 @@ final class ImportRun {
     final AtomicInteger reused = new AtomicInteger();
     final AtomicInteger failed = new AtomicInteger();
     final AtomicInteger completed = new AtomicInteger();
+    boolean downloadsCompleted;
     final Map<String, Integer> percentages = new ConcurrentHashMap<>();
     final Map<String, Integer> attempts = new ConcurrentHashMap<>();
     final Map<String, CatalogSong> committedSongs = new ConcurrentHashMap<>();

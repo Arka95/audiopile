@@ -1,13 +1,14 @@
 package com.audiopile.app.ui.home;
 
 import android.content.Intent;
+import android.content.ActivityNotFoundException;
 import android.content.res.Configuration;
 import android.net.Uri;
 import android.os.Bundle;
-import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
 
 import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultLauncher;
@@ -16,8 +17,10 @@ import androidx.annotation.NonNull;
 import androidx.appcompat.app.ActionBarDrawerToggle;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.widget.PopupMenu;
 import androidx.core.view.GravityCompat;
 import androidx.lifecycle.ViewModelProvider;
+import androidx.lifecycle.Lifecycle;
 import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.work.WorkInfo;
@@ -35,17 +38,22 @@ import com.audiopile.app.jobs.ImportJobs;
 import com.audiopile.app.ui.common.ScreenInsets;
 import com.audiopile.app.ui.common.PlaylistActionsViewModel;
 import com.audiopile.app.ui.common.UiState;
+import com.audiopile.app.ui.common.LibrarySongsContent;
+import com.audiopile.app.ui.common.LibrarySongsViewModel;
+import com.audiopile.app.ui.common.NavigationActivity;
+import com.audiopile.app.ui.common.SongFileActions;
 import com.audiopile.app.ui.playlist.PlaylistActivity;
 import com.audiopile.app.ui.settings.SettingsActivity;
 import com.google.android.material.snackbar.Snackbar;
-import com.google.android.material.tabs.TabLayout;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import java.util.ArrayList;
 import java.util.List;
 
-public final class MainActivity extends AppCompatActivity {
+public final class MainActivity extends NavigationActivity {
     private ActivityMainBinding binding;
     private MainViewModel viewModel;
+    private LibrarySongsViewModel librarySongs;
     private PlaylistActionsViewModel playlistActions;
     private PlaylistAdapter adapter;
     private DownloadJobAdapter downloadJobs;
@@ -53,6 +61,7 @@ public final class MainActivity extends AppCompatActivity {
     private ActionBarDrawerToggle drawerToggle;
     private boolean jobsLoaded;
     private boolean unfinishedJobs;
+    private int selectedDestination = R.id.nav_home;
     private final ActivityResultLauncher<String> notificationPermission = registerForActivityResult(
             new ActivityResultContracts.RequestPermission(), granted -> {});
 
@@ -65,13 +74,13 @@ public final class MainActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         binding = ActivityMainBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
-        ScreenInsets.apply(getWindow(), binding.mainContent);
-        ScreenInsets.apply(getWindow(), binding.navigationView);
 
         viewModel = new ViewModelProvider(this).get(MainViewModel.class);
+        librarySongs = new ViewModelProvider(this).get(LibrarySongsViewModel.class);
         playlistActions = new ViewModelProvider(this).get(PlaylistActionsViewModel.class);
         setupToolbarAndDrawer();
         setupPlaylistList();
+        setupLibrarySongs();
         setupActions();
         observePlaylists();
         setupBackNavigation();
@@ -79,7 +88,15 @@ public final class MainActivity extends AppCompatActivity {
         setupDownloads();
         observeRemoteSync();
         observePlaylistActions();
-        if (getIntent().getBooleanExtra("show_downloads", false)) binding.tabs.selectTab(binding.tabs.getTabAt(1));
+        int initialDestination = getIntent().getBooleanExtra("show_downloads", false)
+                ? R.id.nav_downloads : R.id.nav_home;
+        initialDestination = getIntent().getIntExtra(EXTRA_DESTINATION, initialDestination);
+        if (savedInstanceState != null) {
+            initialDestination = savedInstanceState.getInt("destination",
+                    savedInstanceState.getBoolean("show_downloads", false)
+                            ? R.id.nav_downloads : initialDestination);
+        }
+        showDestination(initialDestination);
         if (savedInstanceState == null) acceptShare(getIntent());
     }
 
@@ -89,6 +106,7 @@ public final class MainActivity extends AppCompatActivity {
         if (viewModel != null && viewModel.isConfigured()) {
             viewModel.refresh();
         }
+        if (librarySongs != null && selectedDestination == R.id.nav_all_songs) librarySongs.load();
     }
 
     private void setupToolbarAndDrawer() {
@@ -106,15 +124,12 @@ public final class MainActivity extends AppCompatActivity {
             int itemId = item.getItemId();
             binding.drawerLayout.closeDrawer(GravityCompat.START);
             if (itemId == R.id.nav_load) {
+                showDownloads(false);
                 if (viewModel.isConfigured()) viewModel.refresh(); else launchDirectoryPicker();
                 return true;
             }
-            if (itemId == R.id.nav_sync) {
-                if (viewModel.isConfigured()) {
-                    viewModel.refresh();
-                } else {
-                    launchDirectoryPicker();
-                }
+            if (itemId == R.id.nav_downloads || itemId == R.id.nav_home || itemId == R.id.nav_all_songs) {
+                showDestination(itemId);
                 return true;
             }
             if (itemId == R.id.nav_about) {
@@ -125,7 +140,7 @@ public final class MainActivity extends AppCompatActivity {
                 startActivity(new Intent(this, SettingsActivity.class));
                 return true;
             }
-            return itemId == R.id.nav_home;
+            return false;
         });
     }
 
@@ -157,19 +172,21 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     private void setupActions() {
-        binding.sortButton.setEnabled(false);
-        binding.playlistSourceBar.setOnClickListener(view -> viewModel.togglePlaylistSource());
-        binding.playlistSourceBar.setOnTouchListener((view, event) -> {
-            int action = event.getActionMasked();
-            if (action == MotionEvent.ACTION_DOWN) {
-                view.setPressed(true);
-                view.getParent().requestDisallowInterceptTouchEvent(true);
-            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-                view.setPressed(false);
-                view.getParent().requestDisallowInterceptTouchEvent(false);
-                if (action == MotionEvent.ACTION_UP) view.performClick();
-            }
+        bottomNavigation().setOnItemSelectedListener(item -> {
+            showDestination(item.getItemId());
             return true;
+        });
+        binding.sortButton.setEnabled(false);
+        binding.playlistSourceButton.setOnClickListener(view -> {
+            PopupMenu menu = new PopupMenu(this, view);
+            menu.inflate(R.menu.playlist_source_menu);
+            menu.getMenu().findItem(viewModel.isShowingRemotePlaylists()
+                    ? R.id.source_remote : R.id.source_local).setChecked(true);
+            menu.setOnMenuItemClickListener(item -> {
+                viewModel.selectPlaylistSource(item.getItemId() == R.id.source_remote);
+                return true;
+            });
+            menu.show();
         });
         binding.syncPlaylistsButton.setOnClickListener(view -> viewModel.refreshRemotePlaylists());
         binding.sortButton.setOnClickListener(view -> {
@@ -201,9 +218,7 @@ public final class MainActivity extends AppCompatActivity {
 
     private void renderPlaylistHeader() {
         boolean remote = viewModel.isShowingRemotePlaylists();
-        binding.playlistSourceTitle.setText(remote ? R.string.remote_playlists : R.string.local_playlists);
-        binding.playlistSourceBar.setContentDescription(getString(
-                remote ? R.string.show_local_playlists : R.string.show_remote_playlists));
+        binding.playlistSourceButton.setText(remote ? R.string.remote_playlists : R.string.local_playlists);
         binding.emptyTitle.setText(remote ? R.string.no_remote_playlists : R.string.no_playlists);
         binding.emptyDetail.setText(remote ? R.string.no_remote_playlists_detail : R.string.no_playlists_detail);
         binding.sortButton.setContentDescription(getString(
@@ -284,7 +299,7 @@ public final class MainActivity extends AppCompatActivity {
 
     private void confirmDelete(PlaylistSummary playlist) {
         if (playlistActions.isBusy() || viewModel.isPreparingSync()) return;
-        new AlertDialog.Builder(this).setTitle(R.string.delete_playlist)
+        new MaterialAlertDialogBuilder(this).setTitle(R.string.delete_playlist)
                 .setMessage(getString(playlist.isRemote() ? R.string.delete_remote_playlist_question
                         : R.string.delete_local_playlist_question, playlist.getName()))
                 .setNegativeButton(R.string.cancel, null)
@@ -315,7 +330,7 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     private void showAboutDialog() {
-        new AlertDialog.Builder(this)
+        new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.app_name)
                 .setMessage(R.string.about_description)
                 .setPositiveButton(android.R.string.ok, null)
@@ -325,7 +340,10 @@ public final class MainActivity extends AppCompatActivity {
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        if (intent.getBooleanExtra("show_downloads", false)) binding.tabs.selectTab(binding.tabs.getTabAt(1));
+        if (intent.getBooleanExtra("show_downloads", false)) showDownloads(true);
+        else if (intent.hasExtra(EXTRA_DESTINATION)) {
+            showDestination(intent.getIntExtra(EXTRA_DESTINATION, R.id.nav_home));
+        }
         acceptShare(intent);
     }
 
@@ -353,15 +371,48 @@ public final class MainActivity extends AppCompatActivity {
             renderDownloadJobs(preferences);
             if (previouslyActive && !unfinishedJobs && viewModel.isConfigured()) viewModel.refresh();
         });
-        binding.tabs.addOnTabSelectedListener(new TabLayout.OnTabSelectedListener() {
-            @Override public void onTabSelected(TabLayout.Tab tab) {
-                boolean downloads = tab.getPosition() == 1;
-                binding.playlistsContent.setVisibility(downloads ? View.GONE : View.VISIBLE);
-                binding.downloadsContent.setVisibility(downloads ? View.VISIBLE : View.GONE);
-            }
-            @Override public void onTabUnselected(TabLayout.Tab tab) {}
-            @Override public void onTabReselected(TabLayout.Tab tab) {}
+    }
+
+    /** Bind searchable local audio independently of playlist-source selection.
+     * Song taps resolve asynchronously before Android selects the playback app.
+     */
+    private void setupLibrarySongs() {
+        LibrarySongsContent.bind(binding.allSongsLibrary, this, librarySongs, false, librarySongs::play);
+        SongFileActions.bind(this, binding.getRoot(), librarySongs, () -> {
+            librarySongs.load();
+            viewModel.refresh();
         });
+    }
+
+    private void showDownloads(boolean downloads) {
+        showDestination(downloads ? R.id.nav_downloads : R.id.nav_home);
+    }
+
+    /** Keep drawer and bottom navigation synchronized without changing playlist mode.
+     * Hidden song search state is retained; visible library rows refresh on entry.
+     */
+    private void showDestination(int destination) {
+        if (destination != R.id.nav_all_songs && destination != R.id.nav_downloads) destination = R.id.nav_home;
+        if (selectedDestination == R.id.nav_all_songs && destination != selectedDestination) {
+            binding.allSongsLibrary.searchInput.clearFocus();
+            ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE))
+                    .hideSoftInputFromWindow(binding.getRoot().getWindowToken(), 0);
+        }
+        selectedDestination = destination;
+        binding.playlistsContent.setVisibility(destination == R.id.nav_home ? View.VISIBLE : View.GONE);
+        binding.downloadsContent.setVisibility(destination == R.id.nav_downloads ? View.VISIBLE : View.GONE);
+        binding.allSongsContent.setVisibility(destination == R.id.nav_all_songs ? View.VISIBLE : View.GONE);
+        binding.navigationView.setCheckedItem(destination);
+        selectNavigationDestination(destination);
+        if (destination == R.id.nav_all_songs
+                && getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED)) {
+            librarySongs.load();
+        }
+    }
+
+    @Override protected void onSaveInstanceState(@NonNull Bundle outState) {
+        outState.putInt("destination", selectedDestination);
+        super.onSaveInstanceState(outState);
     }
 
     private void renderDownloadJobs(LibraryPreferences preferences) {
@@ -395,7 +446,7 @@ public final class MainActivity extends AppCompatActivity {
      */
     private void showAddDownloadDialog() {
         DialogAddDownloadBinding form = DialogAddDownloadBinding.inflate(getLayoutInflater());
-        AlertDialog dialog = new AlertDialog.Builder(this)
+        AlertDialog dialog = new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.add_download)
                 .setView(form.getRoot())
                 .setNegativeButton(R.string.cancel, null)
@@ -457,7 +508,7 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     private void showQueuedDownloads(String message) {
-        binding.tabs.selectTab(binding.tabs.getTabAt(1));
+        showDownloads(true);
         Snackbar.make(binding.downloadsContent, message, Snackbar.LENGTH_LONG).show();
         if (android.os.Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)

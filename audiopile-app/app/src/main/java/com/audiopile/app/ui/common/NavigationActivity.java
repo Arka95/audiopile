@@ -1,0 +1,39 @@
+package com.audiopile.app.ui.common;
+
+import android.content.Intent;
+import android.view.View;
+
+import androidx.appcompat.app.AppCompatActivity;
+
+import com.audiopile.app.R;
+import com.audiopile.app.databinding.ActivityShellBinding;
+import com.audiopile.app.ui.home.MainActivity;
+import com.google.android.material.bottomnavigation.BottomNavigationView;
+
+/** Provides one pinned navigation shell for every Audiopile activity. */
+public abstract class NavigationActivity extends AppCompatActivity {
+    public static final String EXTRA_DESTINATION = "navigation_destination";
+    private static int activeDestination = R.id.nav_home;
+    private ActivityShellBinding shell;
+
+    @Override public void setContentView(View content) {
+        shell = ActivityShellBinding.inflate(getLayoutInflater());
+        shell.screenContent.addView(content);
+        super.setContentView(shell.getRoot());
+        ScreenInsets.apply(getWindow(), shell.getRoot());
+        shell.bottomNavigation.setOnItemSelectedListener(item -> {
+            startActivity(new Intent(this, MainActivity.class)
+                    .putExtra(EXTRA_DESTINATION, item.getItemId())
+                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+            return true;
+        });
+        shell.bottomNavigation.getMenu().findItem(activeDestination).setChecked(true);
+    }
+
+    protected BottomNavigationView bottomNavigation() { return shell.bottomNavigation; }
+
+    protected void selectNavigationDestination(int destination) {
+        activeDestination = destination;
+        shell.bottomNavigation.getMenu().findItem(destination).setChecked(true);
+    }
+}

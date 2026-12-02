@@ -19,6 +19,7 @@ final class DownloadSongsAction implements ImportAction<ImportContracts.Prepared
     private final ImportWorkflow.Library library;
     private final SongRetryHandler retry;
     private final ImportRun run;
+    private final Set<String> artworkChecked = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     DownloadSongsAction(CatalogStore store, ImportWorkflow.DownloaderFactory downloaders, int parallelism,
             ImportWorkflow.Library library, SongRetryHandler retry, ImportRun run) {
@@ -43,11 +44,12 @@ final class DownloadSongsAction implements ImportAction<ImportContracts.Prepared
     private void processGroup(List<CatalogSong> group, ImportContracts.Prepared prepared) throws Exception {
         RemoteTrack track = group.get(0).track();
         Map<String, CatalogSong> outcomes = new HashMap<>();
-        try (ImportWorkflow.Downloader downloader = downloaders.open(track, percent -> {
+        ImportWorkflow.Downloader downloader = downloaders.open(track, percent -> {
             run.percentages.put(track.identity(), Math.max(0, Math.min(100, percent)));
             run.progress("downloading", prepared.playlist().name(), prepared.songs().size(), track.title(),
                     run.attempts.getOrDefault(track.identity(), 0));
-        })) {
+        });
+        try (AutoCloseable owned = downloaders.ownsChildren() ? downloader : () -> {}) {
             for (CatalogSong original : group) {
                 run.cancellation.check();
                 progress(prepared, original.track().title(), 0);
@@ -64,6 +66,8 @@ final class DownloadSongsAction implements ImportAction<ImportContracts.Prepared
     private CatalogSong process(CatalogSong original, Map<String, CatalogSong> outcomes,
             ImportContracts.Prepared prepared, ImportWorkflow.Downloader downloader) throws Exception {
         if (CatalogSong.DOWNLOADED.equals(original.status())) {
+            enrichArtwork(new ImportWorkflow.ExistingAudio(original.youtubeUrl(), original.localPath()),
+                    original.track(), downloader);
             run.reused.incrementAndGet();
             return original;
         }
@@ -78,10 +82,29 @@ final class DownloadSongsAction implements ImportAction<ImportContracts.Prepared
         ImportWorkflow.ExistingAudio cached = known == null ? library.existing(original.track())
                 : new ImportWorkflow.ExistingAudio(known.youtubeUrl(), known.localPath());
         if (cached != null) {
+            enrichArtwork(cached, original.track(), downloader);
             run.reused.incrementAndGet();
             return original.completed(cached.youtubeUrl(), cached.path());
         }
         return new SongAttempt(original, prepared, downloader).executeWithRetry();
+    }
+
+    /** Enrich each reused path once while retaining successful audio checkpoints on optional failures.
+     * Cancellation still escapes to the workflow's mandatory recovery publication.
+     */
+    private void enrichArtwork(ImportWorkflow.ExistingAudio audio, RemoteTrack track,
+            ImportWorkflow.Downloader downloader) throws Exception {
+        if (!downloader.artworkEnabled() || !artworkChecked.add(audio.path())) return;
+        try {
+            run.metrics.measure("artwork_enrich", () -> {
+                library.enrichArtwork(audio, track, downloader, run.cancellation);
+                return null;
+            });
+        } catch (InterruptedException cancelled) {
+            throw cancelled;
+        } catch (Exception unavailable) {
+            run.cancellation.check();
+        }
     }
 
     private void progress(ImportContracts.Prepared prepared, String title, int attempt) {

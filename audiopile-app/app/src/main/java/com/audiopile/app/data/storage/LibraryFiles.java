@@ -2,15 +2,20 @@ package com.audiopile.app.data.storage;
 
 import android.content.ContentResolver;
 import android.content.Context;
+import android.database.Cursor;
 import android.net.Uri;
+import android.provider.DocumentsContract;
 
 import androidx.documentfile.provider.DocumentFile;
 
 import com.audiopile.app.data.catalog.CsvCatalogStore;
+import com.audiopile.app.importing.SongRetryHandler;
+import com.audiopile.app.importing.audio.AudioMetadata;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -25,9 +30,15 @@ public final class LibraryFiles {
     public record AudioFile(String path, DocumentFile document) {}
     private final ContentResolver resolver;
     private final DocumentFile root;
+    private final File cacheDirectory;
+    private final Context context;
+    private final Uri rootUri;
 
     public LibraryFiles(Context context, Uri rootUri) throws IOException {
+        this.context = context.getApplicationContext();
+        this.rootUri = rootUri;
         resolver = context.getApplicationContext().getContentResolver();
+        cacheDirectory = context.getCacheDir();
         root = DocumentFile.fromTreeUri(context, rootUri);
         if (root == null || !root.exists() || !root.isDirectory() || !root.canWrite()) {
             throw new IOException("Choose a writable Audiopile directory.");
@@ -93,11 +104,65 @@ public final class LibraryFiles {
     }
 
     public String writePlaylist(String name, String text) throws IOException {
-        return writeText(directory("Playlists"), name, text, "audio/x-mpegurl").getUri().toString();
+        DocumentFile directory = directory("Playlists");
+        recoverPrevious(directory, name);
+        DocumentFile prior = child(directory, name);
+        String oldUri = prior == null ? "" : prior.getUri().toString();
+        String key = oldUri.isEmpty() ? "" : rememberPlaylistReplacement(oldUri, name);
+        String updated = writeText(directory, name, text, "audio/x-mpegurl").getUri().toString();
+        if (!key.isEmpty()) recordPlaylistReplacement(key, oldUri, updated);
+        return updated;
+    }
+
+    private String rememberPlaylistReplacement(String uri, String name) throws IOException {
+        try {
+            String key = com.audiopile.app.importing.ImportIds.hash(rootUri + "\n" + uri);
+            String value = new org.json.JSONObject().put("root", rootUri.toString())
+                    .put("uri", uri).put("name", name).toString();
+            if (!replacementJournal().edit().putString(key, value).commit()) {
+                throw new IOException("Unable to record playlist recovery.");
+            }
+            return key;
+        } catch (org.json.JSONException exception) {
+            throw new IOException("Unable to record playlist recovery.", exception);
+        }
+    }
+
+    void recordPlaylistReplacement(String key, String oldUri, String updated) throws IOException {
+        try {
+            android.content.SharedPreferences journal = replacementJournal();
+            android.content.SharedPreferences.Editor edit = journal.edit();
+            for (java.util.Map.Entry<String, ?> entry : journal.getAll().entrySet()) {
+                if (!(entry.getValue() instanceof String value)) continue;
+                org.json.JSONObject record = new org.json.JSONObject(value);
+                if (!rootUri.toString().equals(record.optString("root"))) continue;
+                if (entry.getKey().equals(key) || oldUri.equals(record.optString("updated"))) {
+                    record.put("updated", updated);
+                    edit.putString(entry.getKey(), record.toString());
+                }
+            }
+            if (!edit.commit()) throw new IOException("Unable to record the published playlist URI.");
+        } catch (org.json.JSONException exception) {
+            throw new IOException("Unable to record the published playlist URI.", exception);
+        }
+    }
+
+    android.content.SharedPreferences replacementJournal() {
+        return context.getSharedPreferences("playlist_replacements", Context.MODE_PRIVATE);
     }
 
     public String playlistName(String documentUri, String fallback) throws IOException {
         if (!documentUri.isBlank()) {
+            try {
+                String key = com.audiopile.app.importing.ImportIds.hash(rootUri + "\n" + documentUri);
+                String value = replacementJournal().getString(key, null);
+                if (value != null) {
+                    org.json.JSONObject record = new org.json.JSONObject(value);
+                    documentUri = record.optString("updated", documentUri);
+                }
+            } catch (org.json.JSONException exception) {
+                throw new IOException("Unable to read playlist recovery records.", exception);
+            }
             for (DocumentFile file : directory("Playlists").listFiles()) {
                 if (file.isFile() && file.getUri().toString().equals(documentUri) && file.getName() != null) {
                     return file.getName();
@@ -119,6 +184,94 @@ public final class LibraryFiles {
             throw new IOException("The audio provider returned no content.");
         }
         return input;
+    }
+
+    /** Open an attributed relative audio path within the granted Music tree.
+     * Recovery restores a previous document if an interrupted staged replacement hid its name.
+     */
+    public InputStream openAudio(String path) throws IOException {
+        return openAudioDocument(audioDocument(path));
+    }
+
+    private InputStream openAudioDocument(DocumentFile file) throws IOException {
+        InputStream input = resolver.openInputStream(file.getUri());
+        if (input == null) throw new IOException("The audio provider returned no content.");
+        return input;
+    }
+
+    /** Stage a cover-only edit, keeping the prior recording until the same-name publish succeeds.
+     * Encoded audio, source tags, filename and relative playlist path remain unchanged.
+     */
+    public void addMissingArtwork(String path, byte[] artwork, SongRetryHandler.Cancellation stop)
+            throws IOException, InterruptedException {
+        DocumentFile prior = audioDocument(path);
+        try (InputStream input = openAudioDocument(prior)) {
+            if (AudioMetadata.readArtwork(input, path).length > 0) return;
+        }
+        DocumentFile parent = prior.getParentFile();
+        String name = prior.getName();
+        if (parent == null || name == null) throw new IOException("The audio folder is unavailable.");
+        File staged = File.createTempFile("audiopile-artwork-",
+                name.substring(name.lastIndexOf('.')), cacheDirectory);
+        DocumentFile pending = null;
+        boolean renamed = false;
+        boolean committed = false;
+        long previousLength = prior.length();
+        long previousModified = prior.lastModified();
+        try {
+            try (InputStream input = openAudioDocument(prior); FileOutputStream output = new FileOutputStream(staged)) {
+                if (copy(input, output, stop) != previousLength) {
+                    throw new IOException("The existing audio changed during staging.");
+                }
+                output.getFD().sync();
+            }
+            stop.check();
+            AudioMetadata.addMissingArtwork(staged, artwork);
+            pending = parent.createFile("application/octet-stream", ".artwork-" + UUID.randomUUID() + ".part");
+            if (pending == null) throw new IOException("Unable to stage the song artwork.");
+            try (InputStream input = new FileInputStream(staged);
+                 OutputStream output = resolver.openOutputStream(pending.getUri(), "wt")) {
+                if (output == null || copy(input, output, stop) != staged.length()) {
+                    throw new IOException("Unable to copy the complete song artwork.");
+                }
+                output.flush();
+            }
+            if (pending.length() != staged.length()) {
+                throw new IOException("The provider did not retain the complete staged audio.");
+            }
+            stop.check();
+            if (prior.length() != previousLength || prior.lastModified() != previousModified) {
+                throw new IOException("The existing audio changed before publication.");
+            }
+            renamed = prior.renameTo(".audiopile-previous-" + name);
+            if (!renamed || !pending.renameTo(name)) {
+                throw new IOException("The provider could not safely publish the song artwork.");
+            }
+            committed = true;
+            prior.delete();
+        } finally {
+            if (!committed) {
+                if (pending != null) pending.delete();
+                if (renamed) prior.renameTo(name);
+            }
+            java.nio.file.Files.deleteIfExists(staged.toPath());
+        }
+    }
+
+    private DocumentFile audioDocument(String path) throws IOException {
+        List<String> parts;
+        try { parts = PlaylistRepository.musicSegments(path); }
+        catch (StorageException invalid) { throw new IOException("The library audio path is invalid.", invalid); }
+        DocumentFile parent = directory("Music");
+        for (int index = 0; index < parts.size() - 1; index++) {
+            parent = child(parent, parts.get(index));
+            if (parent == null || !parent.isDirectory()) throw new IOException("The audio folder is unavailable.");
+        }
+        String name = parts.get(parts.size() - 1);
+        recoverPrevious(parent, name);
+        DocumentFile audio = child(parent, name);
+        if (audio == null || !audio.isFile()) throw new IOException("The existing song is unavailable.");
+        return audio;
     }
 
     /** Copy a complete, tagged source audio file into the configured Music directory.
@@ -175,61 +328,40 @@ public final class LibraryFiles {
     /** Stage text and retain the prior document until the replacement rename succeeds.
      * Providers that cannot rename fail without truncating the user's existing document.
      */
-    private DocumentFile writeText(
+    DocumentFile writeText(
             DocumentFile directory, String name, String text, String mime) throws IOException {
-        recoverPrevious(directory, name);
-        DocumentFile prior = child(directory, name);
-        DocumentFile temporary = directory.createFile(mime, ".pending-" + UUID.randomUUID());
-        if (temporary == null) {
-            throw new IOException("Unable to stage library metadata.");
-        }
-        String backup = ".audiopile-previous-" + name;
-        boolean priorRenamed = false;
-        boolean committed = false;
-        try {
-            try (OutputStream output = resolver.openOutputStream(temporary.getUri(), "wt")) {
-                if (output == null) {
-                    throw new IOException("Unable to write library metadata.");
-                }
-                output.write(text.getBytes(StandardCharsets.UTF_8));
-                output.flush();
-            }
-            if (prior != null) {
-                priorRenamed = prior.renameTo(backup);
-                if (!priorRenamed) {
-                    throw new IOException("The selected provider does not support safe document replacement.");
-                }
-            }
-            if (!temporary.renameTo(name)) {
-                throw new IOException("Unable to publish library metadata.");
-            }
-            committed = true;
-            if (prior != null) {
-                prior.delete();
-            }
-            return temporary;
-        } finally {
-            if (!committed) {
-                temporary.delete();
-                if (priorRenamed && prior != null) {
-                    prior.renameTo(name);
-                }
-            }
-        }
+        return textReplacement(directory, mime).write(name, text.getBytes(StandardCharsets.UTF_8));
     }
 
-    private static void recoverPrevious(DocumentFile directory, String name) throws IOException {
-        DocumentFile previous = child(directory, ".audiopile-previous-" + name);
-        if (previous == null) {
-            return;
-        }
-        if (child(directory, name) == null) {
-            if (!previous.renameTo(name)) {
-                throw new IOException("Unable to recover an interrupted metadata replacement.");
+    void recoverPrevious(DocumentFile directory, String name) throws IOException {
+        textReplacement(directory, "application/octet-stream").recover(name);
+    }
+
+    private SafeTextReplacement<DocumentFile> textReplacement(DocumentFile directory, String mime) {
+        return new SafeTextReplacement<>(new SafeTextReplacement.Files<>() {
+            @Override public DocumentFile find(String name) throws IOException { return child(directory, name); }
+            @Override public DocumentFile create(String name) { return directory.createFile(mime, name); }
+            @Override public String name(DocumentFile file) { return file.getName(); }
+            @Override public void write(DocumentFile file, byte[] bytes) throws IOException {
+                try (OutputStream output = resolver.openOutputStream(file.getUri(), "wt")) {
+                    if (output == null) throw new IOException("Unable to write staged metadata.");
+                    output.write(bytes);
+                    output.flush();
+                }
             }
-        } else {
-            previous.delete();
-        }
+            @Override public byte[] read(DocumentFile file) throws IOException {
+                try (InputStream input = resolver.openInputStream(file.getUri());
+                     ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+                    if (input == null) throw new IOException("Unable to verify staged metadata.");
+                    copy(input, output);
+                    return output.toByteArray();
+                }
+            }
+            @Override public boolean rename(DocumentFile file, String name) { return file.renameTo(name); }
+            @Override public void delete(DocumentFile file) throws IOException {
+                if (file.exists() && !file.delete()) throw new IOException("Unable to remove a staged document.");
+            }
+        });
     }
 
     private void collect(DocumentFile directory, String prefix, List<AudioFile> output) {
@@ -247,9 +379,27 @@ public final class LibraryFiles {
         }
     }
 
-    private static DocumentFile child(DocumentFile parent, String name) {
+    /** Match names in one provider query instead of a separate IPC for every sibling.
+     * Return the parent's own document wrapper so parent navigation remains intact.
+     */
+    private DocumentFile child(DocumentFile parent, String name) throws IOException {
+        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(
+                parent.getUri(), DocumentsContract.getDocumentId(parent.getUri()));
+        String documentId = null;
+        try (Cursor cursor = resolver.query(children, new String[]{
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME}, null, null, null)) {
+            if (cursor == null) throw new IOException("Unable to list library documents.");
+            while (cursor.moveToNext()) {
+                if (name.equalsIgnoreCase(cursor.getString(1))) {
+                    documentId = cursor.getString(0);
+                    break;
+                }
+            }
+        }
+        if (documentId == null) return null;
         for (DocumentFile file : parent.listFiles()) {
-            if (name.equalsIgnoreCase(file.getName())) {
+            if (documentId.equals(DocumentsContract.getDocumentId(file.getUri()))) {
                 return file;
             }
         }
@@ -261,6 +411,18 @@ public final class LibraryFiles {
         long total = 0;
         int count;
         while ((count = input.read(buffer)) != -1) {
+            output.write(buffer, 0, count);
+            total += count;
+        }
+        return total;
+    }
+
+    private static long copy(InputStream input, OutputStream output, SongRetryHandler.Cancellation stop)
+            throws IOException, InterruptedException {
+        byte[] buffer = new byte[32768];
+        long total = 0;
+        for (int count; (count = input.read(buffer)) != -1;) {
+            stop.check();
             output.write(buffer, 0, count);
             total += count;
         }

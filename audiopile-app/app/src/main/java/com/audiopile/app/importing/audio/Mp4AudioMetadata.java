@@ -13,7 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/** Reads/writes iTunes M4A text tags while leaving media bytes and absolute chunk offsets unchanged. */
+/** Reads/writes iTunes M4A tags and covers while preserving media bytes and absolute chunk offsets. */
 final class Mp4AudioMetadata {
     private static final int MAX_METADATA = 32 * 1024 * 1024;
     private record Atom(String type, long size, int header) {}
@@ -22,7 +22,7 @@ final class Mp4AudioMetadata {
     /** Append a tagged moov and turn the original moov into equal-sized free space.
      * Preserving all earlier byte positions avoids corrupting stco/co64 audio chunk offsets.
      */
-    static void write(File file, AudioMetadata.Tags tags) throws IOException {
+    static void write(File file, AudioMetadata.Tags tags, byte[] artwork) throws IOException {
         try (RandomAccessFile audio = new RandomAccessFile(file, "rw")) {
             long position = 0;
             long moovPosition = -1;
@@ -56,7 +56,8 @@ final class Mp4AudioMetadata {
                 position += atom.size();
             }
             if (!brand || !media || moov == null) throw new AudioMetadata.InvalidAudioException("Incomplete M4A audio container.");
-            byte[] updated = box("moov", updateMovie(moov, tags));
+            if (tags == null && cover(moov).length > 0) return;
+            byte[] updated = box("moov", updateMovie(moov, tags, artwork));
             audio.seek(audio.length());
             audio.write(updated);
             audio.seek(moovPosition);
@@ -87,7 +88,7 @@ final class Mp4AudioMetadata {
         }
     }
 
-    private static byte[] updateMovie(byte[] movie, AudioMetadata.Tags tags) throws IOException {
+    private static byte[] updateMovie(byte[] movie, AudioMetadata.Tags tags, byte[] artwork) throws IOException {
         ByteArrayOutputStream result = new ByteArrayOutputStream();
         ByteArrayOutputStream userData = new ByteArrayOutputStream();
         ByteArrayOutputStream otherMeta = new ByteArrayOutputStream();
@@ -103,7 +104,9 @@ final class Mp4AudioMetadata {
                         for (var entry : children(metaChildren(meta)).entrySet()) {
                             if (entry.getKey().startsWith("ilst:")) {
                                 for (var existing : children(payload(entry.getValue())).entrySet()) {
-                                    if (!owned(existing)) items.write(existing.getValue());
+                                    boolean replace = tags != null && owned(existing);
+                                    if (artwork != null && existing.getKey().startsWith("covr:")) replace = true;
+                                    if (!replace) items.write(existing.getValue());
                                 }
                             } else {
                                 hasHandler |= entry.getKey().startsWith("hdlr:");
@@ -114,11 +117,19 @@ final class Mp4AudioMetadata {
                 }
             } else result.write(child.getValue());
         }
-        items.write(box("\u00a9nam", data(tags.title())));
-        items.write(box("\u00a9ART", data(tags.artist())));
-        items.write(box("\u00a9alb", data(tags.album())));
-        items.write(custom("song_id", tags.songId()));
-        items.write(custom("youtube_url", tags.youtubeUrl()));
+        if (tags != null) {
+            items.write(box("\u00a9nam", data(tags.title())));
+            items.write(box("\u00a9ART", data(tags.artist())));
+            items.write(box("\u00a9alb", data(tags.album())));
+            items.write(custom("song_id", tags.songId()));
+            items.write(custom("youtube_url", tags.youtubeUrl()));
+        }
+        if (artwork != null) {
+            ByteArrayOutputStream image = new ByteArrayOutputStream();
+            image.write(new byte[]{0, 0, 0, 13, 0, 0, 0, 0});
+            image.write(artwork);
+            items.write(box("covr", box("data", image.toByteArray())));
+        }
         byte[] handler = new byte[25];
         System.arraycopy("mdir".getBytes(StandardCharsets.ISO_8859_1), 0, handler, 8, 4);
         System.arraycopy("appl".getBytes(StandardCharsets.ISO_8859_1), 0, handler, 12, 4);
@@ -130,6 +141,48 @@ final class Mp4AudioMetadata {
         userData.write(box("meta", meta.toByteArray()));
         result.write(box("udta", userData.toByteArray()));
         return result.toByteArray();
+    }
+
+    /** Read the first standard embedded cover without interpreting image bytes as text.
+     * Unsupported paths are filtered by the facade before bounded M4A metadata traversal.
+     */
+    static byte[] readArtwork(InputStream source) throws IOException {
+        DataInputStream input = new DataInputStream(source);
+        while (true) {
+            Atom atom;
+            try { atom = atom(input, Long.MAX_VALUE); }
+            catch (EOFException end) { return new byte[0]; }
+            if (atom.type().equals("moov")) {
+                if (atom.size() > MAX_METADATA) throw new IOException("M4A metadata is too large.");
+                byte[] movie = new byte[(int) atom.size() - atom.header()];
+                input.readFully(movie);
+                return cover(movie);
+            }
+            if (atom.size() == Long.MAX_VALUE) return new byte[0];
+            AudioMetadata.skip(input, atom.size() - atom.header());
+        }
+    }
+
+    /** Traverse only metadata containers to find the native iTunes cover data.
+     * Existing JPEG or PNG artwork is retained unchanged during missing-cover enrichment.
+     */
+    private static byte[] cover(byte[] containers) throws IOException {
+        for (var entry : children(containers).entrySet()) {
+            String type = entry.getKey().split(":", 2)[0];
+            byte[] content = payload(entry.getValue());
+            if (type.equals("covr")) {
+                for (var field : children(content).entrySet()) {
+                    byte[] data = payload(field.getValue());
+                    if (field.getKey().startsWith("data:") && data.length > 8) {
+                        return java.util.Arrays.copyOfRange(data, 8, data.length);
+                    }
+                }
+            } else if (type.equals("udta") || type.equals("ilst") || type.equals("meta")) {
+                byte[] found = cover(type.equals("meta") ? metaChildren(content) : content);
+                if (found.length > 0) return found;
+            }
+        }
+        return new byte[0];
     }
 
     private static boolean owned(Map.Entry<String, byte[]> item) throws IOException {
@@ -188,6 +241,7 @@ final class Mp4AudioMetadata {
         String type = item.getKey().split(":", 2)[0];
         String key = switch (type) { case "\u00a9nam" -> "TITLE"; case "\u00a9ART" -> "ARTIST";
             case "\u00a9alb" -> "ALBUM"; default -> ""; };
+        if (key.isEmpty() && !type.equals("----")) return;
         String value = "";
         String namespace = "";
         for (Map.Entry<String, byte[]> child : children(payload(item.getValue())).entrySet()) {

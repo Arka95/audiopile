@@ -5,6 +5,7 @@ import com.audiopile.app.data.catalog.CatalogSong;
 import com.audiopile.app.data.catalog.CatalogStore;
 
 import java.util.HashMap;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -34,7 +35,8 @@ final class ImportPlaylistAction implements ImportAction<ImportContracts.Request
                     () -> importer.importPlaylist(request.playlist(), run.cancellation));
             validate(remote, url);
             playlist = new CatalogPlaylist(url, remote.name(), playlist == null ? "" : playlist.documentUri(),
-                    remote.countVerified(), remote.expectedCount(), System.currentTimeMillis());
+                    remote.countVerified(), remote.expectedCount(), System.currentTimeMillis(),
+                    CatalogPlaylist.inferType(url), playlist == null ? 0 : playlist.lastSyncedAt());
             store.putPlaylist(playlist);
             append(remote, store.songs(url));
         }
@@ -58,15 +60,23 @@ final class ImportPlaylistAction implements ImportAction<ImportContracts.Request
     }
 
     private void append(RemotePlaylist remote, List<CatalogSong> previous) throws Exception {
-        Map<String, Integer> counts = new HashMap<>();
-        for (CatalogSong song : previous) counts.merge(song.track().identity(), 1, Integer::sum);
+        Map<String, List<CatalogSong>> occurrences = new HashMap<>();
+        for (CatalogSong song : previous) {
+            occurrences.computeIfAbsent(song.track().identity(), ignored -> new ArrayList<>()).add(song);
+        }
         Map<String, Integer> seen = new HashMap<>();
         int nextPosition = previous.stream().mapToInt(song -> song.track().position()).max().orElse(0);
         for (RemoteTrack track : remote.tracks()) {
             int occurrence = seen.merge(track.identity(), 1, Integer::sum);
-            if (occurrence > counts.getOrDefault(track.identity(), 0)) {
+            List<CatalogSong> existing = occurrences.getOrDefault(track.identity(), List.of());
+            if (occurrence <= existing.size()) {
+                CatalogSong original = existing.get(occurrence - 1);
+                CatalogSong updated = original.withArtwork(track);
+                if (!updated.equals(original)) store.putSong(updated);
+            } else {
                 RemoteTrack appended = new RemoteTrack(track.songId(), track.title(), track.artist(),
-                        track.album(), ++nextPosition, track.durationSeconds(), track.songUrl());
+                        track.album(), ++nextPosition, track.durationSeconds(), track.songUrl(),
+                        track.artworkUrl(), track.playlistArtworkUrl());
                 String key = ImportIds.hash(remote.url() + "\n" + track.identity()) + ":" + occurrence;
                 store.putSong(CatalogSong.pending(key, remote.url(), appended));
             }

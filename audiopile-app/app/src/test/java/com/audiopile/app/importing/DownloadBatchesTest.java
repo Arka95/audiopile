@@ -2,6 +2,7 @@ package com.audiopile.app.importing;
 
 import org.junit.Test;
 
+import java.io.IOException;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -13,7 +14,7 @@ import static org.junit.Assert.*;
 
 /** Exercises bounded batches and cancellation using coordinated fake work, without native processes. */
 public class DownloadBatchesTest {
-    @Test(timeout = 5000) public void capsConcurrencyAtTenAndFinishesTheWholeBatchBeforeContinuing() throws Exception {
+    @Test(timeout = 5000) public void capsConcurrencyAtTenAndRefillsBeforeSlowTaskFinishes() throws Exception {
         verifyBatches(100, 10);
     }
 
@@ -36,10 +37,20 @@ public class DownloadBatchesTest {
             } finally {
                 active.decrementAndGet();
             }
+
         }, () -> { cancelled.incrementAndGet(); release.countDown(); }));
         assertEquals(1, cancelled.get());
         assertEquals(0, active.get());
         assertEquals(0, started.getCount());
+    }
+
+    @Test public void cancellationFailureIsSuppressedOnTheOriginalError() {
+        IOException original = new IOException("original");
+        IllegalStateException cleanup = new IllegalStateException("cleanup");
+        IOException actual = assertThrows(IOException.class, () -> DownloadBatches.run(
+                List.of(1), 1, ignored -> { throw original; }, () -> { throw cleanup; }));
+        assertSame(original, actual);
+        assertArrayEquals(new Throwable[]{cleanup}, actual.getSuppressed());
     }
 
     private static void verifyBatches(int requested, int expected) throws Exception {
@@ -48,7 +59,6 @@ public class DownloadBatchesTest {
         CountDownLatch nextBatchStarted = new CountDownLatch(1);
         AtomicInteger active = new AtomicInteger();
         AtomicInteger peak = new AtomicInteger();
-        AtomicInteger firstBatchCompleted = new AtomicInteger();
         List<Integer> work = IntStream.range(0, expected + 1).boxed().collect(Collectors.toList());
         DownloadBatches.run(work, requested, item -> {
             peak.accumulateAndGet(active.incrementAndGet(), Math::max);
@@ -58,14 +68,12 @@ public class DownloadBatchesTest {
                     assertTrue(firstBatch.await(2, TimeUnit.SECONDS));
                     if (item == 0) {
                         assertTrue(fastTasksFinished.await(2, TimeUnit.SECONDS));
-                        assertFalse(nextBatchStarted.await(100, TimeUnit.MILLISECONDS));
+                        assertTrue(nextBatchStarted.await(2, TimeUnit.SECONDS));
                     } else {
                         fastTasksFinished.countDown();
                     }
-                    firstBatchCompleted.incrementAndGet();
                 } else {
                     nextBatchStarted.countDown();
-                    assertEquals(expected, firstBatchCompleted.get());
                 }
             } finally {
                 active.decrementAndGet();

@@ -66,8 +66,9 @@ public final class MainViewModel extends AndroidViewModel {
     public boolean isPreparingSync() { return preparingSync; }
     public LiveData<Event<UiState<List<Playlist>>>> getSyncRequests() { return syncRequests; }
 
-    public void togglePlaylistSource() {
-        showingRemotePlaylists = !showingRemotePlaylists;
+    public void selectPlaylistSource(boolean remote) {
+        if (showingRemotePlaylists == remote) return;
+        showingRemotePlaylists = remote;
         loadPlaylists(true);
     }
 

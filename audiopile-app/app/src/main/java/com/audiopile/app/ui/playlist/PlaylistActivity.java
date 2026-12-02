@@ -2,9 +2,7 @@ package com.audiopile.app.ui.playlist;
 
 import android.content.Context;
 import android.content.Intent;
-import android.content.ClipData;
 import android.content.ActivityNotFoundException;
-import android.provider.DocumentsContract;
 import android.os.Bundle;
 import android.view.View;
 
@@ -12,7 +10,6 @@ import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.Nullable;
-import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.recyclerview.widget.ItemTouchHelper;
@@ -30,13 +27,18 @@ import com.audiopile.app.ui.common.UiState;
 import com.audiopile.app.ui.common.ScreenInsets;
 import com.audiopile.app.ui.common.PlaylistIcons;
 import com.audiopile.app.ui.common.PlaylistActionsViewModel;
+import com.audiopile.app.ui.common.NavigationActivity;
+import com.audiopile.app.ui.common.LibrarySongsViewModel;
+import com.audiopile.app.ui.common.SongFileActions;
+import com.audiopile.app.ui.common.LocalSongMenu;
 import com.audiopile.app.ui.home.MainActivity;
 import com.audiopile.app.ui.songpicker.SongPickerActivity;
 import com.google.android.material.snackbar.Snackbar;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import java.util.ArrayList;
 
-public final class PlaylistActivity extends AppCompatActivity implements SongAdapter.Listener {
+public final class PlaylistActivity extends NavigationActivity implements SongAdapter.Listener {
     private static final String EXTRA_PLAYLIST_URI = "playlist_uri";
     private static final String EXTRA_PLAYLIST_NAME = "playlist_name";
     private static final String EXTRA_REMOTE_URL = "remote_playlist_url";
@@ -50,6 +52,7 @@ public final class PlaylistActivity extends AppCompatActivity implements SongAda
     private String playlistUri;
     private String remotePlaylistUrl;
     private boolean dragChangedOrder;
+    private LibrarySongsViewModel localFiles;
 
     private final ActivityResultLauncher<Intent> songPicker = registerForActivityResult(
             new ActivityResultContracts.StartActivityForResult(),
@@ -82,9 +85,9 @@ public final class PlaylistActivity extends AppCompatActivity implements SongAda
         super.onCreate(savedInstanceState);
         binding = ActivityPlaylistBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
-        ScreenInsets.apply(getWindow(), binding.getRoot());
 
-        playlistUri = getIntent().getStringExtra(EXTRA_PLAYLIST_URI);
+        playlistUri = savedInstanceState == null ? getIntent().getStringExtra(EXTRA_PLAYLIST_URI)
+                : savedInstanceState.getString(EXTRA_PLAYLIST_URI);
         remotePlaylistUrl = getIntent().getStringExtra(EXTRA_REMOTE_URL);
         String playlistName = getIntent().getStringExtra(EXTRA_PLAYLIST_NAME);
         if ((playlistUri == null && remotePlaylistUrl == null) || playlistName == null) {
@@ -100,7 +103,6 @@ public final class PlaylistActivity extends AppCompatActivity implements SongAda
             binding.playlistEditHint.setVisibility(View.GONE);
             binding.emptyDetail.setText(R.string.no_remote_songs_detail);
             binding.providerIcon.setVisibility(View.VISIBLE);
-            binding.playlistPlaceholder.setVisibility(View.GONE);
             PlaylistType type = PlaylistType.UNKNOWN;
             try {
                 type = PlaylistType.valueOf(getIntent().getStringExtra(EXTRA_PLAYLIST_TYPE));
@@ -109,9 +111,13 @@ public final class PlaylistActivity extends AppCompatActivity implements SongAda
             binding.providerIcon.setContentDescription(getString(PlaylistIcons.label(type)));
         }
         setupList();
+        if (remotePlaylistUrl == null) {
+            localFiles = new ViewModelProvider(this).get(LibrarySongsViewModel.class);
+            SongFileActions.bind(this, binding.getRoot(), localFiles, () -> viewModel.load(playlistUri));
+            ((com.audiopile.app.AudiopileApplication) getApplication()).getSongArtwork().observe(this, adapter);
+        }
         setupActions();
         observeState();
-        observeFileActions();
         observePlaylistActions();
     }
 
@@ -125,8 +131,8 @@ public final class PlaylistActivity extends AppCompatActivity implements SongAda
     }
 
     private void setupToolbar(String playlistName) {
-        binding.toolbar.setTitle(playlistName);
         binding.toolbar.setNavigationIcon(R.drawable.ic_back);
+        binding.toolbar.setNavigationContentDescription(R.string.back);
         binding.toolbar.setNavigationOnClickListener(view -> getOnBackPressedDispatcher().onBackPressed());
         binding.playlistName.setText(playlistName);
     }
@@ -208,7 +214,7 @@ public final class PlaylistActivity extends AppCompatActivity implements SongAda
 
     private void confirmDelete() {
         if (playlistActions.isBusy()) return;
-        new AlertDialog.Builder(this).setTitle(R.string.delete_playlist)
+        new MaterialAlertDialogBuilder(this).setTitle(R.string.delete_playlist)
                 .setMessage(getString(remotePlaylistUrl == null ? R.string.delete_local_playlist_question
                         : R.string.delete_remote_playlist_question, binding.playlistName.getText()))
                 .setNegativeButton(R.string.cancel, null)
@@ -258,9 +264,12 @@ public final class PlaylistActivity extends AppCompatActivity implements SongAda
             binding.addSongsButton.setEnabled(state.getStatus() != UiState.Status.LOADING);
             PlaylistDocument playlist = state.getData();
             if (playlist != null && state.getStatus() != UiState.Status.LOADING) {
+                if (remotePlaylistUrl == null && state.getStatus() == UiState.Status.SUCCESS) {
+                    playlistUri = playlist.getDocumentUri();
+                    getIntent().putExtra(EXTRA_PLAYLIST_URI, playlistUri);
+                }
                 adapter.submitEntries(playlist.getEntries());
                 binding.playlistName.setText(playlist.getName());
-                binding.toolbar.setTitle(playlist.getName());
                 binding.songCount.setText(getResources().getQuantityString(
                         R.plurals.songs,
                         playlist.getEntries().size(),
@@ -269,6 +278,7 @@ public final class PlaylistActivity extends AppCompatActivity implements SongAda
                 binding.emptyState.setVisibility(empty ? View.VISIBLE : View.GONE);
                 binding.songList.setVisibility(empty ? View.GONE : View.VISIBLE);
             }
+
             if (state.getStatus() == UiState.Status.ERROR && state.getMessage() != null) {
                 Snackbar.make(binding.getRoot(), state.getMessage(), Snackbar.LENGTH_LONG).show();
             }
@@ -284,12 +294,17 @@ public final class PlaylistActivity extends AppCompatActivity implements SongAda
         });
     }
 
+    @Override protected void onSaveInstanceState(@androidx.annotation.NonNull Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putString(EXTRA_PLAYLIST_URI, playlistUri);
+    }
+
     @Override
     public void onRemoveRequested(int position, PlaylistEntry entry) {
         if (remotePlaylistUrl != null || position == RecyclerView.NO_POSITION) {
             return;
         }
-        new AlertDialog.Builder(this)
+        new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.remove_song)
                 .setMessage(getString(R.string.remove_song_question, entry.getTitle()))
                 .setNegativeButton(R.string.cancel, null)
@@ -306,42 +321,19 @@ public final class PlaylistActivity extends AppCompatActivity implements SongAda
     }
 
     @Override public void onShareRequested(PlaylistEntry entry) {
-        viewModel.requestFileAction(entry, PlaylistViewModel.FileAction.SHARE);
+        localFiles.performFileAction(entry.getPath(), LocalSongMenu.Action.SHARE);
+    }
+
+    @Override public void onPlayRequested(PlaylistEntry entry) {
+        if (remotePlaylistUrl == null) localFiles.performFileAction(entry.getPath(), LocalSongMenu.Action.PLAY);
+    }
+
+    @Override public void onDeleteRequested(PlaylistEntry entry) {
+        if (remotePlaylistUrl == null) SongFileActions.request(this, localFiles,
+                LocalSongMenu.Action.DELETE, entry.getPath(), entry.getTitle());
     }
 
     @Override public void onOpenFolderRequested(PlaylistEntry entry) {
-        viewModel.requestFileAction(entry, PlaylistViewModel.FileAction.OPEN_FOLDER);
-    }
-
-    private void observeFileActions() {
-        viewModel.getFileActions().observe(this, event -> {
-            PlaylistViewModel.ResolvedFileAction action = event == null ? null : event.consume();
-            if (action != null) launchFileAction(action);
-        });
-    }
-
-    /** Open the system share sheet or a folder-capable file manager with temporary read access.
-     * Unsupported handlers leave the current playlist untouched and show an actionable error.
-     */
-    private void launchFileAction(PlaylistViewModel.ResolvedFileAction action) {
-        com.audiopile.app.data.storage.PlaylistRepository.AudioLocation location = action.location();
-        Intent intent;
-        if (action.action() == PlaylistViewModel.FileAction.SHARE) {
-            intent = new Intent(Intent.ACTION_SEND).setType(location.mimeType())
-                    .putExtra(Intent.EXTRA_STREAM, location.audioUri())
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            intent.setClipData(ClipData.newRawUri("Audio", location.audioUri()));
-            intent = Intent.createChooser(intent, getString(R.string.share_song));
-        } else {
-            intent = new Intent(Intent.ACTION_VIEW)
-                    .setDataAndType(location.folderUri(), DocumentsContract.Document.MIME_TYPE_DIR)
-                    .putExtra(DocumentsContract.EXTRA_INITIAL_URI, location.folderUri())
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        }
-        try {
-            startActivity(intent);
-        } catch (ActivityNotFoundException | SecurityException exception) {
-            Snackbar.make(binding.getRoot(), R.string.file_action_unavailable, Snackbar.LENGTH_LONG).show();
-        }
+        localFiles.performFileAction(entry.getPath(), LocalSongMenu.Action.OPEN_FOLDER);
     }
 }

@@ -1,0 +1,111 @@
+package com.audiopile.app.ui.common;
+
+import android.view.LayoutInflater;
+import android.view.View;
+import android.view.ViewGroup;
+
+import androidx.annotation.NonNull;
+import androidx.recyclerview.widget.RecyclerView;
+
+import com.audiopile.app.data.model.LibraryTrack;
+import com.audiopile.app.AudiopileApplication;
+import com.audiopile.app.databinding.ItemSongBinding;
+
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.function.Consumer;
+import java.util.function.BiConsumer;
+
+/** Renders shared library rows as selectable picker entries or playable songs. */
+public final class LibraryTrackAdapter extends RecyclerView.Adapter<LibraryTrackAdapter.ViewHolder> {
+    private final List<LibraryTrack> tracks = new ArrayList<>();
+    private final Set<String> selectedPaths = new LinkedHashSet<>();
+    private final Consumer<LibraryTrack> onClick;
+    private final boolean selectable;
+    private final BiConsumer<LibraryTrack, LocalSongMenu.Action> onAction;
+    private LocalArtworkLoader artwork;
+
+    public LibraryTrackAdapter(boolean selectable, Consumer<LibraryTrack> onClick,
+                               BiConsumer<LibraryTrack, LocalSongMenu.Action> onAction) {
+        this.selectable = selectable;
+        this.onClick = onClick;
+        this.onAction = onAction;
+    }
+
+    public void submitTracks(List<LibraryTrack> updatedTracks) {
+        tracks.clear();
+        tracks.addAll(updatedTracks);
+        notifyDataSetChanged();
+    }
+
+    public void submitSelection(List<String> paths) {
+        Set<String> changed = new LinkedHashSet<>(selectedPaths);
+        for (String path : paths) {
+            if (!changed.add(path)) changed.remove(path);
+        }
+        selectedPaths.clear();
+        selectedPaths.addAll(paths);
+        for (int index = 0; index < tracks.size(); index++) {
+            if (changed.contains(tracks.get(index).getRelativePlaylistPath())) notifyItemChanged(index);
+        }
+    }
+
+    @NonNull
+    @Override
+    public ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+        artwork = ((AudiopileApplication) parent.getContext().getApplicationContext()).getSongArtwork();
+        ItemSongBinding binding = ItemSongBinding.inflate(
+                LayoutInflater.from(parent.getContext()), parent, false);
+        return new ViewHolder(binding);
+    }
+
+    @Override
+    public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
+        holder.bind(tracks.get(position));
+    }
+
+    @Override
+    public int getItemCount() {
+        return tracks.size();
+    }
+
+    @Override public void onViewAttachedToWindow(@NonNull ViewHolder holder) { holder.loadArtwork(); }
+    @Override public void onViewDetachedFromWindow(@NonNull ViewHolder holder) { artwork.cancel(holder.binding.albumArt); }
+    @Override public void onViewRecycled(@NonNull ViewHolder holder) { artwork.cancel(holder.binding.albumArt); }
+
+    final class ViewHolder extends RecyclerView.ViewHolder {
+        private final ItemSongBinding binding;
+        private LibraryTrack track;
+
+        ViewHolder(ItemSongBinding binding) {
+            super(binding.getRoot());
+            this.binding = binding;
+        }
+
+        void bind(LibraryTrack track) {
+            this.track = track;
+            binding.title.setText(track.getTitle());
+            binding.artist.setText(track.getArtist().isBlank() ? track.getLibraryPath() : track.getArtist());
+            binding.dragHandle.setVisibility(View.GONE);
+            binding.trackNumber.setVisibility(View.GONE);
+            binding.albumArt.setVisibility(View.VISIBLE);
+            binding.selected.setVisibility(selectable ? View.VISIBLE : View.GONE);
+            binding.selected.setChecked(selectedPaths.contains(track.getRelativePlaylistPath()));
+            binding.card.setOnClickListener(view -> onClick.accept(track));
+            binding.songMenu.setOnClickListener(view -> LocalSongMenu.show(view, false, action -> {
+                int position = getBindingAdapterPosition();
+                if (position != RecyclerView.NO_POSITION
+                        && tracks.get(position).getRelativePlaylistPath().equals(track.getRelativePlaylistPath())) {
+                    onAction.accept(track, action);
+                }
+            }));
+            artwork.cancel(binding.albumArt);
+            binding.albumArt.setImageResource(com.audiopile.app.R.mipmap.ic_launcher);
+            if (itemView.isAttachedToWindow()) loadArtwork();
+        }
+
+        void loadArtwork() { if (track != null) artwork.load(binding.albumArt, track.getRelativePlaylistPath()); }
+    }
+}

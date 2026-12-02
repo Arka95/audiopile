@@ -183,7 +183,7 @@ public final class SqliteCatalogStore implements CatalogStore {
 
     private static final class Helper extends SQLiteOpenHelper {
         private Helper(Context context, String name) {
-            super(context, name, null, 2);
+            super(context, name, null, 4);
         }
 
         @Override public void onConfigure(SQLiteDatabase database) {
@@ -210,6 +210,13 @@ public final class SqliteCatalogStore implements CatalogStore {
                         database.update("playlists", values, "playlist_url=?", new String[]{url});
                     }
                 }
+            }
+            if (oldVersion < 3) {
+                database.execSQL("ALTER TABLE songs ADD COLUMN artwork_url TEXT NOT NULL DEFAULT ''");
+                database.execSQL("ALTER TABLE songs ADD COLUMN playlist_artwork_url TEXT NOT NULL DEFAULT ''");
+            }
+            if (oldVersion < 4) {
+                database.execSQL("ALTER TABLE playlists ADD COLUMN last_synced_at TEXT NOT NULL DEFAULT '0'");
             }
         }
 
