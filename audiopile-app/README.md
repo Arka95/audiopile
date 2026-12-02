@@ -1,6 +1,6 @@
 # Audiopile for Android
 
-[Back to Audiopile](../README.md) | [User guide](../docs/android/README.md) | [Development guide](../docs/android/dev.readme.md)
+[Back to Audiopile](../README.md) | [User guide](docs/README.md) | [Development guide](docs/dev.readme.md)
 
 Audiopile is a playlist-first Android library manager. Import public Amazon
 Music, Apple Music, Spotify and YouTube Music playlists, edit local M3U playlists,
@@ -55,7 +55,7 @@ Audiopile/
 
 The default download preference is M4A at 192 kbps; actual bitrate depends on
 available source streams. Settings also offer WebM, optional artwork, catalog
-backend and download concurrency. See the [user guide](../docs/android/README.md)
+backend and download concurrency. See the [user guide](docs/README.md)
 for editing, playback, settings and desktop interchange.
 
 Public providers may expose incomplete playlists; Audiopile identifies partial
@@ -96,7 +96,7 @@ and [library publication:39](app/src/main/java/com/audiopile/app/data/storage/Im
 
 ## Contributing
 
-The [development guide](../docs/android/dev.readme.md) covers module ownership,
+The [development guide](docs/dev.readme.md) covers module ownership,
 provider adapters, build configuration, offline tests and opt-in device checks.
 NewPipe Extractor is [GPL-3.0-or-later](https://github.com/TeamNewPipe/NewPipeExtractor/blob/v0.27.1/LICENSE);
 redistribution must meet its license obligations.
@@ -105,5 +105,5 @@ redistribution must meet its license obligations.
 
 | Document | Dev guide | Purpose |
 |---|---|---|
-| [Android user guide](../docs/android/README.md) | [Android development](../docs/android/dev.readme.md) | Playlist workflows, library formats, implementation and tests |
+| [Android user guide](docs/README.md) | [Android development](docs/dev.readme.md) | Playlist workflows, library formats, implementation and tests |
 | [Audiopile project](../README.md) | [Project development](../dev.readme.md) | Desktop usage and portable-library interchange |

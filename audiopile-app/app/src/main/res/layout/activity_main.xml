@@ -15,11 +15,8 @@
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
                     android:orientation="vertical" android:paddingHorizontal="20dp"
                     android:paddingTop="24dp" android:paddingBottom="16dp">
-                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-                        android:text="@string/your_downloads" android:textAppearance="?attr/textAppearanceHeadlineSmall"
-                        android:textColor="@color/audiopile_on_background" />
                     <TextView android:id="@+id/jobs_hint" android:layout_width="match_parent"
-                        android:layout_height="wrap_content" android:layout_marginTop="8dp"
+                        android:layout_height="wrap_content"
                         android:lineSpacingExtra="3dp" android:textAppearance="?attr/textAppearanceBodyMedium"
                         android:textColor="@color/audiopile_outline" android:text="@string/share_playlist_hint" />
                 </LinearLayout>
@@ -82,10 +79,6 @@
         <LinearLayout android:id="@+id/all_songs_content"
             android:layout_width="match_parent" android:layout_height="0dp"
             android:layout_weight="1" android:orientation="vertical" android:visibility="gone">
-            <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:layout_marginHorizontal="20dp" android:layout_marginTop="24dp"
-                android:text="@string/all_songs" android:textAppearance="?attr/textAppearanceHeadlineSmall"
-                android:textColor="@color/audiopile_on_background" />
             <include android:id="@+id/all_songs_library" layout="@layout/content_library_songs"
                 android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
         </LinearLayout>

@@ -1,13 +1,11 @@
 package com.audiopile.app.ui.playlist;
 
 import android.view.LayoutInflater;
-import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
-import androidx.appcompat.widget.PopupMenu;
 
 import com.audiopile.app.R;
 import com.audiopile.app.data.model.PlaylistEntry;
@@ -24,7 +22,6 @@ import java.util.List;
 public final class SongAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     public interface Listener {
         void onRemoveRequested(int position, PlaylistEntry entry);
-        void onDragRequested(RecyclerView.ViewHolder holder);
         void onShareRequested(PlaylistEntry entry);
         void onOpenFolderRequested(PlaylistEntry entry);
         void onPlayRequested(PlaylistEntry entry);
@@ -119,13 +116,6 @@ public final class SongAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
                 int position = getBindingAdapterPosition();
                 if (isSongPosition(position)) listener.onPlayRequested(entries.get(position));
             });
-            binding.dragHandle.setOnTouchListener((view, event) -> {
-                if (editable && event.getActionMasked() == MotionEvent.ACTION_DOWN) {
-                    listener.onDragRequested(this);
-                    return true;
-                }
-                return false;
-            });
         }
 
         void bind(PlaylistEntry entry, int position) {
@@ -136,7 +126,6 @@ public final class SongAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
             binding.title.setText(entry.getTitle());
             binding.artist.setText(entry.getArtist());
             binding.artist.setVisibility(entry.getArtist().isBlank() ? View.GONE : View.VISIBLE);
-            binding.dragHandle.setVisibility(editable ? View.VISIBLE : View.GONE);
             binding.songMenu.setVisibility(editable ? View.VISIBLE : View.GONE);
             binding.songMenu.setOnClickListener(editable ? view -> showMenu(entry) : null);
             binding.selected.setVisibility(View.GONE);

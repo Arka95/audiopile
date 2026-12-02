@@ -6,14 +6,12 @@ import android.os.Bundle;
 
 import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.Nullable;
-import androidx.appcompat.app.AppCompatActivity;
 import androidx.lifecycle.ViewModelProvider;
 
 import com.audiopile.app.R;
 import com.audiopile.app.data.model.LibraryTrack;
 import com.audiopile.app.databinding.ActivitySongPickerBinding;
 import com.audiopile.app.ui.common.UiState;
-import com.audiopile.app.ui.common.ScreenInsets;
 import com.audiopile.app.ui.common.LibrarySongsContent;
 import com.audiopile.app.ui.common.LibrarySongsViewModel;
 import com.audiopile.app.ui.common.NavigationActivity;

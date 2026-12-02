@@ -167,7 +167,7 @@ repackages AAC into compatible M4A without re-encoding before tags are written.
 Existing audio is reused.
 Transfers use bounded **10 MiB HTTP ranges from the first byte** to avoid the
 YouTube throttling observed with whole-file requests. See the
-[measured download findings](docs/android/dev.readme.md#download-transfer-performance)
+[measured download findings](audiopile-app/docs/dev.readme.md#download-transfer-performance)
 for local comparisons, multi-chunk and resume verification.
 
 Python and Android share filename signatures and the download-tracker format.
@@ -192,8 +192,8 @@ download_songs(
 )
 ```
 
-See the [Android user guide](docs/android/README.md) and
-[Android development guide](docs/android/dev.readme.md) for workflow and recovery details.
+See the [Android user guide](audiopile-app/docs/README.md) and
+[Android development guide](audiopile-app/docs/dev.readme.md) for workflow and recovery details.
 
 ## Files, results and recovery
 

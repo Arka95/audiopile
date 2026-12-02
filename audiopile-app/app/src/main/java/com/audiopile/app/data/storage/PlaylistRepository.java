@@ -27,6 +27,7 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -42,12 +43,14 @@ public final class PlaylistRepository {
     private final ContentResolver contentResolver;
     private final LibraryPreferences preferences;
     private final M3uCodec codec;
+    private final LibraryIndexStore libraryIndex;
 
     public PlaylistRepository(Context context, LibraryPreferences preferences) {
         this.appContext = context.getApplicationContext();
         this.contentResolver = appContext.getContentResolver();
         this.preferences = preferences;
         this.codec = new M3uCodec();
+        this.libraryIndex = new LibraryIndexStore(appContext);
     }
 
     public void setLibraryRoot(Uri uri) {
@@ -125,9 +128,24 @@ public final class PlaylistRepository {
         }
     }
 
-    public List<LibraryTrack> loadLibraryTracks() throws StorageException {
+    public List<LibraryTrack> getCachedLibraryTracks() throws StorageException {
+        Uri root = preferences.getLibraryRoot();
+        if (root == null) return List.of();
+        return libraryIndex.tracks(root.toString());
+    }
+
+    public long getLibraryIndexGeneration() throws StorageException {
+        Uri root = preferences.getLibraryRoot();
+        return root == null ? 0 : libraryIndex.generation(root.toString());
+    }
+
+    /** Reconcile SAF files into the persistent index, re-reading tags only for changed files. */
+    public synchronized List<LibraryTrack> loadLibraryTracks() throws StorageException {
+        Uri root = preferences.getLibraryRoot();
+        if (root == null) throw new StorageException("Choose an Audiopile directory first.");
+        Map<String, LibraryIndexStore.Entry> previous = libraryIndex.entries(root.toString());
+        Map<String, LibraryIndexStore.Entry> current = new java.util.HashMap<>();
         DocumentFile musicDirectory = requireChildDirectory("Music", false);
-        List<LibraryTrack> tracks = new ArrayList<>();
         Deque<DirectoryNode> pending = new ArrayDeque<>();
         pending.add(new DirectoryNode(musicDirectory, ""));
         Set<String> visitedUris = new HashSet<>();
@@ -149,17 +167,33 @@ public final class PlaylistRepository {
                     pending.addLast(new DirectoryNode(child, libraryPath));
                 } else if (child.isFile() && isAudioFile(name)) {
                     String playlistPath = "../" + musicDirectory.getName() + "/" + libraryPath;
-                    AudioMetadata.Tags tags = readTags(child);
-                    String label = tags.title().isBlank() ? displayName(name)
-                            : tags.artist().isBlank() ? tags.title() : tags.artist() + " - " + tags.title();
-                    tracks.add(new LibraryTrack(
-                            playlistPath,
-                            label,
-                            "Music/" + libraryPath,
-                            tags.title().isBlank() ? displayName(name) : tags.title(), tags.artist()));
+                    String indexPath = playlistPath;
+                    long size = child.length();
+                    long modified = child.lastModified();
+                    LibraryIndexStore.Entry old = previous.get(indexPath);
+                    boolean unchanged = old != null && old.size() == size && old.modified() == modified
+                            && (size > 0 || modified > 0);
+                    LibraryIndexStore.Entry entry;
+                    if (unchanged) {
+                        entry = old;
+                    } else {
+                        AudioMetadata.Tags tags = readTags(child);
+                        String title = tags.title().isBlank() ? displayName(name) : tags.title();
+                        String label = title;
+                        if (!tags.artist().isBlank() && !tags.title().isBlank()) {
+                            label = tags.artist() + " - " + tags.title();
+                        }
+                        entry = new LibraryIndexStore.Entry(new LibraryTrack(
+                                playlistPath, label, "Music/" + libraryPath, title, tags.artist(), size, modified),
+                                size, modified);
+                    }
+                    current.put(indexPath, entry);
                 }
             }
         }
+        libraryIndex.reconcile(root.toString(), previous, current);
+        List<LibraryTrack> tracks = new ArrayList<>();
+        for (LibraryIndexStore.Entry entry : current.values()) tracks.add(entry.track());
         tracks.sort(Comparator.comparing(LibraryTrack::getLibraryPath, String.CASE_INSENSITIVE_ORDER));
         return tracks;
     }
@@ -492,29 +526,8 @@ public final class PlaylistRepository {
     @Nullable
     private DocumentFile findChildIgnoreCase(DocumentFile parent, String name) {
         try {
-            Uri children = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(
-                    parent.getUri(), android.provider.DocumentsContract.getDocumentId(parent.getUri()));
-            String[] columns = {android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-                    android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME};
-            String match = null;
-            try (android.database.Cursor cursor = contentResolver.query(children, columns, null, null, null)) {
-                if (cursor != null) {
-                    while (cursor.moveToNext()) {
-                        if (name.equalsIgnoreCase(cursor.getString(1))) {
-                            match = cursor.getString(0);
-                            break;
-                        }
-                    }
-                    if (match == null) return null;
-                }
-            }
-            if (match != null) {
-                for (DocumentFile child : safeListFiles(parent)) {
-                    if (match.equals(android.provider.DocumentsContract.getDocumentId(child.getUri()))) return child;
-                }
-                return null;
-            }
-        } catch (IllegalArgumentException | UnsupportedOperationException unsupported) {
+            return LibraryFiles.findChild(contentResolver, parent, name);
+        } catch (IOException | IllegalArgumentException | UnsupportedOperationException unsupported) {
             // Providers without child projections retain the existing name-based lookup.
         }
         for (DocumentFile child : safeListFiles(parent)) {

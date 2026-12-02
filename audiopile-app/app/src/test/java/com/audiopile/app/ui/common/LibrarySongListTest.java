@@ -56,6 +56,15 @@ public final class LibrarySongListTest {
         assertEquals(List.of(first.getRelativePlaylistPath()), songs.getSelectedPaths());
     }
 
+    @Test
+    public void cachedSnapshotKeepsSelectionsUntilTheVerifiedRefreshArrives() {
+        LibrarySongList songs = new LibrarySongList("", List.of(second.getRelativePlaylistPath()));
+        songs.setCachedTracks(List.of(first));
+        assertEquals(List.of(second.getRelativePlaylistPath()), songs.getSelectedPaths());
+        songs.setTracks(List.of(first));
+        assertTrue(songs.getSelectedPaths().isEmpty());
+    }
+
     private static LibraryTrack track(String title, String path) {
         return new LibraryTrack("../Music/" + path, title, "Music/" + path);
     }
