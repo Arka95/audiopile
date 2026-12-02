@@ -1,5 +1,6 @@
 package com.audiopile.app.ui.common;
 
+import android.content.res.Configuration;
 import android.view.View;
 import android.view.Window;
 
@@ -17,6 +18,9 @@ public final class ScreenInsets {
      */
     public static void apply(Window window, View root) {
         WindowCompat.setDecorFitsSystemWindows(window, false);
+        boolean light = (root.getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK) != Configuration.UI_MODE_NIGHT_YES;
+        WindowCompat.getInsetsController(window, root).setAppearanceLightNavigationBars(light);
         int left = root.getPaddingLeft();
         int top = root.getPaddingTop();
         int right = root.getPaddingRight();

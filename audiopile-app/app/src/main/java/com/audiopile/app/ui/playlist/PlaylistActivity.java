@@ -100,6 +100,7 @@ public final class PlaylistActivity extends AppCompatActivity implements SongAda
             binding.playlistEditHint.setVisibility(View.GONE);
             binding.emptyDetail.setText(R.string.no_remote_songs_detail);
             binding.providerIcon.setVisibility(View.VISIBLE);
+            binding.playlistPlaceholder.setVisibility(View.GONE);
             PlaylistType type = PlaylistType.UNKNOWN;
             try {
                 type = PlaylistType.valueOf(getIntent().getStringExtra(EXTRA_PLAYLIST_TYPE));

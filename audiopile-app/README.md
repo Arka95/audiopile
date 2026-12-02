@@ -9,7 +9,10 @@ players such as Musicolet.
 
 The **Playlists** tab manages your library; **Downloads** tracks background
 imports. SQLite or CSV retains import metadata and recovery checkpoints.
-Light and dark themes use the launcher's green palette.
+Light and dark themes follow Android's system appearance, with neutral surfaces,
+green pill-shaped controls and compact library rows. Playlist details use a
+scrolling gradient header; Downloads and Settings share the same typography and
+spacing.
 
 ## Set up the library
 

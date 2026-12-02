@@ -5,6 +5,9 @@
     <string name="remote_playlists">Remote Playlists</string>
     <string name="show_local_playlists">Show local playlists</string>
     <string name="show_remote_playlists">Show remote playlists</string>
+    <string name="switch_library_hint">Tap to switch library</string>
+    <string name="playlist_label">Playlist</string>
+    <string name="your_downloads">Your downloads</string>
     <string name="sync_remote_playlists">Refresh all remote playlists</string>
     <string name="remote_sync_queued">Remote playlist refreshes requested</string>
     <string name="no_remote_sync">No supported remote playlists to refresh. Add a link from Downloads.</string>
