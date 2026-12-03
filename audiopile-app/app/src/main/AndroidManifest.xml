@@ -28,6 +28,10 @@
             android:name=".ui.settings.SettingsActivity"
             android:exported="false" />
         <activity
+            android:name=".ui.equalizer.EqualizerActivity"
+            android:theme="@style/Theme.Audiopile.Player"
+            android:exported="false" />
+        <activity
             android:name=".ui.songpicker.SongPickerActivity"
             android:exported="false" />
         <activity

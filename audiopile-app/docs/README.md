@@ -118,6 +118,24 @@ deleting playlists.
 | Local playlist | Selected M3U/M3U8 file | Audio, tracker and remote catalog entry |
 | Remote playlist | Catalog entry and its song occurrences | Local M3U, audio, tracker and source-service playlist |
 
+## Equalizer
+
+Open **Now playing → ⋮ → Equalizer**. Changes apply live to playback and are saved automatically.
+
+| Control | What it does |
+|---|---|
+| Enable switch | Turns the whole sound chain on or off without interrupting playback |
+| Curve | Shows the combined response; drag a node to change a band's frequency and gain |
+| Presets | 16 graphic presets, 5 parametric fixes (bass shelf, rumble, sibilance, air, mud) and your saved presets (★) |
+| Bands | Up to 32 bands; each has type (peak, shelf, pass, notch, band-pass), frequency, gain and Q |
+| Gain staging | Auto preamp lowers level by the curve's peak boost; manual preamp; peak limiter prevents clipping |
+| Tone | Bass and treble shelves, plus loudness compensation for quiet listening |
+| Stereo | Balance, stereo width and headphone crossfeed |
+| Per-output profiles | Separate settings for speaker, wired, Bluetooth and USB outputs, switched automatically |
+
+Menu actions: save the current curve as a preset, delete a saved preset, import an
+AutoEQ `ParametricEQ.txt` headphone correction, or reset to flat.
+
 ## Settings and formats
 
 | Setting | Behavior |

@@ -2,7 +2,10 @@
 
 # Equalizer research and design proposal
 
-Status: proposal. Nothing here is implemented yet.
+Status: partly implemented. Done: in-app DSP chain (preamp, parametric bands, tone,
+loudness, stereo, limiter), presets, AutoEQ import, per-output profiles. Still proposed:
+ReplayGain, dynamic EQ, device volume compensation, matched (cramping-free) filters,
+per-channel/Mid-Side bands and selectable pass-filter slopes.
 
 ## 1. How mobile equalizers work
 

@@ -76,8 +76,14 @@ public final class NowPlayingActivity extends AppCompatActivity {
         var overflow = androidx.appcompat.content.res.AppCompatResources.getDrawable(this, R.drawable.ic_more_vert);
         if (overflow != null) overflow.mutate().setTint(getColor(R.color.player_foreground));
         view.toolbar.setOverflowIcon(overflow);
-        view.toolbar.getMenu().add(0, R.string.open_external_player, 0, R.string.open_external_player);
+        view.toolbar.getMenu().add(0, R.string.equalizer, 0, R.string.equalizer);
+        view.toolbar.getMenu().add(0, R.string.open_external_player, 1, R.string.open_external_player);
         view.toolbar.setOnMenuItemClickListener(item -> {
+            if (item.getItemId() == R.string.equalizer) {
+                startActivity(new android.content.Intent(this,
+                        com.audiopile.app.ui.equalizer.EqualizerActivity.class));
+                return true;
+            }
             if (player != null) {
                 if (item.getItemId() == R.string.open_external_player && currentLibrarySong()) {
                     player.pause();
