@@ -14,6 +14,7 @@ import androidx.work.WorkInfo;
 
 import com.audiopile.app.R;
 import com.audiopile.app.databinding.ItemImportJobBinding;
+import com.audiopile.app.importing.ImportFailure;
 import com.audiopile.app.jobs.ImportJobs;
 
 /** Renders WorkManager state and persisted progress without owning background work. */
@@ -57,9 +58,15 @@ public final class DownloadJobAdapter extends ListAdapter<WorkInfo, DownloadJobA
                     : "updating_playlists".equals(stage) ? R.string.job_publishing : R.string.job_downloading;
             default -> R.string.job_queued;
         };
-        view.jobStatus.setText(status == R.string.job_failed
-                ? context.getString(status, data.getString("error_code") == null ? "unknown" : data.getString("error_code"))
-                : context.getString(status));
+        String error = data.getString("error_code");
+        if (status == R.string.job_failed && ImportFailure.Code.SOURCE_FORMAT_CHANGED.value().equals(error)) {
+            view.jobStatus.setText(R.string.job_format_changed);
+        } else if (status == R.string.job_failed && ImportFailure.Code.SOURCE_INCOMPLETE.value().equals(error)) {
+            view.jobStatus.setText(R.string.job_source_incomplete);
+        } else {
+            view.jobStatus.setText(status == R.string.job_failed
+                    ? context.getString(status, error == null ? "unknown" : error) : context.getString(status));
+        }
         int total = data.getInt("total", 0);
         int completed = data.getInt("completed", 0);
         String detail = context.getString(R.string.job_counts, completed, total,

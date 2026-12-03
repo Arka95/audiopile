@@ -16,6 +16,7 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.audiopile.app.R;
+import com.audiopile.app.AudiopileApplication;
 import com.audiopile.app.data.model.PlaylistDocument;
 import com.audiopile.app.data.model.PlaylistEntry;
 import com.audiopile.app.data.catalog.CatalogPlaylist;
@@ -29,6 +30,7 @@ import com.audiopile.app.ui.common.NavigationActivity;
 import com.audiopile.app.ui.common.LibrarySongsViewModel;
 import com.audiopile.app.ui.common.SongFileActions;
 import com.audiopile.app.ui.common.LocalSongMenu;
+import com.audiopile.app.playback.PlaybackQueue;
 import com.audiopile.app.ui.home.MainActivity;
 import com.audiopile.app.ui.songpicker.SongPickerActivity;
 import com.google.android.material.snackbar.Snackbar;
@@ -332,8 +334,18 @@ public final class PlaylistActivity extends NavigationActivity implements SongAd
         localFiles.performFileAction(entry.getPath(), LocalSongMenu.Action.SHARE);
     }
 
+    @Override public void onQueueRequested(PlaylistEntry entry) {
+        boolean queued = ((AudiopileApplication) getApplication()).getPlayback().addToQueue(
+                new PlaybackQueue.Track(entry.getPath(), entry.getTitle(), entry.getArtist()));
+        if (queued) Snackbar.make(binding.getRoot(), R.string.song_added_to_queue, Snackbar.LENGTH_SHORT).show();
+    }
+
     @Override public void onPlayRequested(PlaylistEntry entry) {
-        if (remotePlaylistUrl == null) localFiles.performFileAction(entry.getPath(), LocalSongMenu.Action.PLAY);
+        if (remotePlaylistUrl != null) return;
+        var entries = adapter.snapshot();
+        int index = entries.indexOf(entry);
+        if (index >= 0) ((com.audiopile.app.AudiopileApplication) getApplication()).getPlayback().play(
+                com.audiopile.app.playback.PlaybackQueue.playlist(entries, index));
     }
 
     @Override public void onDeleteRequested(PlaylistEntry entry) {

@@ -120,7 +120,16 @@ public final class NewPipeDownloader implements ImportWorkflow.Downloader {
 
         public RemotePlaylist readPlaylist(Playlist playlist, SongRetryHandler.Cancellation cancellation) throws Exception {
             try (NewPipeDownloader child = child(() -> { stop.check(); cancellation.check(); }, ignored -> {})) {
-                return child.run(() -> extractor.playlist(playlist, child::check));
+                return child.run(() -> {
+                    try {
+                        return extractor.playlist(playlist, child::check);
+                    } catch (Exception error) {
+                        if (NewPipeClient.isPlaylistParserFailure(error)) {
+                            throw ImportFailure.sourceFormatChanged("The YouTube playlist data could not be parsed.");
+                        }
+                        throw error;
+                    }
+                });
             }
         }
 

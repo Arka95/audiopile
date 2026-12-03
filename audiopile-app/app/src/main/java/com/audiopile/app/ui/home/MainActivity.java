@@ -1,9 +1,10 @@
 package com.audiopile.app.ui.home;
 
 import android.content.Intent;
-import android.content.res.Configuration;
 import android.net.Uri;
 import android.os.Bundle;
+import android.view.Menu;
+import android.view.MenuItem;
 import android.view.View;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
@@ -13,10 +14,8 @@ import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
-import androidx.appcompat.app.ActionBarDrawerToggle;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.widget.PopupMenu;
-import androidx.core.view.GravityCompat;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.lifecycle.Lifecycle;
 import androidx.recyclerview.widget.ItemTouchHelper;
@@ -55,7 +54,6 @@ public final class MainActivity extends NavigationActivity {
     private PlaylistAdapter adapter;
     private DownloadJobAdapter downloadJobs;
     private List<WorkInfo> downloadWork = List.of();
-    private ActionBarDrawerToggle drawerToggle;
     private boolean jobsLoaded;
     private boolean unfinishedJobs;
     private int selectedDestination = R.id.nav_home;
@@ -75,7 +73,7 @@ public final class MainActivity extends NavigationActivity {
         viewModel = new ViewModelProvider(this).get(MainViewModel.class);
         librarySongs = new ViewModelProvider(this).get(LibrarySongsViewModel.class);
         playlistActions = new ViewModelProvider(this).get(PlaylistActionsViewModel.class);
-        setupToolbarAndDrawer();
+        setupToolbarActions();
         setupPlaylistList();
         setupLibrarySongs();
         setupActions();
@@ -106,39 +104,25 @@ public final class MainActivity extends NavigationActivity {
         if (librarySongs != null && selectedDestination == R.id.nav_all_songs) librarySongs.load();
     }
 
-    private void setupToolbarAndDrawer() {
+    private void setupToolbarActions() {
         setSupportActionBar(binding.toolbar);
-        drawerToggle = new ActionBarDrawerToggle(
-                this,
-                binding.drawerLayout,
-                binding.toolbar,
-                R.string.drawer_open,
-                R.string.drawer_close);
-        binding.drawerLayout.addDrawerListener(drawerToggle);
-        drawerToggle.syncState();
-        binding.navigationView.setCheckedItem(R.id.nav_home);
-        binding.navigationView.setNavigationItemSelectedListener(item -> {
-            int itemId = item.getItemId();
-            binding.drawerLayout.closeDrawer(GravityCompat.START);
-            if (itemId == R.id.nav_load) {
-                showDownloads(false);
-                if (viewModel.isConfigured()) viewModel.refresh(); else launchDirectoryPicker();
-                return true;
-            }
-            if (itemId == R.id.nav_downloads || itemId == R.id.nav_home || itemId == R.id.nav_all_songs) {
-                showDestination(itemId);
-                return true;
-            }
-            if (itemId == R.id.nav_about) {
-                showAboutDialog();
-                return true;
-            }
-            if (itemId == R.id.nav_settings) {
-                startActivity(new Intent(this, SettingsActivity.class));
-                return true;
-            }
-            return false;
-        });
+    }
+
+    @Override public boolean onCreateOptionsMenu(Menu menu) {
+        getMenuInflater().inflate(R.menu.main_menu, menu);
+        return true;
+    }
+
+    @Override public boolean onOptionsItemSelected(MenuItem item) {
+        if (item.getItemId() == R.id.action_about) {
+            showAboutDialog();
+            return true;
+        }
+        if (item.getItemId() == R.id.action_settings) {
+            startActivity(new Intent(this, SettingsActivity.class));
+            return true;
+        }
+        return super.onOptionsItemSelected(item);
     }
 
     private void setupPlaylistList() {
@@ -159,11 +143,7 @@ public final class MainActivity extends NavigationActivity {
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
-                if (binding.drawerLayout.isDrawerOpen(GravityCompat.START)) {
-                    binding.drawerLayout.closeDrawer(GravityCompat.START);
-                } else {
-                    finish();
-                }
+                finish();
             }
         });
     }
@@ -371,7 +351,7 @@ public final class MainActivity extends NavigationActivity {
     }
 
     /** Bind searchable local audio independently of playlist-source selection.
-     * Song taps resolve asynchronously before Android selects the playback app.
+     * Song taps start the native service with the displayed results as its queue.
      */
     private void setupLibrarySongs() {
         LibrarySongsContent.bind(binding.allSongsLibrary, this, librarySongs, false, librarySongs::play);
@@ -385,7 +365,7 @@ public final class MainActivity extends NavigationActivity {
         showDestination(downloads ? R.id.nav_downloads : R.id.nav_home);
     }
 
-    /** Keep drawer and bottom navigation synchronized without changing playlist mode.
+    /** Switch bottom-navigation content without changing playlist mode.
      * Hidden song search state is retained; visible library rows refresh on entry.
      */
     private void showDestination(int destination) {
@@ -396,10 +376,10 @@ public final class MainActivity extends NavigationActivity {
                     .hideSoftInputFromWindow(binding.getRoot().getWindowToken(), 0);
         }
         selectedDestination = destination;
+        binding.toolbar.setVisibility(destination == R.id.nav_home ? View.VISIBLE : View.GONE);
         binding.playlistsContent.setVisibility(destination == R.id.nav_home ? View.VISIBLE : View.GONE);
         binding.downloadsContent.setVisibility(destination == R.id.nav_downloads ? View.VISIBLE : View.GONE);
         binding.allSongsContent.setVisibility(destination == R.id.nav_all_songs ? View.VISIBLE : View.GONE);
-        binding.navigationView.setCheckedItem(destination);
         selectNavigationDestination(destination);
         if (destination == R.id.nav_all_songs
                 && getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED)) {
@@ -516,12 +496,6 @@ public final class MainActivity extends NavigationActivity {
             Snackbar.make(binding.downloadsContent, R.string.library_not_configured, Snackbar.LENGTH_LONG)
                     .setAction(R.string.choose_directory, view -> launchDirectoryPicker()).show();
         }
-    }
-
-    @Override
-    public void onConfigurationChanged(@NonNull Configuration newConfig) {
-        super.onConfigurationChanged(newConfig);
-        drawerToggle.onConfigurationChanged(newConfig);
     }
 
 }

@@ -9,7 +9,8 @@ import java.util.regex.Pattern;
 public final class ImportFailure extends IOException {
     public enum Code {
         NO_MATCH, INVALID_SOURCE, AUTH_REQUIRED, ACCESS_DENIED, RATE_LIMITED,
-        TRANSIENT, FILE_LOCKED, TOOL_MISSING, INVALID_INPUT, STORAGE, SOURCE_UNAVAILABLE, UNKNOWN;
+        TRANSIENT, FILE_LOCKED, TOOL_MISSING, INVALID_INPUT, STORAGE, SOURCE_UNAVAILABLE,
+        SOURCE_FORMAT_CHANGED, SOURCE_INCOMPLETE, UNKNOWN;
 
         public String value() {
             return name().toLowerCase(Locale.ROOT);
@@ -30,6 +31,14 @@ public final class ImportFailure extends IOException {
 
     public static ImportFailure sourceUnavailable(String safeMessage) {
         return new ImportFailure(Code.SOURCE_UNAVAILABLE, -1, safeMessage);
+    }
+
+    public static ImportFailure sourceFormatChanged(String safeMessage) {
+        return new ImportFailure(Code.SOURCE_FORMAT_CHANGED, -1, safeMessage);
+    }
+
+    public static ImportFailure sourceIncomplete(String safeMessage) {
+        return new ImportFailure(Code.SOURCE_INCOMPLETE, -1, safeMessage);
     }
 
     /** Translate extractor/process errors without persisting raw command output.

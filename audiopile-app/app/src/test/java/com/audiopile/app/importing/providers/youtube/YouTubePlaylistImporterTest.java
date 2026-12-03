@@ -5,6 +5,8 @@ import com.audiopile.app.importing.Playlist;
 import com.audiopile.app.importing.RemotePlaylist;
 import com.audiopile.app.importing.SongRetryHandler;
 import org.junit.Test;
+import org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException;
+import org.schabi.newpipe.extractor.exceptions.ParsingException;
 import org.schabi.newpipe.extractor.stream.StreamInfoItem;
 import org.schabi.newpipe.extractor.stream.StreamType;
 import java.util.Arrays;
@@ -70,6 +72,15 @@ public class YouTubePlaylistImporterTest {
         assertThrows(ImportFailure.class, () -> page(new Playlist(URL), 0, video(FIRST)));
         assertThrows(ImportFailure.class, () -> NewPipePlaylistMetadata.adapt(
                 new Playlist(URL), "", 1, List.of(video(FIRST)), true));
+    }
+
+    @Test public void unreadableTrackPagesFailOnlyWithStructuralParsingEvidence() throws Exception {
+        ParsingException broken = new ParsingException("Unexpected track data");
+        assertEquals(ImportFailure.Code.SOURCE_FORMAT_CHANGED, assertThrows(ImportFailure.class,
+                () -> NewPipeClient.requireReadableTracks(2, List.of(), List.of(broken))).code());
+        NewPipeClient.requireReadableTracks(0, List.of(), List.of(broken));
+        NewPipeClient.requireReadableTracks(2, List.of(video(FIRST)), List.of(broken));
+        NewPipeClient.requireReadableTracks(2, List.of(), List.of(new ContentNotAvailableException("Private")));
     }
 
     @Test public void cancellationBeforeAndDuringMetadataReadingPropagates() {

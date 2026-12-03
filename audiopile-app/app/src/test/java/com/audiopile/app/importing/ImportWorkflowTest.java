@@ -200,6 +200,31 @@ public class ImportWorkflowTest {
         }
     }
 
+    @Test public void formatFailureDoesNotRetryOrAppendTracksToAnExistingPlaylist() throws Exception {
+        try (CatalogStore store = new CsvCatalogStore(new MemoryFiles())) {
+            CatalogPlaylist existing = new CatalogPlaylist(URL, "Existing", "", true, 1, 0);
+            CatalogSong song = CatalogSong.pending("existing", URL, FIRST);
+            store.putPlaylist(existing);
+            store.putSong(song);
+            java.util.concurrent.atomic.AtomicInteger reads = new java.util.concurrent.atomic.AtomicInteger();
+            PlaylistImport importer = (playlist, stop) -> {
+                reads.incrementAndGet();
+                throw ImportFailure.sourceFormatChanged("The source data could not be parsed.");
+            };
+            FakeLibrary library = new FakeLibrary();
+            FakeDownloader downloader = new FakeDownloader();
+            ImportWorkflow workflow = new ImportWorkflow(store, importer, downloader, library,
+                    new SongRetryHandler(delay -> {}), () -> {}, progress -> {}, new ImportMetrics("format"));
+            ImportFailure failure = assertThrows(ImportFailure.class, () -> workflow.run(URL, false));
+            assertEquals(ImportFailure.Code.SOURCE_FORMAT_CHANGED, failure.code());
+            assertEquals(1, reads.get());
+            assertEquals(0, downloader.downloads);
+            assertEquals(existing, store.playlist(URL));
+            assertEquals(List.of(song), store.songs(URL));
+            assertEquals(1, library.exports);
+        }
+    }
+
     @Test public void cancellationRetainsItsCauseWhenMandatoryPublicationAlsoFails() throws Exception {
         try (CatalogStore store = new CsvCatalogStore(new MemoryFiles())) {
             FakeLibrary library = new FakeLibrary();

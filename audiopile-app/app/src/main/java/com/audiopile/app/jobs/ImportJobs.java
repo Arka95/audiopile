@@ -10,6 +10,7 @@ import androidx.work.NetworkType;
 import androidx.work.OneTimeWorkRequest;
 import androidx.work.WorkInfo;
 import androidx.work.WorkManager;
+import com.audiopile.app.importing.ImportFailure;
 import com.audiopile.app.importing.Playlist;
 import com.audiopile.app.importing.ImportIds;
 
@@ -95,6 +96,9 @@ public final class ImportJobs {
     }
 
     public static boolean hasImportedSongs(WorkInfo job) {
+        String error = job.getOutputData().getString("error_code");
+        if (ImportFailure.Code.SOURCE_FORMAT_CHANGED.value().equals(error)
+                || ImportFailure.Code.SOURCE_INCOMPLETE.value().equals(error)) return false;
         String name = job.getOutputData().getString("name");
         return name != null && !name.isBlank() && job.getOutputData().getInt("total", 0) > 0;
     }

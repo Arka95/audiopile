@@ -10,6 +10,7 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import com.audiopile.app.R;
 import com.audiopile.app.data.model.LibraryTrack;
 import com.audiopile.app.databinding.ContentLibrarySongsBinding;
+import com.google.android.material.snackbar.Snackbar;
 
 import java.util.List;
 import java.util.function.Consumer;
@@ -25,8 +26,16 @@ public final class LibrarySongsContent {
                             LibrarySongsViewModel model, boolean selectable,
                             Consumer<LibraryTrack> onClick) {
         LibraryTrackAdapter adapter = new LibraryTrackAdapter(selectable, onClick,
-                (track, action) -> SongFileActions.request(binding.getRoot().getContext(), model,
-                        action, track.getRelativePlaylistPath(), track.getDisplayName()));
+                (track, action) -> {
+                    if (action == LocalSongMenu.Action.ADD_TO_QUEUE) {
+                        if (model.addToQueue(track)) {
+                            Snackbar.make(binding.getRoot(), R.string.song_added_to_queue, Snackbar.LENGTH_SHORT).show();
+                        }
+                    } else {
+                        SongFileActions.request(binding.getRoot().getContext(), model,
+                                action, track.getRelativePlaylistPath(), track.getDisplayName());
+                    }
+                });
         binding.songList.setLayoutManager(new LinearLayoutManager(binding.getRoot().getContext()));
         binding.songList.setAdapter(adapter);
         ((com.audiopile.app.AudiopileApplication) binding.getRoot().getContext().getApplicationContext())

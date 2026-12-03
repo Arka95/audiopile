@@ -82,8 +82,16 @@ public final class LocalArtworkLoader {
     }
 
     public void load(ImageView view, String path, String fileVersion) {
+        load(view, path, fileVersion, 48);
+    }
+
+    public void loadLarge(ImageView view, String path) {
+        load(view, path, "", 256);
+    }
+
+    private void load(ImageView view, String path, String fileVersion, int sizeDp) {
         var root = preferences.getLibraryRoot();
-        int pixels = Math.max(1, Math.round(48 * view.getResources().getDisplayMetrics().density));
+        int pixels = Math.max(1, Math.min(768, Math.round(sizeDp * view.getResources().getDisplayMetrics().density)));
         Key key = root == null ? null : new Key(root.toString(), path, pixels, revision, fileVersion);
         if (key != null && key.equals(view.getTag())) return;
         cancel(view);

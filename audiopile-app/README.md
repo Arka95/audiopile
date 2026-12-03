@@ -4,7 +4,7 @@
 
 Audiopile is a playlist-first Android library manager. Import public Amazon
 Music, Apple Music, Spotify and YouTube Music playlists, edit local M3U playlists,
-and open the same portable library in a compatible music player.
+and play local songs with background audio and system media controls.
 
 ## Quick start
 
@@ -26,12 +26,13 @@ device connected and USB debugging enabled, install or update it:
 adb install -r app\build\outputs\apk\debug\app-debug.apk
 ```
 
-1. Open **Settings > Library location**, tap **Allow folder access**, and select
+1. Open **Settings > Library location**, tap **Choose**, and select
    or create `Internal storage/Audiopile`.
 2. Open **Downloads**, tap **+**, and paste a public playlist link. You can also
    share a link to Audiopile from a supported music app.
 3. Follow the import in **Downloads**. Open **Playlists** to browse the result;
-   tap a local song to open it in your Android music player.
+   tap a local song to play it in Audiopile. The mini-player stays above bottom
+   navigation; tap it for Now Playing, seeking and queue controls.
 4. Open **All Songs** to search the Music folder. The **Add songs** picker
    also supports search and keeps selections when you change the query.
 

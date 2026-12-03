@@ -23,7 +23,9 @@ gradle :app:assembleDebug :app:lintDebug
 
 For a new playlist provider, add its URL detection to `PlaylistType`, implement
 and register a `PlaylistImporter` in `AudiopileApplication`, and add provider
-labels/icons where applicable. Add offline adapter and workflow tests for
+labels/icons where applicable. Raise `ImportFailure.sourceFormatChanged` when
+recognizable provider data cannot be parsed; distinguish unavailable content
+and known incomplete lists. Add offline adapter and workflow tests for
 metadata, identity, partial results and failure behavior. See
 [Validation](#validation) for device-only checks and their prerequisites.
 
@@ -37,17 +39,19 @@ metadata, identity, partial results and failure behavior. See
 | `data/catalog` | Shared column contract and interchangeable SQLite/CSV repositories |
 | `data/storage` | SAF lifecycle, tracker/M3U mutations, remote catalog browsing and individual playlist actions |
 | `jobs` | Independent WorkManager requests, foreground lifecycle, cancellation and safe progress/metrics |
+| `playback` | Immutable song queues, shared MediaController connection, lifecycle observation and MediaSessionService-owned audio |
+| `ui/playback` | Navigation mini-player, Now Playing and live queue editing |
 | `ui` | Lifecycle-observed playlists/jobs, sharing intake and settings |
 
 ### UI and local actions
 
 | Area | Responsibility and behavior |
 |---|---|
-| Navigation | `NavigationActivity` owns the pinned shell and IME insets. Playlists, All Songs and Downloads share destination state across the drawer and bottom navigation. |
+| Navigation | `NavigationActivity` owns the pinned shell and IME insets. Bottom navigation switches between Playlists, All Songs and Downloads. The global header appears only on Playlists home; its drawer contains Settings and About. |
 | Song browsing | `LibrarySongsContent` and `LibrarySongsViewModel` share an SQLite-indexed SAF library and case-insensitive search. Cached rows display immediately; background reconciliation reads tags only for changed files, prunes removed paths and preserves picker selections until refresh completes. |
 | Song rows and reordering | Both local adapters bind `item_song`; selection, numbering and membership controls vary by screen. A playlist-only `ItemTouchHelper` handles long-press dragging, animated elevation and standard drag-start haptics; footer rows cannot drag. |
 | Artwork | `LocalArtworkLoader` uses an 8 MiB bitmap/miss LRU, a 32 MiB/512-file disk-thumbnail cache, two workers and a bounded queue. Cache keys follow the persistent library generation; recycled rows cancel obsolete requests. |
-| File actions | `SongFileActions` resolves playback, share and folder URIs off-thread. Playback uses `ACTION_VIEW`; audio intents grant temporary read access. |
+| File actions | `SongFileActions` coordinates sharing, folder access and deletion. Song taps use native playback; external share intents grant temporary read access. |
 | Playlist actions | `PlaylistActionsViewModel` and `PlaylistActions` coordinate sync and deletion. Local sync resolves the linked source; unfinished jobs prevent deletion. |
 | Song deletion | `SongDeletion` stages removal from all local M3Us, clears catalog and tracker checkpoints, then deletes the audio. Failure attempts to restore prior state; remote membership remains for resync. |
 | Settings | `ui/settings` owns library, backend, parallelism and audio preferences. Catalog migration and root changes use the import lock and active-job guards. |
@@ -74,6 +78,55 @@ imports and comes from JitPack. Java 17 and NIO desugaring support API 26+.
 The extractor version is compiled into BuildConfig. Its license is
 [GPL-3.0-or-later](https://github.com/TeamNewPipe/NewPipeExtractor/blob/v0.27.1/LICENSE).
 
+### Native playback
+
+| Input | Boundary / operation | Output |
+|---|---|---|
+| Visible library results or local playlist entries | `PlaybackQueue` snapshots order and the selected occurrence; `PlaybackConnection` creates local MediaItems. | A service-owned queue, independent of screen/search changes |
+| Queued local path and captured root | `PlaybackService` resolves one SAF URI on the player's I/O thread through `PlaylistRepository.resolveAudio(root, path)`. No queue-wide document scan. | A local audio source, or a confined file-access error |
+| Media3 player/session | The service owns ExoPlayer, audio focus, noisy-device handling and a playback wake lock. MediaSessionService publishes notification and lock-screen controls. | Background playback with Android media controls |
+| Visible activity | `PlaybackObserver` attaches listeners and position ticks while started; shared controls render the same service state. | Persistent mini-player or expanded Now Playing |
+| Queue edit | The dialog traverses shuffle order and resolves stable occurrence IDs before changes. ItemTouchHelper supports lifted hold-and-drag with shuffle off and left-swipe removal; song selection gives light haptic feedback; full refreshes wait for gestures to finish. | Immediate timeline changes without playlist-file mutation |
+| Add to Queue | Song menus create a unique media occurrence and append it to the existing session queue; an empty queue starts the selected song. | Current playback continues uninterrupted |
+| Add to playlist | `AddToPlaylistViewModel` captures song/root, lists local destinations off-thread, then checks the root and pending imports under the library configuration lock before using the existing M3U writer. | Deduplicated membership in the selected local playlist |
+
+Media3 ExoPlayer and Session 1.5.1 are compatible with the project's SDK 35 /
+Android 8 baseline. A single application-scoped controller survives navigation;
+the service releases its player/session when an inactive task is dismissed.
+Controllers are limited to the application UID or Android-trusted clients.
+Process-death queue restoration is not configured. Artwork uses the existing bounded thumbnail
+cache with separate row/full-player sizes; embedded media metadata supplies
+system artwork when available. The Now Playing menu retains an external-player
+handoff for formats the native backend cannot decode.
+Expanded playback has its own dark, green-accented activity theme and does not
+use the app's navigation shell; Android's system bars remain visible.
+Artwork and metadata retain stable geometry across song changes. Buffering
+and file errors overlay the cover instead of inserting rows;
+the title reserves two lines and artist/time labels keep their line heights.
+`PlayerLayoutTest` checks these anchors across loading/error/metadata changes
+in portrait and short landscape layouts without audio or file access.
+`PlaybackGesture` isolates axis locking, deliberate horizontal-swipe thresholds
+and artwork-height-relative volume-step math from Android. `NowPlayingGestures`
+binds only artwork touches to media-stream volume and transport; the seek bar
+and buttons retain their own gestures. Volume changes pass `FLAG_SHOW_UI` so Android shows
+its standard volume panel.
+Share and external-player actions resolve against the captured root. The home
+toolbar is shown only for the playlist destination; settings and About are
+toolbar actions, with no navigation drawer. Settings opens as a standalone
+activity without the bottom navigation or mini-player. Android retains control
+over system media-player sizing and progress placement.
+
+Offline queue/gesture tests cover selected rows, search-result order, repeated playlist
+occurrences, immutable snapshots, transport direction, volume-step precision,
+axis locking and volume bounds without audio hardware. Foreground-service lifetime,
+audio focus, headset controls and lock-screen playback require on-device checks;
+unit tests do not execute audio or contact music providers.
+The opt-in `NativePlaybackTest` exercises expanded/mini-player navigation,
+duplicate-occurrence drag/swipe gestures during a playback transition, and
+background transport against existing local audio without editing library files.
+`PlayerLibraryActionsTest` checks stale-library rejection before share,
+external-player or playlist actions can access a file.
+
 ## Playlist providers and canonical metadata
 
 `Playlist` detects provider type without network access. `PlaylistImporter`
@@ -85,7 +138,7 @@ See [Setup and contribution](#setup-and-contribution) to add a provider.
 
 | Input | Adapter / transformation | Output |
 |---|---|---|
-| Public Amazon playlist | `AmazonPlaylistImporter` collects rendered virtual rows in an owned WebView. | Audiopile playlist and ordered tracks |
+| Public Amazon playlist | `AmazonPlaylistImporter` collects rendered virtual rows in an owned WebView and verifies the advertised count. | Audiopile playlist and ordered tracks, or an incomplete-source failure |
 | Public Apple Music playlist | `AppleMusicPlaylistImporter` receives a `PlaylistPageReader`; `ApplePlaylistMetadata` selects the requested playlist's embedded server-data sections, excluding recommendations and rejecting known count mismatches. | The same Audiopile records |
 | Public Spotify playlist | `SpotifyPlaylistImporter` reads the requested entity's base64 `initialState`, adapting V2/V3 metadata. A same-playlist embed expands a preview when its ordered prefix and count are consistent. | The same records, retaining the reported total and marking capped lists as partial |
 | Public YouTube/Music playlist | `YouTubePlaylistImporter` receives a typed `PlaylistImport` backed by `NewPipeClient`. Available pages are followed; `NewPipePlaylistMetadata` preserves occurrences, uploader attribution and native ID case, skipping invalid/private/deleted entries. | The same records, retaining known source totals and marking incomplete or unknown totals unverified |
@@ -96,9 +149,18 @@ See [Setup and contribution](#setup-and-contribution) to add a provider.
 | Track identity | Amazon IDs remain unchanged; Apple IDs use `apple:`. Spotify and YouTube IDs use provider prefixes and lowercase hex-encoded native bytes to preserve case. Provider IDs are not interchangeable recording IDs. |
 | Track fields | Source ID, title, artist, album, position, duration and source URL are provider-independent. |
 | Artwork references | Song and playlist URLs retain source attribution. Optional CSV columns and SQLite v3 round-trip them without changing identity, filename signatures or checkpoints. |
-| Amazon rows | Legacy and React layouts are covered by isolated WebView fixtures. React `trackRef` rows are scoped to the current playlist. |
-| YouTube continuation | Pages are followed without an app-imposed cap. Missing pages or entries produce partial results; source video is tried before fallback matching. |
-| Spotify preview | The largest consistent page/embed result retains the reported total. An unavailable embed leaves the preview usable; cancellation propagates. Embed-only tracks may lack album metadata. |
+| Amazon rows | Legacy and React layouts are covered by isolated WebView fixtures. React `trackRef` rows are scoped to the current playlist. A recognized header with advertised or candidate tracks but no readable rows indicates a possible format change. |
+| YouTube continuation | Pages are followed without an app-imposed cap. Unavailable pages or entries produce partial results; structural NewPipe parsing failures stop the job. Source video is tried before fallback matching. |
+| Spotify preview | The largest consistent page/embed result retains the reported total. An unavailable or inconsistent embed leaves the preview usable; a malformed embed schema fails the import. Embed-only tracks may lack album metadata. |
+
+Recognizable but incompatible playlist data raises `source_format_changed` and
+fails the job before new tracks are added or downloaded. The Downloads tile says
+the format *may* have changed; the cause is not certain. Missing or inaccessible
+pages remain separate. Known incomplete Amazon and Apple lists raise
+`source_incomplete`; Spotify caps and unavailable YouTube entries retain their
+existing partial behavior. Playlist extraction failures are not automatically
+retried; manual retry reads the source again. Some layout changes cannot be
+identified when the page contains no recognizable playlist evidence.
 
 `HttpPlaylistPageReader` owns bounded transport and cleanup; adapters supply
 redirect rules. Spotify's authenticated API is not configured.
@@ -236,8 +298,9 @@ Workers use foreground `dataSync` notifications and cancel their own
 connections and extraction threads. Amazon WebViews run on the main looper;
 the waiting worker stays off-thread. The library requires a SAF grant.
 
-Per-run diagnostics retain at most 20 records with safe outcomes, timing,
-preferences and peak concurrency. Action spans are not additive wall time.
+Import timing remains in memory for the active job and is not exported into the
+user's library folder. Old app-generated `import-<UUID>.metrics.json` files are
+removed on the next local-playlist refresh.
 
 ## Validation
 

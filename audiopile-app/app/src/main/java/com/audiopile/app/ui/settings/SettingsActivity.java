@@ -7,6 +7,7 @@ import android.view.View;
 
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.appcompat.app.AppCompatActivity;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.work.WorkManager;
 
@@ -19,13 +20,13 @@ import com.audiopile.app.importing.DownloadBatches;
 import com.audiopile.app.importing.audio.AudioFormat;
 import com.audiopile.app.importing.audio.AudioSettings;
 import com.audiopile.app.jobs.ImportJobs;
-import com.audiopile.app.ui.common.NavigationActivity;
+import com.audiopile.app.ui.common.ScreenInsets;
 import com.google.android.material.snackbar.Snackbar;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import java.text.NumberFormat;
 
 /** Dedicated library, catalog and download configuration with active-job protection. */
-public final class SettingsActivity extends NavigationActivity {
+public final class SettingsActivity extends AppCompatActivity {
     private ActivitySettingsBinding binding;
     private SettingsViewModel viewModel;
     private LibraryPreferences preferences;
@@ -38,6 +39,7 @@ public final class SettingsActivity extends NavigationActivity {
         super.onCreate(savedInstanceState);
         binding = ActivitySettingsBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
+        ScreenInsets.apply(getWindow(), binding.getRoot());
         preferences = new LibraryPreferences(this);
         viewModel = new ViewModelProvider(this).get(SettingsViewModel.class);
         binding.toolbar.setNavigationOnClickListener(view -> getOnBackPressedDispatcher().onBackPressed());
@@ -68,12 +70,12 @@ public final class SettingsActivity extends NavigationActivity {
         AudiopileApplication app = (AudiopileApplication) getApplication();
         binding.directoryStatus.setText(configured ? getString(R.string.library_configured,
                 app.getPlaylistRepository().getLibraryDisplayName()) : getString(R.string.library_not_configured));
-        binding.chooseDirectoryButton.setText(configured ? R.string.change_directory : R.string.choose_directory);
+        binding.chooseDirectoryButton.setText(configured ? R.string.change_directory : R.string.choose_folder);
         binding.chooseDirectoryButton.setEnabled(jobsLoaded && !viewModel.isChangingSettings()
                 && (!configured || !unfinishedJobs));
         binding.backendButton.setEnabled(jobsLoaded && !unfinishedJobs && !viewModel.isChangingSettings());
         binding.backendButton.setText(preferences.getBackend() == CatalogStores.Backend.SQLITE
-                ? R.string.backend_sqlite : R.string.backend_csv);
+                ? R.string.backend_sqlite_short : R.string.backend_csv_short);
         binding.parallelButton.setText(NumberFormat.getIntegerInstance().format(preferences.getMaxParallelDownloads()));
         AudioSettings audio = preferences.getAudioSettings();
         binding.preferredFormatDropdown.setText(audioFormatLabel(audio.format()), false);

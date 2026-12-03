@@ -33,16 +33,19 @@ public final class SpotifyPlaylistMetadata {
         try {
             JSONObject state = new JSONObject(new String(Base64.getDecoder().decode(
                     script(html, "initialState").strip()), StandardCharsets.UTF_8));
-            JSONObject playlist = state.getJSONObject("entities").getJSONObject("items")
-                    .getJSONObject(SpotifyLinks.playlistUri(normalized));
+            JSONObject entities = state.getJSONObject("entities").getJSONObject("items");
+            JSONObject playlist = entities.optJSONObject(SpotifyLinks.playlistUri(normalized));
+            if (playlist == null) {
+                throw ImportFailure.sourceUnavailable("The Spotify playlist metadata is unavailable.");
+            }
             if (!SpotifyLinks.playlistUri(normalized).equals(playlist.getString("uri"))) {
-                throw new IllegalArgumentException("The Spotify playlist identity changed.");
+                throw ImportFailure.sourceUnavailable("The Spotify playlist identity does not match.");
             }
             JSONObject content = playlist.getJSONObject("content");
             JSONArray items = content.getJSONArray("items");
             int total = content.getInt("totalCount");
             if (total < 0 || total > MAX_TRACKS || items.length() > total) {
-                throw new IllegalArgumentException("The Spotify playlist count is invalid.");
+                throw ImportFailure.sourceIncomplete("The Spotify playlist count is inconsistent.");
             }
             List<RemoteTrack> tracks = new ArrayList<>();
             for (int index = 0; index < items.length(); index++) {
@@ -53,7 +56,7 @@ public final class SpotifyPlaylistMetadata {
             return new RemotePlaylist(normalized, playlist.getString("name"), tracks,
                     tracks.size() == total && !more, total, artwork(playlist));
         } catch (JSONException | IllegalArgumentException exception) {
-            throw ImportFailure.sourceUnavailable("The public Spotify playlist metadata is invalid or unavailable.");
+            throw ImportFailure.sourceFormatChanged("The public Spotify playlist data could not be parsed.");
         }
     }
 
@@ -94,7 +97,9 @@ public final class SpotifyPlaylistMetadata {
             return new RemotePlaylist(preview.source(), preview.name(), tracks,
                     tracks.size() == preview.expectedCount(), preview.expectedCount(),
                     cover.isBlank() ? preview.artworkUrl() : cover);
-        } catch (JSONException | IllegalArgumentException exception) {
+        } catch (JSONException exception) {
+            throw ImportFailure.sourceFormatChanged("The public Spotify embed data could not be parsed.");
+        } catch (IllegalArgumentException exception) {
             throw ImportFailure.sourceUnavailable("The public Spotify embed metadata is invalid or unavailable.");
         }
     }

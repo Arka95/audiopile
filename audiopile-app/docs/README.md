@@ -32,10 +32,47 @@ initially use the top search result. Check the recording if accuracy matters.
 ## Find songs
 
 Open **All Songs** to browse the Music folder. Search matches names and paths
-without regard to case. Tap a song to open it in your music player.
+without regard to case. Tap a song to play it in Audiopile.
 
 Song rows show embedded artwork or the Audiopile icon. Bottom navigation stays
 pinned on playlist, song-picker and Settings screens.
+The Audiopile header and drawer button appear on the Playlists home screen;
+All Songs and Downloads use that space for their content.
+The drawer contains Settings and About; bottom navigation switches between
+Playlists, All Songs and Downloads.
+
+## Play music
+
+| Input | Playback behavior | Result |
+|---|---|---|
+| Song in All Songs | Starts the tapped song and queues the displayed search results in order. | Background audio and a mini-player above bottom navigation |
+| Song in a local playlist | Starts at the tapped occurrence, retaining duplicate songs and the current playlist order. | A separate playback queue; queue edits leave the M3U unchanged |
+| Mini-player | Previous, play/pause or next; tap its artwork or song details to expand. | Full-screen Now Playing with square artwork, seek, previous/next, shuffle and repeat |
+| Play queue | Hold and drag to rearrange with shuffle off; swipe left to remove. Tap a song to jump to it with a light haptic response. TalkBack exposes equivalent accessibility actions. | The active service queue updates immediately |
+| Notification, lock screen or headset | Uses Android media-session controls without reopening a song in another app. | Playback continues while browsing or with the screen locked |
+
+Repeat cycles through off, all songs and the current song. Unplugging headphones pauses audio;
+Android audio focus handles interruptions from calls and other media apps.
+Missing or unsupported files display a playback error and can be skipped.
+Use **Now Playing > menu > Open in another player** for formats requiring a
+different player, such as WMA, APE or DSF.
+The queue survives activity navigation and recreation while the service is alive;
+it is not restored after force-stop or process termination.
+
+Expanded Now Playing uses a dedicated activity without the app's bottom navigation;
+Android's system navigation bar remains visible. Its
+bottom actions share the current audio file, open the queue, or offer
+**Options > Add to Queue** and **Add to playlist**. Queue additions append
+without interrupting the current song. Choose an existing local playlist to
+append it; playback continues, and existing membership is not duplicated.
+Swipe left over the artwork for the previous song, or right for the next.
+Drag upward or downward over the artwork to adjust device media volume; Android shows its
+standard volume panel. One visible artwork-height of travel spans the volume range;
+shorter drags change individual system-volume steps. The first drag direction
+locks the gesture to either skipping or volume; the seek bar remains independent.
+The mini-player has equally sized previous, play/pause and next controls with a
+thin green progress line along its top edge. Android draws the lock-screen and
+notification-shade player, including its button sizes and timeline width.
 
 Inside a local playlist, **Add songs** opens the same searchable library with
 checkboxes. Selected songs stay selected when hidden by another search. Use
@@ -52,7 +89,8 @@ feedback marks drag start when enabled in the phone's settings.
 
 | Song action | Result |
 |---|---|
-| Tap, share or open folder | Opens the local file in a compatible app. |
+| Tap | Starts native playback. |
+| Share or open folder | Opens the corresponding Android share or folder action. |
 | Remove from playlist | Removes the selected occurrence only. |
 | Delete | After confirmation, deletes the audio and removes all occurrences from local playlists. Checkpoints are cleared; a remote sync can download it again. |
 
@@ -84,7 +122,7 @@ AAC is repackaged into M4A without re-encoding. WebM retains text tags without
 embedded artwork. Missing artwork does not fail a song.
 
 The song picker recognizes MP3, M4A, WebM, AAC, FLAC, WAV, OGG, OPUS, WMA,
-ALAC, APE and DSF; playback depends on the selected player. New imports use
+ALAC, APE and DSF; native playback support depends on Media3 and device decoders. New imports use
 M4A or WebM with title, artist, album and source attribution. Existing MP3
 ID3v2.3/v2.4 tags are readable.
 

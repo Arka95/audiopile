@@ -67,6 +67,8 @@ public final class AmazonPlaylistImporter extends PlaylistImporter {
               }));
               const headline = document.querySelector('[data-testid="PageHeaderMetadata_Headline"]');
               const playlistId = location.pathname.split('/').filter(Boolean).pop();
+              const candidateRows = document.querySelectorAll(
+                'music-image-row, [data-testid="ListItem"]').length;
               let name = headline?.textContent.trim() || '';
               let total = document.querySelector(
                 '[data-testid="PageHeaderMetadata_TertiaryBox_TrackCount"]')?.textContent.trim() || '';
@@ -104,6 +106,7 @@ public final class AmazonPlaylistImporter extends PlaylistImporter {
               const ready = legacyReady || (!!headline &&
                 (modernRows.length > 0 || /^0\\s+(songs?|tracks?)\\b/i.test(total)));
               return JSON.stringify({ready, rows, title: document.title,
+                playlistHeader: !!(h || headline), candidateRows,
                 name: h?.getAttribute('headline') || name,
                 artwork: h?.getAttribute('image-src') ||
                   document.querySelector('[data-testid="Tile_ImageBackground"] img')?.src || '',
@@ -282,7 +285,7 @@ public final class AmazonPlaylistImporter extends PlaylistImporter {
             }
             long now = SystemClock.uptimeMillis();
             if (now >= deadline || (!settled && now - started >= CONTENT_TIMEOUT_MS)) {
-                finish(null, unavailable("The public playlist content did not become ready."));
+                finish(null, collector.timeoutFailure());
                 return;
             }
             if (!loaded) {
@@ -303,6 +306,7 @@ public final class AmazonPlaylistImporter extends PlaylistImporter {
             try {
                 Object decoded = new JSONTokener(encoded).nextValue();
                 JSONObject snapshot = new JSONObject(String.valueOf(decoded));
+                collector.observe(snapshot);
                 if (!snapshot.optBoolean("ready")) {
                     main.postDelayed(this::poll, 750);
                     return;
@@ -321,13 +325,18 @@ public final class AmazonPlaylistImporter extends PlaylistImporter {
                     stable = !"true".equals(moved) && collector.size() == before ? stable + 1 : 0;
                     scrolls++;
                     if (stable >= 4 || scrolls >= MAX_SCROLLS) {
-                        finish(collector.playlist(scrolls >= MAX_SCROLLS), null);
+                        try {
+                            finish(collector.playlist(scrolls >= MAX_SCROLLS), null);
+                        } catch (ImportFailure failure) {
+                            finish(null, failure);
+                        }
                     } else {
                         main.postDelayed(this::poll, 750);
                     }
                 });
             } catch (Exception exception) {
-                finish(null, unavailable("The public playlist rows could not be read."));
+                finish(null, exception instanceof ImportFailure ? exception
+                        : unavailable("The public playlist rows could not be read."));
             }
         }
 
@@ -374,6 +383,7 @@ public final class AmazonPlaylistImporter extends PlaylistImporter {
         private String name = "";
         private String artwork = "";
         private int expected = -1;
+        private boolean trackEvidence;
 
         Collector(String url) {
             this.url = url;
@@ -383,7 +393,16 @@ public final class AmazonPlaylistImporter extends PlaylistImporter {
             return rows.size();
         }
 
+        void observe(JSONObject snapshot) {
+            int count = advertisedCount(snapshot);
+            if (snapshot.optBoolean("playlistHeader")
+                    && (count > 0 || (count < 0 && snapshot.optInt("candidateRows") > 0))) {
+                trackEvidence = true;
+            }
+        }
+
         void add(JSONObject snapshot) throws JSONException {
+            observe(snapshot);
             if (!snapshot.optString("artwork").isBlank()) artwork = snapshot.optString("artwork");
             String headline = snapshot.optString("name");
             if (!headline.isBlank()) {
@@ -391,10 +410,8 @@ public final class AmazonPlaylistImporter extends PlaylistImporter {
             } else if (name.isBlank()) {
                 name = snapshot.optString("title");
             }
-            Matcher count = COUNT.matcher(snapshot.optString("total"));
-            if (count.find()) {
-                expected = Integer.parseInt(count.group(1).replace(",", ""));
-            }
+            int count = advertisedCount(snapshot);
+            if (count >= 0) expected = count;
             JSONArray entries = snapshot.optJSONArray("rows");
             if (entries == null) {
                 return;
@@ -404,6 +421,9 @@ public final class AmazonPlaylistImporter extends PlaylistImporter {
                 String href = row.optString("href");
                 String id = songId(href);
                 if (id.isEmpty() && !href.matches("^/(?:albums|tracks|songs)/.*")) {
+                    continue;
+                }
+                if (row.optString("title").isBlank() || row.optString("artist").isBlank()) {
                     continue;
                 }
                 String position = row.optString("position");
@@ -425,7 +445,35 @@ public final class AmazonPlaylistImporter extends PlaylistImporter {
             }
         }
 
-        RemotePlaylist playlist(boolean capped) {
+        ImportFailure timeoutFailure() {
+            if (unreadableTracks()) {
+                return ImportFailure.sourceFormatChanged("The Amazon playlist tracks could not be read.");
+            }
+            if (!rows.isEmpty()) {
+                return ImportFailure.sourceIncomplete("The Amazon playlist could not be read completely.");
+            }
+            return unavailable("The public playlist content did not become ready.");
+        }
+
+        private boolean unreadableTracks() {
+            return rows.isEmpty() && expected != 0 && trackEvidence;
+        }
+
+        private static int advertisedCount(JSONObject snapshot) {
+            Matcher count = COUNT.matcher(snapshot.optString("total"));
+            if (!count.find()) return -1;
+            try {
+                long value = Long.parseLong(count.group(1).replace(",", ""));
+                return (int) Math.min(value, Integer.MAX_VALUE);
+            } catch (NumberFormatException ignored) {
+                return -1;
+            }
+        }
+
+        RemotePlaylist playlist(boolean capped) throws ImportFailure {
+            if (unreadableTracks()) {
+                throw ImportFailure.sourceFormatChanged("The Amazon playlist tracks could not be read.");
+            }
             List<RemoteTrack> sorted = new ArrayList<>(rows.values());
             sorted.sort(Comparator.comparingInt(RemoteTrack::position));
             List<RemoteTrack> tracks = new ArrayList<>();
@@ -434,8 +482,11 @@ public final class AmazonPlaylistImporter extends PlaylistImporter {
                         track.position() == Integer.MAX_VALUE ? tracks.size() + 1 : track.position(),
                         track.durationSeconds(), track.songUrl(), track.artworkUrl(), ""));
             }
+            if (capped || expected < 0 || expected != tracks.size()) {
+                throw ImportFailure.sourceIncomplete("The Amazon playlist could not be verified completely.");
+            }
             return new RemotePlaylist(url, name.isBlank() ? "Amazon Music playlist" : name,
-                    tracks, expected >= 0 && expected == tracks.size() && !capped, expected, artwork);
+                    tracks, true, expected, artwork);
         }
     }
 

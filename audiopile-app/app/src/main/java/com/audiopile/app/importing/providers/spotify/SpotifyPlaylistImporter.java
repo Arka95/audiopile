@@ -1,5 +1,6 @@
 package com.audiopile.app.importing.providers.spotify;
 
+import com.audiopile.app.importing.ImportFailure;
 import com.audiopile.app.importing.Playlist;
 import com.audiopile.app.importing.PlaylistImporter;
 import com.audiopile.app.importing.PlaylistPageReader;
@@ -37,6 +38,8 @@ public final class SpotifyPlaylistImporter extends PlaylistImporter {
                     pages.read(SpotifyLinks.embed(playlist.url()), cancellation));
         } catch (IOException unavailable) {
             cancellation.check();
+            if (unavailable instanceof ImportFailure failure
+                    && failure.code() == ImportFailure.Code.SOURCE_FORMAT_CHANGED) throw failure;
             return preview;
         }
     }

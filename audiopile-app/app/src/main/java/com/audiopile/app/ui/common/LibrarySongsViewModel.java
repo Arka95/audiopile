@@ -4,6 +4,7 @@ import android.app.Application;
 import android.content.ClipData;
 import android.content.Intent;
 import android.provider.DocumentsContract;
+import android.net.Uri;
 
 import androidx.annotation.NonNull;
 import androidx.core.content.ContextCompat;
@@ -16,6 +17,7 @@ import com.audiopile.app.AudiopileApplication;
 import com.audiopile.app.data.model.LibraryTrack;
 import com.audiopile.app.data.storage.PlaylistRepository;
 import com.audiopile.app.data.storage.StorageException;
+import com.audiopile.app.data.storage.LibraryPreferences;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -121,17 +123,44 @@ public final class LibrarySongsViewModel extends AndroidViewModel {
                 ? UiState.error(visible, loadError) : UiState.success(visible));
     }
 
-    /** Resolve a song's content URI off-thread and grant its player temporary access.
-     * A one-shot intent leaves default-player selection to Android.
+    /** Play the selected occurrence using the displayed library results as the native queue.
+     * The playback service retains the queue independently of this screen's lifecycle.
      */
     public void play(LibraryTrack track) {
-        performFileAction(track.getRelativePlaylistPath(), LocalSongMenu.Action.PLAY);
+        ((AudiopileApplication) getApplication()).getPlayback().play(
+                com.audiopile.app.playback.PlaybackQueue.library(songList.getVisibleTracks(), track));
+    }
+
+    /** Append a library song to the shared playback queue without replacing the active track. */
+    public boolean addToQueue(LibraryTrack track) {
+        return ((AudiopileApplication) getApplication()).getPlayback().addToQueue(
+                new com.audiopile.app.playback.PlaybackQueue.Track(track.getRelativePlaylistPath(),
+                        track.getTitle(), track.getArtist()));
     }
 
     /** Resolve or delete a confined local file without blocking the current screen.
      * File deletion updates every local playlist and its reusable download records first.
      */
     public void performFileAction(String path, LocalSongMenu.Action action) {
+        performFileAction(path, action, null);
+    }
+
+    /** Resolve a player action against its captured library rather than a newer selection.
+     * Existing song-list callers continue using the currently selected library.
+     */
+    public void performFileAction(String path, LocalSongMenu.Action action, String expectedRoot) {
+        if (action == LocalSongMenu.Action.PLAY) {
+            for (LibraryTrack track : songList.getVisibleTracks()) {
+                if (track.getRelativePlaylistPath().equals(path)) {
+                    play(track);
+                    return;
+                }
+            }
+            ((AudiopileApplication) getApplication()).getPlayback().play(
+                    com.audiopile.app.playback.PlaybackQueue.playlist(
+                            List.of(com.audiopile.app.data.model.PlaylistEntry.fromPath(path)), 0));
+            return;
+        }
         if (resolvingAudio) return;
         resolvingAudio = true;
         executor.execute(() -> {
@@ -141,17 +170,21 @@ public final class LibrarySongsViewModel extends AndroidViewModel {
                 if (action == LocalSongMenu.Action.DELETE) {
                     repository.deleteAudio(path);
                 } else {
-                    var location = repository.resolveAudio(path);
+                    if (expectedRoot != null && !expectedRoot.equals(String.valueOf(
+                            new LibraryPreferences(getApplication()).getLibraryRoot()))) {
+                        throw new StorageException(getApplication().getString(com.audiopile.app.R.string.playback_library_changed));
+                    }
+                    var location = expectedRoot == null ? repository.resolveAudio(path)
+                            : repository.resolveAudio(Uri.parse(expectedRoot), path);
                     if (action == LocalSongMenu.Action.OPEN_FOLDER) {
                         intent = new Intent(Intent.ACTION_VIEW)
                                 .setDataAndType(location.folderUri(), DocumentsContract.Document.MIME_TYPE_DIR)
                                 .putExtra(DocumentsContract.EXTRA_INITIAL_URI, location.folderUri());
                     } else {
-                        intent = action == LocalSongMenu.Action.SHARE
-                                ? new Intent(Intent.ACTION_SEND).setType(location.mimeType())
-                                        .putExtra(Intent.EXTRA_STREAM, location.audioUri())
-                                : new Intent(Intent.ACTION_VIEW)
-                                        .setDataAndType(location.audioUri(), location.mimeType());
+                        intent = action == LocalSongMenu.Action.OPEN_PLAYER
+                                ? new Intent(Intent.ACTION_VIEW).setDataAndType(location.audioUri(), location.mimeType())
+                                : new Intent(Intent.ACTION_SEND).setType(location.mimeType())
+                                        .putExtra(Intent.EXTRA_STREAM, location.audioUri());
                         intent.setClipData(ClipData.newRawUri("Audio", location.audioUri()));
                     }
                     intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);

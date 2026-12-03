@@ -71,6 +71,13 @@ public final class PlaylistRepository {
     }
 
     public synchronized List<PlaylistSummary> loadPlaylistSummaries() throws StorageException {
+        try {
+            int removed = new LibraryFiles(appContext, preferences.getLibraryRoot()).removeImportDiagnostics();
+            if (removed > 0) android.util.Log.i(
+                    "AudiopileStorage", "Removed obsolete import metric files: " + removed);
+        } catch (IOException exception) {
+            throw new StorageException("Unable to remove old import diagnostic files.", exception);
+        }
         DocumentFile playlistsDirectory = requireChildDirectory("Playlists", true);
         recoverPlaylists(playlistsDirectory);
         List<PlaylistSummary> playlists = new ArrayList<>();
@@ -260,8 +267,15 @@ public final class PlaylistRepository {
      * Share and folder intents use these content URIs rather than exposing filesystem paths.
      */
     public AudioLocation resolveAudio(String path) throws StorageException {
+        return resolveAudio(preferences.getLibraryRoot(), path);
+    }
+
+    /** Resolve playback against its captured library instead of rereading mutable preferences.
+     * Queued paths cannot switch to another library during concurrent configuration changes.
+     */
+    public AudioLocation resolveAudio(Uri root, String path) throws StorageException {
         try {
-            DocumentFile file = musicFile(path);
+            DocumentFile file = musicFile(root, path);
             DocumentFile parent = file.getParentFile();
             if (parent == null) throw new StorageException("The containing music folder is unavailable.");
             String mime = file.getType();
@@ -330,8 +344,12 @@ public final class PlaylistRepository {
     }
 
     private DocumentFile musicFile(String path) throws StorageException {
+        return musicFile(preferences.getLibraryRoot(), path);
+    }
+
+    private DocumentFile musicFile(Uri root, String path) throws StorageException {
         List<String> parts = musicSegments(path);
-        DocumentFile file = requireChildDirectory("Music", false);
+        DocumentFile file = requireChildDirectory(root, "Music", false);
         for (String part : parts) {
             file = findChildIgnoreCase(file, part);
             if (file == null) throw new StorageException("The audio file is unavailable.");
@@ -499,7 +517,10 @@ public final class PlaylistRepository {
     }
 
     private DocumentFile requireRoot() throws StorageException {
-        Uri rootUri = preferences.getLibraryRoot();
+        return requireRoot(preferences.getLibraryRoot());
+    }
+
+    private DocumentFile requireRoot(Uri rootUri) throws StorageException {
         if (rootUri == null) {
             throw new StorageException("Choose an Audiopile directory first.");
         }
@@ -512,7 +533,12 @@ public final class PlaylistRepository {
 
     private DocumentFile requireChildDirectory(String name, boolean createIfMissing)
             throws StorageException {
-        DocumentFile root = requireRoot();
+        return requireChildDirectory(preferences.getLibraryRoot(), name, createIfMissing);
+    }
+
+    private DocumentFile requireChildDirectory(Uri rootUri, String name, boolean createIfMissing)
+            throws StorageException {
+        DocumentFile root = requireRoot(rootUri);
         DocumentFile directory = findChildIgnoreCase(root, name);
         if (directory == null && createIfMissing && root.canWrite()) {
             directory = root.createDirectory(name);
