@@ -29,7 +29,12 @@
         android:padding="32dp" android:text="@string/no_library_songs"
         android:textAppearance="?attr/textAppearanceTitleMedium"
         android:textColor="@color/audiopile_outline" android:visibility="gone" />
-    <androidx.recyclerview.widget.RecyclerView android:id="@+id/song_list"
-        android:layout_width="match_parent" android:layout_height="0dp"
-        android:layout_weight="1" android:clipToPadding="false" android:padding="12dp" />
+    <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+        <androidx.recyclerview.widget.RecyclerView android:id="@+id/song_list"
+            android:layout_width="match_parent" android:layout_height="match_parent"
+            android:clipToPadding="false" android:padding="12dp" />
+        <com.audiopile.app.ui.common.NowPlayingScrollMarker android:id="@+id/now_playing_marker"
+            android:layout_width="12dp" android:layout_height="match_parent" android:layout_gravity="end"
+            android:paddingVertical="12dp" android:visibility="invisible" />
+    </FrameLayout>
 </LinearLayout>

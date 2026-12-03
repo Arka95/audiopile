@@ -32,6 +32,12 @@
                 android:maxLines="1" android:ellipsize="end"
                 android:textAppearance="@style/TextAppearance.Audiopile.Caption"
                 android:textColor="@color/audiopile_outline" />
+            <TextView android:id="@+id/usb_storage_note"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginBottom="8dp" android:visibility="gone"
+                android:drawableStart="@drawable/ic_usb_status_dot" android:drawablePadding="8dp"
+                android:gravity="center_vertical" android:text="@string/usb_storage_note"
+                android:textAppearance="@style/TextAppearance.Audiopile.Caption" />
             <TextView android:id="@+id/library_root_guidance"
                 android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:layout_marginBottom="8dp" android:maxLines="2" android:ellipsize="end"

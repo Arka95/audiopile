@@ -14,6 +14,7 @@
     <color name="audiopile_outline">#626262</color>
     <color name="audiopile_error">#B3261E</color>
     <color name="audiopile_recommendation">#EEEEEE</color>
+    <color name="audiopile_now_playing_border">#7FD9A0</color>
     <color name="audiopile_cover_start">#217A50</color>
     <color name="audiopile_cover_end">#102F29</color>
     <color name="audiopile_cover_foreground">#E4F8EC</color>

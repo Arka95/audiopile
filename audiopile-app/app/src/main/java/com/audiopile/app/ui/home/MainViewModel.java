@@ -10,6 +10,7 @@ import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
 
 import com.audiopile.app.AudiopileApplication;
+import com.audiopile.app.R;
 import com.audiopile.app.data.model.PlaylistSummary;
 import com.audiopile.app.data.storage.PlaylistRepository;
 import com.audiopile.app.data.storage.StorageException;
@@ -40,6 +41,7 @@ public final class MainViewModel extends AndroidViewModel {
     private boolean preparingSync;
     private long loadGeneration;
     private final MutableLiveData<Event<UiState<List<Playlist>>>> syncRequests = new MutableLiveData<>();
+    private final MutableLiveData<Event<String>> syncWarnings = new MutableLiveData<>();
 
     public MainViewModel(@NonNull Application application) {
         super(application);
@@ -65,6 +67,7 @@ public final class MainViewModel extends AndroidViewModel {
     public boolean isShowingRemotePlaylists() { return showingRemotePlaylists; }
     public boolean isPreparingSync() { return preparingSync; }
     public LiveData<Event<UiState<List<Playlist>>>> getSyncRequests() { return syncRequests; }
+    public LiveData<Event<String>> getSyncWarnings() { return syncWarnings; }
 
     public void selectPlaylistSource(boolean remote) {
         if (showingRemotePlaylists == remote) return;
@@ -119,16 +122,33 @@ public final class MainViewModel extends AndroidViewModel {
         syncRequests.setValue(new Event<>(UiState.loading(List.of())));
         executor.execute(() -> {
             UiState<List<Playlist>> result;
+            boolean reloadList = false;
             try {
+                AudiopileApplication app = getApplication();
+                var driveOutcome = app.refreshDriveCatalog();
+                if (driveOutcome
+                        == com.audiopile.app.data.catalog.DriveCatalogRefresh.Outcome.SKIPPED_ACTIVE_IMPORTS) {
+                    throw new StorageException(getApplication().getString(R.string.drive_catalog_skipped));
+                }
+                if (driveOutcome
+                        == com.audiopile.app.data.catalog.DriveCatalogRefresh.Outcome.INVALID_DRIVE_CATALOG) {
+                    syncWarnings.postValue(new Event<>(getApplication().getString(R.string.drive_catalog_invalid)));
+                }
+                reloadList = driveOutcome
+                        == com.audiopile.app.data.catalog.DriveCatalogRefresh.Outcome.LOADED_DRIVE_CATALOG;
                 List<String> urls = remoteRepository.loadPlaylistSummaries().stream()
                         .map(summary -> summary.getRemotePlaylist().url()).toList();
                 result = UiState.success(importers.fromText(urls));
             } catch (StorageException exception) {
                 result = UiState.error(List.of(), exception.getMessage());
+            } catch (java.io.IOException exception) {
+                result = UiState.error(List.of(), exception.getMessage());
             }
             UiState<List<Playlist>> completed = result;
+            boolean reload = reloadList;
             mainExecutor.execute(() -> {
                 preparingSync = false;
+                if (reload) refresh();
                 syncRequests.setValue(new Event<>(completed));
             });
         });

@@ -30,6 +30,9 @@ import com.audiopile.app.ui.common.NavigationActivity;
 import com.audiopile.app.ui.common.LibrarySongsViewModel;
 import com.audiopile.app.ui.common.SongFileActions;
 import com.audiopile.app.ui.common.LocalSongMenu;
+import com.audiopile.app.ui.common.AddToPlaylistViewModel;
+import com.audiopile.app.ui.common.AddToPlaylistSheet;
+import com.audiopile.app.data.storage.LibraryPreferences;
 import com.audiopile.app.playback.PlaybackQueue;
 import com.audiopile.app.ui.home.MainActivity;
 import com.audiopile.app.ui.songpicker.SongPickerActivity;
@@ -53,6 +56,8 @@ public final class PlaylistActivity extends NavigationActivity implements SongAd
     private String remotePlaylistUrl;
     private boolean dragChangedOrder;
     private LibrarySongsViewModel localFiles;
+    private AddToPlaylistViewModel addToPlaylist;
+    private AddToPlaylistSheet playlistSheet;
 
     private final ActivityResultLauncher<Intent> songPicker = registerForActivityResult(
             new ActivityResultContracts.StartActivityForResult(),
@@ -112,6 +117,14 @@ public final class PlaylistActivity extends NavigationActivity implements SongAd
         setupList();
         if (remotePlaylistUrl == null) {
             localFiles = new ViewModelProvider(this).get(LibrarySongsViewModel.class);
+            addToPlaylist = new ViewModelProvider(this).get(AddToPlaylistViewModel.class);
+            playlistSheet = AddToPlaylistSheet.bind(this, binding.getRoot(), addToPlaylist, ignored -> {}, added -> {
+                if (playlistUri != null && (playlistUri.equals(added.previousDocumentUri())
+                        || playlistUri.equals(added.playlist().getDocumentUri()))) {
+                    playlistUri = added.playlist().getDocumentUri();
+                    viewModel.load(playlistUri);
+                }
+            });
             SongFileActions.bind(this, binding.getRoot(), localFiles, () -> viewModel.load(playlistUri));
             ((com.audiopile.app.AudiopileApplication) getApplication()).getSongArtwork().observe(this, adapter);
         }
@@ -154,6 +167,7 @@ public final class PlaylistActivity extends NavigationActivity implements SongAd
                         viewHolder.getBindingAdapterPosition(),
                         target.getBindingAdapterPosition());
                 dragChangedOrder = dragChangedOrder || moved;
+                if (moved) com.audiopile.app.ui.common.TapFeedback.tick(viewHolder.itemView);
                 return moved;
             }
 
@@ -180,6 +194,7 @@ public final class PlaylistActivity extends NavigationActivity implements SongAd
             public void onSelectedChanged(@Nullable RecyclerView.ViewHolder holder, int actionState) {
                 super.onSelectedChanged(holder, actionState);
                 if (holder != null && actionState == ItemTouchHelper.ACTION_STATE_DRAG) {
+                    com.audiopile.app.ui.common.TapFeedback.heavy(holder.itemView);
                     holder.itemView.animate()
                             .translationZ(8f * getResources().getDisplayMetrics().density)
                             .setDuration(120).start();
@@ -338,6 +353,15 @@ public final class PlaylistActivity extends NavigationActivity implements SongAd
         boolean queued = ((AudiopileApplication) getApplication()).getPlayback().addToQueue(
                 new PlaybackQueue.Track(entry.getPath(), entry.getTitle(), entry.getArtist()));
         if (queued) Snackbar.make(binding.getRoot(), R.string.song_added_to_queue, Snackbar.LENGTH_SHORT).show();
+    }
+
+    @Override public void onAddToPlaylistRequested(PlaylistEntry entry) {
+        var root = new LibraryPreferences(this).getLibraryRoot();
+        if (root == null) {
+            Snackbar.make(binding.getRoot(), R.string.playback_library_changed, Snackbar.LENGTH_LONG).show();
+            return;
+        }
+        addToPlaylist.choose(root.toString(), entry.getPath());
     }
 
     @Override public void onPlayRequested(PlaylistEntry entry) {

@@ -65,7 +65,10 @@ bottom actions share the current audio file, open the queue, or offer
 **Options > Add to Queue** and **Add to playlist**. Queue additions append
 without interrupting the current song. Choose an existing local playlist to
 append it; playback continues, and existing membership is not duplicated.
-Swipe left over the artwork for the previous song, or right for the next.
+Swipe left over the artwork for the previous song, or right for the next. The
+cover follows your finger, ticks when a release would skip, then slides out and
+the next cover slides in; a short drag springs back. If no song exists in that
+direction you feel a double pulse and the cover springs back.
 Drag upward or downward over the artwork to adjust device media volume; Android shows its
 standard volume panel. One visible artwork-height of travel spans the volume range;
 shorter drags change individual system-volume steps. The first drag direction
@@ -84,8 +87,18 @@ Choose **Local Playlists** or **Remote Playlists** from the home dropdown.
 Local M3Us can be edited; remote catalog playlists are read-only and include
 undownloaded songs.
 
-Hold a song tile, then drag it to reorder a local playlist. Standard haptic
-feedback marks drag start when enabled in the phone's settings.
+Hold a song tile, then drag it to reorder a local playlist.
+
+### Touch feedback
+
+Audiopile vibrates directly, so feedback works even with Android touch feedback off.
+
+| Action | Feedback |
+|---|---|
+| Tap a song, play/pause, previous/next, queue song | Click |
+| Volume step, seek start/end, shuffle/repeat, drag reorder step, skip threshold | Light tick |
+| Hold to start a drag, swipe to remove or retry | Heavy click |
+| Swipe skip with no song in that direction | Double pulse |
 
 | Song action | Result |
 |---|---|
@@ -111,6 +124,7 @@ deleting playlists.
 |---|---|
 | Library location | A writable folder with `Music`, `Playlists` and `data` subfolders. Finish or cancel queued jobs before changing an established root. |
 | Catalog persistence | SQLite by default, or CSV. Switching migrates the catalog and is disabled during queued jobs; both export portable CSVs. |
+| USB-C drive library | A root on a USB-C drive is marked in Settings with a red dot. Sync, and choosing the root in Settings, load the drive's `data` playlists when they were changed elsewhere, or save this phone's newer playlists to the drive. SD cards behave like internal storage. |
 | Max parallel downloads | 1-10, default 3. Applies to the next job; a free slot starts the next unique song. |
 | Preferred download settings | M4A or WebM, with 96, 128, 160, 192, 256 or 320 kbps preferred. Default: M4A / 192 kbps. |
 | Download album art | Off by default. When enabled, available source artwork is embedded in new M4A files and can fill missing covers in existing M4A/MP3 files on sync. |

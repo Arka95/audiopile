@@ -28,10 +28,12 @@ public abstract class NavigationActivity extends AppCompatActivity {
             return true;
         });
         shell.bottomNavigation.getMenu().findItem(activeDestination).setChecked(true);
-        if (showMiniPlayer()) new com.audiopile.app.ui.playback.MiniPlayer(this, shell.miniPlayer);
+        if (showMiniPlayer()) new com.audiopile.app.ui.playback.MiniPlayer(
+                this, shell.miniPlayer, this::onMiniPlayerPlayPause);
     }
 
     protected boolean showMiniPlayer() { return true; }
+    protected void onMiniPlayerPlayPause() {}
 
     protected BottomNavigationView bottomNavigation() { return shell.bottomNavigation; }
 

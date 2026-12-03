@@ -24,6 +24,7 @@ public final class SongAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
         void onRemoveRequested(int position, PlaylistEntry entry);
         void onShareRequested(PlaylistEntry entry);
         void onQueueRequested(PlaylistEntry entry);
+        void onAddToPlaylistRequested(PlaylistEntry entry);
         void onOpenFolderRequested(PlaylistEntry entry);
         void onPlayRequested(PlaylistEntry entry);
         void onDeleteRequested(PlaylistEntry entry);
@@ -115,7 +116,10 @@ public final class SongAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
             this.binding = binding;
             if (editable) binding.getRoot().setOnClickListener(view -> {
                 int position = getBindingAdapterPosition();
-                if (isSongPosition(position)) listener.onPlayRequested(entries.get(position));
+                if (isSongPosition(position)) {
+                    com.audiopile.app.ui.common.TapFeedback.click(view);
+                    listener.onPlayRequested(entries.get(position));
+                }
             });
         }
 
@@ -139,10 +143,11 @@ public final class SongAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
         }
 
         private void showMenu(PlaylistEntry entry) {
-            LocalSongMenu.show(binding.songMenu, true, action -> {
+            LocalSongMenu.show(binding.songMenu, true, true, action -> {
                 int position = getBindingAdapterPosition();
                 if (!isSongPosition(position) || !entries.get(position).getPath().equals(entry.getPath())) return;
                 if (action == LocalSongMenu.Action.ADD_TO_QUEUE) listener.onQueueRequested(entry);
+                else if (action == LocalSongMenu.Action.ADD_TO_PLAYLIST) listener.onAddToPlaylistRequested(entry);
                 else if (action == LocalSongMenu.Action.SHARE) listener.onShareRequested(entry);
                 else if (action == LocalSongMenu.Action.OPEN_FOLDER) listener.onOpenFolderRequested(entry);
                 else if (action == LocalSongMenu.Action.DELETE) listener.onDeleteRequested(entry);

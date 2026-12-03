@@ -12,6 +12,7 @@ import com.audiopile.app.databinding.ViewMiniPlayerBinding;
 import com.audiopile.app.playback.PlaybackConnection;
 import com.audiopile.app.playback.PlaybackObserver;
 import com.audiopile.app.ui.common.LocalArtworkLoader;
+import com.audiopile.app.ui.common.TapFeedback;
 import com.google.android.material.snackbar.Snackbar;
 
 /** Binds the persistent navigation-shell player without owning audio or queue state. */
@@ -20,15 +21,28 @@ public final class MiniPlayer {
     private final LocalArtworkLoader artwork;
     private Player player;
 
-    public MiniPlayer(AppCompatActivity activity, ViewMiniPlayerBinding view) {
+    public MiniPlayer(AppCompatActivity activity, ViewMiniPlayerBinding view, Runnable onPlayPause) {
         this.view = view;
         var application = (AudiopileApplication) activity.getApplication();
         artwork = application.getSongArtwork();
         view.openPlayer.setOnClickListener(ignored ->
                 activity.startActivity(new Intent(activity, NowPlayingActivity.class)));
-        view.playPause.setOnClickListener(ignored -> { if (player != null) PlaybackConnection.toggle(player); });
-        view.previous.setOnClickListener(ignored -> { if (player != null) player.seekToPrevious(); });
-        view.next.setOnClickListener(ignored -> { if (player != null) player.seekToNextMediaItem(); });
+        view.playPause.setOnClickListener(clicked -> {
+            if (player == null) return;
+            TapFeedback.click(clicked);
+            PlaybackConnection.toggle(player);
+            onPlayPause.run();
+        });
+        view.previous.setOnClickListener(clicked -> {
+            if (player == null) return;
+            TapFeedback.click(clicked);
+            player.seekToPrevious();
+        });
+        view.next.setOnClickListener(clicked -> {
+            if (player == null) return;
+            TapFeedback.click(clicked);
+            player.seekToNextMediaItem();
+        });
         application.getPlayback().messages().observe(activity, event -> {
             String message = event == null ? null : event.consume();
             if (message != null) Snackbar.make(view.getRoot().getRootView(), message, Snackbar.LENGTH_LONG).show();

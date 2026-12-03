@@ -35,6 +35,8 @@ import java.util.Set;
  * does not persist playlist membership, ordering, or mutations anywhere else.
  */
 public final class PlaylistRepository {
+    static record FavouriteUpdate(List<PlaylistEntry> entries, boolean favourite) {}
+
     public record AudioLocation(Uri audioUri, Uri folderUri, String mimeType) {}
     private static final Set<String> AUDIO_EXTENSIONS = Set.of(
             "mp3", "m4a", "webm", "aac", "flac", "wav", "ogg", "opus", "wma", "alac", "ape", "dsf");
@@ -221,6 +223,79 @@ public final class PlaylistRepository {
         return new PlaylistDocument(current.getName(), uri, updated);
     }
 
+    /** Create an empty local M3U playlist in the Playlists folder.
+     * The name is validated by PlaylistNames and must not collide with an existing playlist.
+     */
+    public synchronized PlaylistSummary createPlaylist(String requestedName) throws StorageException {
+        String name = PlaylistNames.validate(requestedName);
+        return new PlaylistSummary(name, name + ".m3u", writeNewPlaylist(name, List.of()), 0,
+                System.currentTimeMillis());
+    }
+
+    /** Report whether the named local playlist currently contains a library song path. */
+    public synchronized boolean containsTrack(String playlistName, String path) throws StorageException {
+        DocumentFile directory = requireChildDirectory("Playlists", true);
+        recoverPlaylists(directory);
+        DocumentFile file = findPlaylistByName(directory, playlistName);
+        if (file == null) return false;
+        String wanted = normalizePath(path);
+        return readPlaylist(file).getEntries().stream().anyMatch(entry -> normalizePath(entry.getPath()).equals(wanted));
+    }
+
+    /** Add or remove a song from the Favourites playlist, creating the playlist on first use.
+     * Returns the new favourite state.
+     */
+    public synchronized boolean toggleFavourite(String path) throws StorageException {
+        DocumentFile directory = requireChildDirectory("Playlists", true);
+        recoverPlaylists(directory);
+        DocumentFile file = findPlaylistByName(directory, PlaylistNames.FAVOURITES);
+        if (file == null) {
+            writeNewPlaylist(PlaylistNames.FAVOURITES, List.of(entryWithTags(path)));
+            return true;
+        }
+        PlaylistDocument current = readPlaylist(file);
+        FavouriteUpdate update = toggleFavouriteEntries(current.getEntries(), entryWithTags(path));
+        writePlaylist(current.getDocumentUri(), update.entries());
+        return update.favourite();
+    }
+
+    static FavouriteUpdate toggleFavouriteEntries(List<PlaylistEntry> current, PlaylistEntry candidate) {
+        List<PlaylistEntry> updated = new ArrayList<>(current);
+        String wanted = normalizePath(candidate.getPath());
+        boolean removed = updated.removeIf(entry -> normalizePath(entry.getPath()).equals(wanted));
+        if (!removed) updated.add(candidate);
+        return new FavouriteUpdate(List.copyOf(updated), !removed);
+    }
+
+    @Nullable
+    private DocumentFile findPlaylistByName(DocumentFile directory, String name) throws StorageException {
+        try {
+            for (String extension : List.of(".m3u", ".m3u8")) {
+                DocumentFile file = LibraryFiles.findChild(appContext.getContentResolver(), directory,
+                        name + extension);
+                if (file != null && file.isFile()) return file;
+            }
+        } catch (IOException | SecurityException exception) {
+            throw new StorageException("Unable to find the local playlist.", exception);
+        }
+        return null;
+    }
+
+    private String writeNewPlaylist(String name, List<PlaylistEntry> entries) throws StorageException {
+        DocumentFile directory = requireChildDirectory("Playlists", true);
+        recoverPlaylists(directory);
+        if (findPlaylistByName(directory, name) != null) {
+            throw new StorageException("A playlist named " + name + " already exists.");
+        }
+        byte[] bytes = serialize(entries);
+        try {
+            return new LibraryFiles(appContext, preferences.getLibraryRoot())
+                    .writePlaylist(name + ".m3u", new String(bytes, StandardCharsets.UTF_8));
+        } catch (IOException | SecurityException exception) {
+            throw new StorageException("Unable to create the playlist file.", exception);
+        }
+    }
+
     public synchronized PlaylistDocument removeTrack(String documentUri, int index, String expectedPath)
             throws StorageException {
         PlaylistDocument current = loadPlaylist(documentUri);
@@ -391,8 +466,7 @@ public final class PlaylistRepository {
             LibraryFiles files = new LibraryFiles(appContext, preferences.getLibraryRoot());
             String updated = files.writePlaylist(current.getName(), new String(bytes, StandardCharsets.UTF_8));
             try {
-                relinkCatalog(documentUri, updated);
-                markLinked(files, documentUri);
+                if (relinkCatalog(documentUri, updated)) markLinked(files, documentUri);
             } catch (IOException | SecurityException deferred) {
                 android.util.Log.w("Audiopile", "Playlist link repair deferred: " + deferred.getClass().getSimpleName());
             }
@@ -447,8 +521,7 @@ public final class PlaylistRepository {
                         ((com.audiopile.app.AudiopileApplication) appContext).getLibraryConfigurationLock();
                 if (!lock.tryLock()) continue;
                 try {
-                    relinkCatalog(oldUri, updated);
-                    markLinked(files, oldUri);
+                    if (relinkCatalog(oldUri, updated)) markLinked(files, oldUri);
                 } finally {
                     lock.unlock();
                 }
@@ -492,18 +565,33 @@ public final class PlaylistRepository {
         }
     }
 
-    private void relinkCatalog(String oldUri, String newUri) throws IOException {
+    private boolean relinkCatalog(String oldUri, String newUri) throws IOException {
         LibraryFiles files = new LibraryFiles(appContext, preferences.getLibraryRoot());
+        boolean sqlite = preferences.getBackend()
+                == com.audiopile.app.data.catalog.CatalogStores.Backend.SQLITE;
+        if (sqlite) {
+            com.audiopile.app.data.catalog.DriveCatalogRefresh.Outcome refresh =
+                    ((com.audiopile.app.AudiopileApplication) appContext).refreshDriveCatalog();
+            if (refresh == com.audiopile.app.data.catalog.DriveCatalogRefresh.Outcome.SKIPPED_ACTIVE_IMPORTS
+                    || refresh == com.audiopile.app.data.catalog.DriveCatalogRefresh.Outcome.INVALID_DRIVE_CATALOG) {
+                return false;
+            }
+        }
+        boolean relinked = false;
         try (com.audiopile.app.data.catalog.CatalogStore store =
                      com.audiopile.app.data.catalog.CatalogStores.open(
                              appContext, preferences.getLibraryRoot(), preferences.getBackend(), files)) {
             for (com.audiopile.app.data.catalog.CatalogPlaylist playlist : store.playlists()) {
-                if (oldUri.equals(playlist.documentUri())) store.putPlaylist(playlist.withDocument(newUri));
+                if (oldUri.equals(playlist.documentUri())) {
+                    store.putPlaylist(playlist.withDocument(newUri));
+                    relinked = true;
+                }
             }
-            if (preferences.getBackend() == com.audiopile.app.data.catalog.CatalogStores.Backend.SQLITE) {
+            if (sqlite && relinked) {
                 com.audiopile.app.data.catalog.CatalogStores.exportPortable(store, files);
             }
         }
+        return true;
     }
 
     private byte[] serialize(List<PlaylistEntry> entries) throws StorageException {
@@ -526,6 +614,9 @@ public final class PlaylistRepository {
         }
         DocumentFile root = DocumentFile.fromTreeUri(appContext, rootUri);
         if (root == null || !root.exists() || !root.canRead()) {
+            if (LibraryLocation.resolve(appContext, rootUri) == LibraryLocation.Kind.DISCONNECTED) {
+                throw new StorageException(LibraryFiles.DISCONNECTED_MESSAGE);
+            }
             throw new StorageException("Audiopile no longer has access to the configured directory.");
         }
         return root;

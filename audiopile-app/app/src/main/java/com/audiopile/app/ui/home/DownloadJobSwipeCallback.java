@@ -50,6 +50,7 @@ final class DownloadJobSwipeCallback extends ItemTouchHelper.SimpleCallback {
     @Override public void onSwiped(@NonNull RecyclerView.ViewHolder holder, int direction) {
         WorkInfo job = job(holder);
         if (job == null) return;
+        com.audiopile.app.ui.common.TapFeedback.heavy(holder.itemView);
         if (direction == ItemTouchHelper.LEFT && removable.test(job)) {
             actions.remove(job);
         } else {
