@@ -55,7 +55,7 @@ public class AppleMusicPlaylistImporterTest {
     @Test public void rejectsTruncatedPagesInsteadOfStartingPartialImports() throws Exception {
         ImportFailure failure = assertThrows(ImportFailure.class,
                 () -> source(page(2, item("123", "First"))).importPlaylist(new Playlist(URL), () -> {}));
-        assertEquals(ImportFailure.Code.SOURCE_UNAVAILABLE, failure.code());
+        assertEquals(ImportFailure.Code.SOURCE_INCOMPLETE, failure.code());
     }
 
     @Test public void resolvesTrackArtworkTo256PixelJpegs() throws Exception {
@@ -68,10 +68,20 @@ public class AppleMusicPlaylistImporterTest {
     @Test public void rejectsMissingAttributionAndMalformedPublicPages() throws Exception {
         JSONObject missing = item("123", "First");
         missing.remove("title");
-        assertThrows(ImportFailure.class, () -> source(page(1, missing)).importPlaylist(new Playlist(URL), () -> {}));
-        assertThrows(ImportFailure.class, () -> source("<html>Sign in</html>").importPlaylist(new Playlist(URL), () -> {}));
-        assertThrows(ImportFailure.class, () -> source(
-                "<script id='serialized-server-data'>not JSON</script>").importPlaylist(new Playlist(URL), () -> {}));
+        assertEquals(ImportFailure.Code.SOURCE_FORMAT_CHANGED, assertThrows(ImportFailure.class,
+                () -> source(page(1, missing)).importPlaylist(new Playlist(URL), () -> {})).code());
+        assertEquals(ImportFailure.Code.SOURCE_UNAVAILABLE, assertThrows(ImportFailure.class,
+                () -> source("<html>Sign in</html>").importPlaylist(new Playlist(URL), () -> {})).code());
+        assertEquals(ImportFailure.Code.SOURCE_FORMAT_CHANGED, assertThrows(ImportFailure.class, () -> source(
+                "<script id='serialized-server-data'>not JSON</script>").importPlaylist(new Playlist(URL), () -> {})).code());
+    }
+
+    @Test public void missingTrackSectionIsDistinctFromConfirmedEmpty() throws Exception {
+        assertEquals(ImportFailure.Code.SOURCE_FORMAT_CHANGED, assertThrows(ImportFailure.class,
+                () -> source(pageWithoutTrackSection(1)).importPlaylist(new Playlist(URL), () -> {})).code());
+        RemotePlaylist empty = source(pageWithoutTrackSection(0)).importPlaylist(new Playlist(URL), () -> {});
+        assertTrue(empty.countVerified());
+        assertTrue(empty.tracks().isEmpty());
     }
 
     @Test public void emptyPlaylistIsValidWhenTheProviderConfirmsZero() throws Exception {
@@ -128,5 +138,14 @@ public class AppleMusicPlaylistImporterTest {
                         new JSONArray().put(header).put(recommendations).put(songs)))));
         return "<html><script type='application/json' id='serialized-server-data'>"
                 + data + "</script></html>";
+    }
+
+    private static String pageWithoutTrackSection(int expected) throws Exception {
+        String html = page(expected);
+        int start = html.indexOf('>') + 1;
+        start = html.indexOf('>', start) + 1;
+        JSONObject data = new JSONObject(html.substring(start, html.indexOf("</script>")));
+        data.getJSONArray("data").getJSONObject(0).getJSONObject("data").getJSONArray("sections").remove(2);
+        return "<script id='serialized-server-data'>" + data + "</script>";
     }
 }

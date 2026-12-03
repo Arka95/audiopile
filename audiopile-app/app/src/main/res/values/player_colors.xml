@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="player_background">#121212</color>
+    <color name="player_gradient_top">#1D3328</color>
+    <color name="player_surface">#1B1B1B</color>
+    <color name="player_foreground">#FFFFFF</color>
+    <color name="player_secondary">#B3B3B3</color>
+    <color name="player_track">#535353</color>
+    <color name="player_accent">#1ED760</color>
+</resources>

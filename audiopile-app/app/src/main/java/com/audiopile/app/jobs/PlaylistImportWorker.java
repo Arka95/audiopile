@@ -30,8 +30,6 @@ import com.audiopile.app.importing.SongRetryHandler;
 import com.audiopile.app.importing.audio.AudioSettings;
 import com.audiopile.app.importing.audio.NewPipeDownloader;
 
-import org.json.JSONObject;
-
 /** Foreground data-sync boundary; orchestration stays in the testable Java workflow. */
 public final class PlaylistImportWorker extends Worker {
     private static final String CHANNEL = "playlist-downloads";
@@ -69,9 +67,6 @@ public final class PlaylistImportWorker extends Worker {
         String url = getInputData().getString("url");
         if (url == null || url.isBlank()) return Result.failure();
         ImportMetrics metrics = new ImportMetrics(getId().toString());
-        LibraryFiles files = null;
-        String outcome = "failed";
-        int peakOperations = 0;
         try {
             Playlist playlist = new Playlist(url);
             String savedType = getInputData().getString("playlist_type");
@@ -80,7 +75,7 @@ public final class PlaylistImportWorker extends Worker {
             }
             progress = new ImportWorkflow.Progress("reading_playlist", "", 0, 0, 0, 0, 0, "", 0, 0);
             setForegroundAsync(foreground()).get();
-            files = new LibraryFiles(context, preferences.getLibraryRoot());
+            LibraryFiles files = new LibraryFiles(context, preferences.getLibraryRoot());
             SongRetryHandler.Cancellation cancellation = () -> {
                 if (isStopped() || Thread.currentThread().isInterrupted()) throw new InterruptedException();
             };
@@ -97,22 +92,17 @@ public final class PlaylistImportWorker extends Worker {
                         parallelLimit, library, new SongRetryHandler(), cancellation, this::update, metrics);
                 ImportWorkflow.Report report = workflow.run(
                         new ImportContracts.Request(playlist, getInputData().getBoolean("retry_only", false)));
-                outcome = report.failed() > 0 ? "partial" : "completed";
+                String outcome = report.failed() > 0 ? "partial" : "completed";
                 Data output = data(outcome).putBoolean("count_verified", report.countVerified())
                         .putInt("expected_count", report.expectedCount())
                         .putLong("wall_ms", report.wallMillis()).build();
                 return Result.success(output);
             } finally {
-                NewPipeDownloader.Group active = downloader;
-                if (active != null) {
-                    peakOperations = active.peakOperations();
-                }
                 downloader = null;
             }
         } catch (InterruptedException exception) {
-            outcome = "cancelled";
             Thread.currentThread().interrupt();
-            return Result.failure(data(outcome).build());
+            return Result.failure(data("cancelled").build());
         } catch (Exception exception) {
             ImportFailure failure = ImportFailure.classify(exception);
             Throwable cause = exception;
@@ -124,22 +114,6 @@ public final class PlaylistImportWorker extends Worker {
                     + ", cause=" + cause.getClass().getSimpleName());
             return Result.failure(data("failed")
                     .putString("error_code", failure.code().value()).build());
-        } finally {
-            if (files != null) {
-                try {
-                    JSONObject record = new JSONObject().put("run_id", metrics.runId())
-                            .put("outcome", outcome).put("wall_ms", metrics.wallMillis())
-                            .put("download_engine", "newpipe").put("extractor_version", NewPipeDownloader.Group.version())
-                            .put("preferred_format", audioSettings.format().extension())
-                            .put("preferred_bitrate_kbps", audioSettings.bitrateKbps())
-                            .put("download_album_art", audioSettings.downloadArtwork())
-                            .put("max_parallel_downloads", parallelLimit).put("peak_audio_operations", peakOperations)
-                            .put("action_ms", new JSONObject(metrics.spans()));
-                    files.writeDiagnostic(metrics.runId(), record.toString());
-                } catch (Exception ignored) {
-                    // Diagnostics never change a persisted import outcome.
-                }
-            }
         }
     }
 

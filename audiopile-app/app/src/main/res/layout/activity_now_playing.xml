@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:background="@drawable/bg_now_playing">
+    <com.google.android.material.appbar.MaterialToolbar android:id="@+id/toolbar"
+        android:layout_width="match_parent" android:layout_height="56dp"
+        android:background="@android:color/transparent"
+        app:navigationIconTint="@color/player_foreground">
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_gravity="center" android:text="@string/now_playing"
+            android:textAllCaps="true" android:textSize="12sp" android:letterSpacing="0.1"
+            android:fontFamily="sans-serif-medium" android:textColor="@color/player_foreground" />
+    </com.google.android.material.appbar.MaterialToolbar>
+    <ScrollView android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1" android:fillViewport="true" android:scrollbars="none">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:gravity="center_horizontal"
+            android:paddingStart="24dp" android:paddingEnd="24dp" android:paddingBottom="16dp"
+            android:baselineAligned="false">
+            <Space android:layout_width="1dp" android:layout_height="16dp"
+                android:layout_weight="1" />
+            <FrameLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginBottom="24dp">
+                <com.audiopile.app.ui.playback.SquareArtworkView
+                    android:id="@+id/artwork" android:layout_width="match_parent"
+                    android:layout_height="wrap_content" android:scaleType="centerCrop"
+                    android:background="@color/player_surface"
+                    android:src="@drawable/ic_music_note" android:importantForAccessibility="no" />
+                <ProgressBar android:id="@+id/buffering" android:layout_width="32dp"
+                    android:layout_height="32dp" android:layout_gravity="center"
+                    android:indeterminateTint="@color/player_foreground"
+                    android:visibility="gone" android:importantForAccessibility="no" />
+                <TextView android:id="@+id/status" android:layout_width="match_parent"
+                    android:layout_height="wrap_content" android:layout_gravity="top"
+                    android:layout_margin="16dp" android:padding="12dp"
+                    android:background="@drawable/bg_mini_player" android:maxLines="3"
+                    android:ellipsize="end" android:accessibilityLiveRegion="polite"
+                    android:textAppearance="@style/TextAppearance.Audiopile.Caption"
+                    android:textColor="@color/player_foreground" android:visibility="gone" />
+            </FrameLayout>
+            <TextView android:id="@+id/title" android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minLines="2" android:maxLines="2" android:gravity="bottom" android:ellipsize="end"
+                android:textAppearance="@style/TextAppearance.Audiopile.SectionTitle"
+                android:textSize="24sp" android:textColor="@color/player_foreground" />
+            <TextView android:id="@+id/artist" android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp" android:minLines="1" android:maxLines="1" android:ellipsize="end"
+                android:textAppearance="@style/TextAppearance.Audiopile.Body"
+                android:textSize="16sp" android:textColor="@color/player_secondary" />
+            <SeekBar android:id="@+id/seek" android:layout_width="match_parent"
+                android:layout_height="48dp" android:layout_marginTop="8dp" android:max="1000"
+                android:paddingStart="4dp" android:paddingEnd="4dp"
+                android:thumb="@drawable/player_seek_thumb"
+                android:progressTint="@color/player_accent"
+                android:thumbTint="@color/player_foreground"
+                android:progressBackgroundTint="@color/player_track"
+                android:contentDescription="@string/seek_position" />
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="-8dp">
+                <TextView android:id="@+id/elapsed" android:layout_width="0dp"
+                    android:layout_height="wrap_content" android:layout_weight="1" android:lines="1"
+                    android:textAppearance="@style/TextAppearance.Audiopile.Caption"
+                    android:textColor="@color/player_secondary" />
+                <TextView android:id="@+id/duration" android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" android:lines="1"
+                    android:textAppearance="@style/TextAppearance.Audiopile.Caption"
+                    android:textColor="@color/player_secondary" />
+            </LinearLayout>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="104dp"
+                android:layout_marginStart="-12dp" android:layout_marginEnd="-12dp"
+                android:gravity="center" android:baselineAligned="false">
+                <ImageButton android:id="@+id/shuffle" style="@style/Widget.Audiopile.PlayerButton.Dark"
+                    android:layout_width="0dp" android:layout_weight="1"
+                    app:tint="@color/player_toggle"
+                    android:src="@drawable/ic_shuffle" android:contentDescription="@string/shuffle_off" />
+                <ImageButton android:id="@+id/previous" style="@style/Widget.Audiopile.PlayerButton.Transport"
+                    android:layout_width="0dp" android:layout_weight="1.25"
+                    android:src="@drawable/ic_skip_previous" android:contentDescription="@string/previous_song" />
+                <ImageButton android:id="@+id/play_pause" style="@style/Widget.Audiopile.PlayerButton"
+                    android:layout_width="80dp" android:layout_height="80dp" android:padding="14dp"
+                    android:src="@drawable/ic_play" android:contentDescription="@string/play"
+                    android:background="@drawable/bg_player_play" app:tint="@color/player_background" />
+                <ImageButton android:id="@+id/next" style="@style/Widget.Audiopile.PlayerButton.Transport"
+                    android:layout_width="0dp" android:layout_weight="1.25"
+                    android:src="@drawable/ic_skip_next" android:contentDescription="@string/next_song" />
+                <ImageButton android:id="@+id/repeat" style="@style/Widget.Audiopile.PlayerButton.Dark"
+                    android:layout_width="0dp" android:layout_weight="1"
+                    app:tint="@color/player_toggle"
+                    android:src="@drawable/ic_repeat" android:contentDescription="@string/repeat_off" />
+            </LinearLayout>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:gravity="center" android:baselineAligned="false">
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+                    android:layout_weight="1" android:orientation="vertical" android:gravity="center">
+                    <ImageButton android:id="@+id/share" style="@style/Widget.Audiopile.PlayerButton.Dark"
+                        android:src="@drawable/ic_share" android:contentDescription="@string/share_song" />
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:text="@string/share_song" android:textSize="12sp"
+                        android:textColor="@color/player_secondary" android:importantForAccessibility="no" />
+                </LinearLayout>
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+                    android:layout_weight="1" android:orientation="vertical" android:gravity="center">
+                    <ImageButton android:id="@+id/queue" style="@style/Widget.Audiopile.PlayerButton.Dark"
+                        android:src="@drawable/ic_queue" android:contentDescription="@string/playback_queue" />
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:text="@string/playback_queue" android:textSize="12sp"
+                        android:textColor="@color/player_secondary" android:importantForAccessibility="no" />
+                </LinearLayout>
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+                    android:layout_weight="1" android:orientation="vertical" android:gravity="center">
+                    <ImageButton android:id="@+id/options" style="@style/Widget.Audiopile.PlayerButton.Dark"
+                        android:src="@drawable/ic_more_vert" android:contentDescription="@string/song_options" />
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:text="@string/player_options" android:textSize="12sp"
+                        android:textColor="@color/player_secondary" android:importantForAccessibility="no" />
+                </LinearLayout>
+            </LinearLayout>
+            <Space android:layout_width="1dp" android:layout_height="0dp"
+                android:layout_weight="1" />
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

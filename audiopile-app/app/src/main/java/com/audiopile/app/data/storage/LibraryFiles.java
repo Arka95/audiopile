@@ -78,16 +78,23 @@ public final class LibraryFiles {
         return child(directory, name) == null ? Optional.empty() : Optional.of(readText(directory, name));
     }
 
-    public void writeDiagnostic(String runId, String text) throws IOException {
-        DocumentFile data = directory("data");
-        writeText(data, "import-" + runId + ".metrics.json", text, "application/json");
-        List<DocumentFile> records = new ArrayList<>();
-        for (DocumentFile file : data.listFiles()) {
-            if (file.getName() != null
-                    && file.getName().matches("import-[0-9a-f-]{36}\\.metrics\\.json")) records.add(file);
+    public int removeImportDiagnostics() throws IOException {
+        DocumentFile data = child(root, "data");
+        if (data == null || !data.isDirectory()) return 0;
+        int removed = 0;
+        try {
+            for (DocumentFile file : data.listFiles()) {
+                String name = file.getName();
+                if (name != null && name.matches(
+                        "import-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.metrics\\.json")) {
+                    if (!file.delete()) throw new IOException("Unable to remove an old import diagnostic file.");
+                    removed++;
+                }
+            }
+        } catch (SecurityException exception) {
+            throw new IOException("Unable to clean old import diagnostic files.", exception);
         }
-        records.sort(java.util.Comparator.comparingLong(DocumentFile::lastModified).reversed());
-        for (int index = 20; index < records.size(); index++) records.get(index).delete();
+        return removed;
     }
 
     public void writeMetadata(String folder, String name, String text) throws IOException {

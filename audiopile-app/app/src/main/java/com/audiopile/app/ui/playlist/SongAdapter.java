@@ -23,6 +23,7 @@ public final class SongAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
     public interface Listener {
         void onRemoveRequested(int position, PlaylistEntry entry);
         void onShareRequested(PlaylistEntry entry);
+        void onQueueRequested(PlaylistEntry entry);
         void onOpenFolderRequested(PlaylistEntry entry);
         void onPlayRequested(PlaylistEntry entry);
         void onDeleteRequested(PlaylistEntry entry);
@@ -141,7 +142,8 @@ public final class SongAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
             LocalSongMenu.show(binding.songMenu, true, action -> {
                 int position = getBindingAdapterPosition();
                 if (!isSongPosition(position) || !entries.get(position).getPath().equals(entry.getPath())) return;
-                if (action == LocalSongMenu.Action.SHARE) listener.onShareRequested(entry);
+                if (action == LocalSongMenu.Action.ADD_TO_QUEUE) listener.onQueueRequested(entry);
+                else if (action == LocalSongMenu.Action.SHARE) listener.onShareRequested(entry);
                 else if (action == LocalSongMenu.Action.OPEN_FOLDER) listener.onOpenFolderRequested(entry);
                 else if (action == LocalSongMenu.Action.DELETE) listener.onDeleteRequested(entry);
                 else if (action == LocalSongMenu.Action.REMOVE_FROM_PLAYLIST) listener.onRemoveRequested(position, entry);

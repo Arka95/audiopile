@@ -8,6 +8,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 
 import com.audiopile.app.importing.RemotePlaylist;
+import com.audiopile.app.importing.ImportFailure;
 
 import org.json.JSONObject;
 import org.json.JSONTokener;
@@ -77,11 +78,31 @@ public class AmazonPlaylistSnapshotTest {
         assertEquals(123, result.tracks().get(0).durationSeconds());
     }
 
+    @Test public void changedReactRowsExposeEvidenceOfUnreadableTracks() throws Exception {
+        JSONObject snapshot = snapshot("""
+                <h3 data-testid="PageHeaderMetadata_Headline">Fixture playlist</h3>
+                <div data-testid="PageHeaderMetadata_TertiaryBox_TrackCount">2 songs</div>
+                <button data-testid="ListItem">Track with changed metadata</button>
+                """);
+        assertFalse(snapshot.getBoolean("ready"));
+        AmazonPlaylistImporter.Collector collector = new AmazonPlaylistImporter.Collector(URL);
+        collector.observe(snapshot);
+        assertEquals(ImportFailure.Code.SOURCE_FORMAT_CHANGED, collector.timeoutFailure().code());
+    }
+
+    private static RemotePlaylist extract(String html) throws Exception {
+        JSONObject snapshot = snapshot(html);
+        assertTrue("The playlist must be recognized.", snapshot.getBoolean("ready"));
+        AmazonPlaylistImporter.Collector collector = new AmazonPlaylistImporter.Collector(URL);
+        collector.add(snapshot);
+        return collector.playlist(false);
+    }
+
     /** Evaluate the same snapshot used by imports inside a network-blocked WebView.
      * The browser is always destroyed and no library files or settings are touched.
      */
     @SuppressLint("SetJavaScriptEnabled")
-    private static RemotePlaylist extract(String html) throws Exception {
+    private static JSONObject snapshot(String html) throws Exception {
         var instrumentation = InstrumentationRegistry.getInstrumentation();
         AtomicReference<WebView> browser = new AtomicReference<>();
         AtomicReference<String> result = new AtomicReference<>();
@@ -104,11 +125,7 @@ public class AmazonPlaylistSnapshotTest {
                         "text/html", "UTF-8", null);
             });
             assertTrue("The fixture must finish without network.", done.await(10, TimeUnit.SECONDS));
-            JSONObject snapshot = new JSONObject(String.valueOf(new JSONTokener(result.get()).nextValue()));
-            assertTrue("The playlist must be recognized.", snapshot.getBoolean("ready"));
-            AmazonPlaylistImporter.Collector collector = new AmazonPlaylistImporter.Collector(URL);
-            collector.add(snapshot);
-            return collector.playlist(false);
+            return new JSONObject(String.valueOf(new JSONTokener(result.get()).nextValue()));
         } finally {
             instrumentation.runOnMainSync(() -> {
                 if (browser.get() != null) browser.get().destroy();

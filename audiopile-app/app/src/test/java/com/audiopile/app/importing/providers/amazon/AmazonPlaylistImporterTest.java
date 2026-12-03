@@ -1,5 +1,6 @@
 package com.audiopile.app.importing.providers.amazon;
 
+import com.audiopile.app.importing.ImportFailure;
 import com.audiopile.app.importing.RemotePlaylist;
 
 import org.json.JSONArray;
@@ -30,7 +31,8 @@ public class AmazonPlaylistImporterTest {
         assertEquals(225, result.tracks().get(0).durationSeconds());
         assertEquals("https://music.amazon.in/albums/album?trackAsin=SONG",
                 result.tracks().get(0).songUrl());
-        assertFalse(collector.playlist(true).countVerified());
+        assertEquals(ImportFailure.Code.SOURCE_INCOMPLETE,
+                assertThrows(ImportFailure.class, () -> collector.playlist(true)).code());
     }
 
     @Test
@@ -49,14 +51,32 @@ public class AmazonPlaylistImporterTest {
     }
 
     @Test
-    public void missingAndMismatchedCountsRemainUnverified() throws Exception {
+    public void missingAndMismatchedCountsFailAsIncomplete() throws Exception {
         AmazonPlaylistImporter.Collector collector = new AmazonPlaylistImporter.Collector(URL);
         collector.add(snapshot("", row("/songs/ID", "Title", "", "")));
-        assertFalse(collector.playlist(false).countVerified());
-        assertEquals(-1, collector.playlist(false).expectedCount());
+        assertEquals(ImportFailure.Code.SOURCE_INCOMPLETE,
+                assertThrows(ImportFailure.class, () -> collector.playlist(false)).code());
         collector.add(snapshot("1,234 songs"));
-        assertEquals(1234, collector.playlist(false).expectedCount());
-        assertFalse(collector.playlist(false).countVerified());
+        assertEquals(ImportFailure.Code.SOURCE_INCOMPLETE,
+                assertThrows(ImportFailure.class, () -> collector.playlist(false)).code());
+    }
+
+    @Test public void recognizedTracksWithoutUsableRowsFailAsPossibleFormatChange() throws Exception {
+        AmazonPlaylistImporter.Collector collector = new AmazonPlaylistImporter.Collector(URL);
+        collector.add(snapshot("2 songs", row("/songs/ID", "", "1", "")).put("candidateRows", 2));
+        assertEquals(ImportFailure.Code.SOURCE_FORMAT_CHANGED,
+                assertThrows(ImportFailure.class, () -> collector.playlist(false)).code());
+        assertEquals(ImportFailure.Code.SOURCE_FORMAT_CHANGED, collector.timeoutFailure().code());
+    }
+
+    @Test public void loadingAndConfirmedEmptyPlaylistsRemainDistinct() throws Exception {
+        AmazonPlaylistImporter.Collector loading = new AmazonPlaylistImporter.Collector(URL);
+        loading.observe(new JSONObject().put("playlistHeader", false).put("candidateRows", 0));
+        assertEquals(ImportFailure.Code.SOURCE_UNAVAILABLE, loading.timeoutFailure().code());
+        AmazonPlaylistImporter.Collector empty = new AmazonPlaylistImporter.Collector(URL);
+        empty.add(snapshot("0 songs").put("candidateRows", 3));
+        assertTrue(empty.playlist(false).countVerified());
+        assertTrue(empty.playlist(false).tracks().isEmpty());
     }
 
     @Test public void retainsEachSongsArtworkWhileKeepingThePlaylistCoverAsFallback() throws Exception {
@@ -74,7 +94,7 @@ public class AmazonPlaylistImporterTest {
     }
 
     private static JSONObject snapshot(String total, JSONObject... rows) throws Exception {
-        return new JSONObject().put("name", "Public playlist").put("total", total)
+        return new JSONObject().put("name", "Public playlist").put("total", total).put("playlistHeader", true)
                 .put("rows", new JSONArray(rows));
     }
 

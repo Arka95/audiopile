@@ -10,7 +10,7 @@ import com.audiopile.app.R;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.snackbar.Snackbar;
 
-/** Shares file-action confirmation, external app handoff and deletion refresh behavior. */
+/** Shares file-action confirmation, share/folder handoff and deletion refresh behavior. */
 public final class SongFileActions {
     private SongFileActions() {}
 

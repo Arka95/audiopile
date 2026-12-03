@@ -108,10 +108,23 @@ public class SpotifyPlaylistImporterTest {
         JSONObject missing = item(FIRST);
         missing.getJSONObject("itemV2").getJSONObject("data").put("artists",
                 new JSONObject().put("items", new JSONArray()));
-        assertThrows(ImportFailure.class, () -> importer(page(1, missing), "")
-                .importPlaylist(new Playlist(URL), () -> {}));
-        assertThrows(ImportFailure.class, () -> importer("<script id='initialState'>invalid!</script>", "")
-                .importPlaylist(new Playlist(URL), () -> {}));
+        assertEquals(ImportFailure.Code.SOURCE_FORMAT_CHANGED, assertThrows(ImportFailure.class,
+                () -> importer(page(1, missing), "").importPlaylist(new Playlist(URL), () -> {})).code());
+        assertEquals(ImportFailure.Code.SOURCE_FORMAT_CHANGED, assertThrows(ImportFailure.class,
+                () -> importer("<script id='initialState'>invalid!</script>", "")
+                        .importPlaylist(new Playlist(URL), () -> {})).code());
+        assertEquals(ImportFailure.Code.SOURCE_FORMAT_CHANGED, assertThrows(ImportFailure.class,
+                () -> importer(page(1, new JSONObject().put("itemV4", new JSONObject())), "")
+                        .importPlaylist(new Playlist(URL), () -> {})).code());
+        assertEquals(ImportFailure.Code.SOURCE_UNAVAILABLE, assertThrows(ImportFailure.class,
+                () -> importer("<html>Sign in</html>", "").importPlaylist(new Playlist(URL), () -> {})).code());
+    }
+
+    @Test public void malformedEmbedSchemaFailsInsteadOfSilentlyUsingThePreview() throws Exception {
+        SpotifyPlaylistImporter importer = importer(page(2, item(FIRST)),
+                "<script id='__NEXT_DATA__'>{\"props\":{}}</script>");
+        assertEquals(ImportFailure.Code.SOURCE_FORMAT_CHANGED, assertThrows(ImportFailure.class,
+                () -> importer.importPlaylist(new Playlist(URL), () -> {})).code());
     }
 
     @Test public void unavailableEmbedKeepsPublicTracksButCancellationStillPropagates() throws Exception {

@@ -30,6 +30,7 @@ public final class ApplePlaylistMetadata {
     public static RemotePlaylist parse(String url, String html) throws ImportFailure {
         String normalized = AppleMusicLinks.canonical(url);
         String playlistId = AppleMusicLinks.playlistId(normalized);
+        boolean foundHeader = false;
         try {
             JSONArray pages = new JSONObject(serverData(html)).getJSONArray("data");
             for (int page = 0; page < pages.length(); page++) {
@@ -54,11 +55,16 @@ public final class ApplePlaylistMetadata {
                         items = entries;
                     }
                 }
-                if (header != null && items != null) return adapt(normalized, header, items);
+                if (header != null) {
+                    foundHeader = true;
+                    if (items != null) return adapt(normalized, header, items);
+                    if (header.optInt("trackCount", -1) == 0) return adapt(normalized, header, new JSONArray());
+                }
             }
         } catch (JSONException | IllegalArgumentException exception) {
-            throw ImportFailure.sourceUnavailable("The public Apple Music playlist metadata is invalid.");
+            throw ImportFailure.sourceFormatChanged("The public Apple Music playlist data could not be parsed.");
         }
+        if (foundHeader) throw ImportFailure.sourceFormatChanged("The Apple Music playlist track data is missing.");
         throw ImportFailure.sourceUnavailable("The public Apple Music playlist metadata is unavailable.");
     }
 
@@ -66,8 +72,11 @@ public final class ApplePlaylistMetadata {
             throws JSONException, ImportFailure {
         String name = header.optString("title").strip();
         int expected = header.optInt("trackCount", -1);
-        if (name.isBlank() || items.length() > MAX_TRACKS || (expected >= 0 && expected != items.length())) {
-            throw ImportFailure.sourceUnavailable("The public playlist metadata is incomplete.");
+        if (name.isBlank()) {
+            throw ImportFailure.sourceFormatChanged("The Apple Music playlist title is missing.");
+        }
+        if (items.length() > MAX_TRACKS || (expected >= 0 && expected != items.length())) {
+            throw ImportFailure.sourceIncomplete("The public playlist metadata is incomplete.");
         }
         List<RemoteTrack> tracks = new ArrayList<>();
         for (int index = 0; index < items.length(); index++) {
@@ -84,7 +93,7 @@ public final class ApplePlaylistMetadata {
                     || !"music.apple.com".equalsIgnoreCase(song.getHost())
                     || song.getRawUserInfo() != null || song.getPort() != -1
                     || !"song".equals(descriptor.optString("kind"))) {
-                throw ImportFailure.sourceUnavailable("A public playlist track is incomplete.");
+                throw ImportFailure.sourceFormatChanged("A public playlist track could not be parsed.");
             }
             long millis = item.optLong("duration", -1);
             tracks.add(new RemoteTrack("apple:" + id, title, artist, album, index + 1,

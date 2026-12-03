@@ -9,6 +9,10 @@ import com.audiopile.app.importing.SongRetryHandler;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
+import org.schabi.newpipe.extractor.exceptions.AgeRestrictedContentException;
+import org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException;
+import org.schabi.newpipe.extractor.exceptions.ParsingException;
+import org.schabi.newpipe.extractor.exceptions.ReCaptchaException;
 import java.io.File;
 import java.nio.file.Files;
 import java.util.List;
@@ -93,6 +97,33 @@ public class NewPipeDownloaderTest {
                 assertEquals(VIDEO, child.search(TRACK, 0, Set.of()));
             }
         } finally { executor.shutdownNow(); }
+    }
+
+    @Test public void playlistParsingFailuresAreDistinctFromAccessAndTransportFailures() throws Exception {
+        assertEquals(ImportFailure.Code.SOURCE_FORMAT_CHANGED,
+                playlistFailure(new ParsingException("Unexpected playlist data")).code());
+        assertEquals(ImportFailure.Code.SOURCE_FORMAT_CHANGED,
+                playlistFailure(new Exception("Extractor failed", new ParsingException("Unexpected data"))).code());
+        assertNotEquals(ImportFailure.Code.SOURCE_FORMAT_CHANGED,
+                playlistFailure(new ContentNotAvailableException("Unavailable")).code());
+        assertNotEquals(ImportFailure.Code.SOURCE_FORMAT_CHANGED,
+                playlistFailure(new ParsingException("Network error", new java.net.SocketTimeoutException())).code());
+        assertEquals(ImportFailure.Code.AUTH_REQUIRED,
+                playlistFailure(new AgeRestrictedContentException("Sign in")).code());
+        assertEquals(ImportFailure.Code.RATE_LIMITED,
+                playlistFailure(new ReCaptchaException("Verification required", "https://example.test")).code());
+    }
+
+    private ImportFailure playlistFailure(Exception error) throws Exception {
+        FakeExtractor extractor = new FakeExtractor() {
+            @Override public RemotePlaylist playlist(Playlist p, SongRetryHandler.Cancellation stop) throws Exception {
+                throw error;
+            }
+        };
+        try (var group = group(extractor, AudioMetadataTest.m4a())) {
+            return assertThrows(ImportFailure.class, () -> group.readPlaylist(new Playlist(
+                    "https://www.youtube.com/playlist?list=PLtest"), () -> {}));
+        }
     }
 
     private NewPipeDownloader.Group group(FakeExtractor extractor, byte[] source) throws Exception {

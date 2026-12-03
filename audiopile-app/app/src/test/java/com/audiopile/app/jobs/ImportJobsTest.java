@@ -3,6 +3,8 @@ package com.audiopile.app.jobs;
 import androidx.work.Data;
 import androidx.work.WorkInfo;
 
+import com.audiopile.app.importing.ImportFailure;
+
 import org.junit.Test;
 
 import java.util.List;
@@ -73,6 +75,17 @@ public class ImportJobsTest {
         WorkInfo partial = new WorkInfo(UUID.randomUUID(), WorkInfo.State.SUCCEEDED, Set.of(),
                 new Data.Builder().putString("name", "Playlist").putInt("total", 3).putInt("failed", 1).build());
         assertTrue(ImportJobs.hasImportedSongs(partial));
+    }
+
+    @Test public void sourceFailuresRetryExtractionEvenWhenRecoveryReportedExistingSongs() {
+        for (ImportFailure.Code code : List.of(
+                ImportFailure.Code.SOURCE_FORMAT_CHANGED, ImportFailure.Code.SOURCE_INCOMPLETE)) {
+            WorkInfo failed = new WorkInfo(UUID.randomUUID(), WorkInfo.State.FAILED, Set.of(),
+                    new Data.Builder().putString("name", "Existing").putInt("total", 3)
+                            .putString("error_code", code.value()).build());
+            assertTrue(ImportJobs.canRetry(failed));
+            assertFalse(ImportJobs.hasImportedSongs(failed));
+        }
     }
 
     private static WorkInfo job(UUID id, WorkInfo.State state, String identity, long created, int failures) {

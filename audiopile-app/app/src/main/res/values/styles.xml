@@ -1,5 +1,34 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <style name="Widget.Audiopile.PlayerButton" parent="Widget.AppCompat.ImageButton">
+        <item name="android:layout_width">48dp</item>
+        <item name="android:layout_height">48dp</item>
+        <item name="android:padding">12dp</item>
+        <item name="android:scaleType">fitCenter</item>
+        <item name="android:background">?attr/selectableItemBackgroundBorderless</item>
+        <item name="tint">@color/audiopile_on_surface</item>
+    </style>
+    <style name="Widget.Audiopile.PlayerButton.Dark">
+        <item name="tint">@color/player_foreground</item>
+    </style>
+    <style name="Widget.Audiopile.PlayerButton.Transport" parent="Widget.Audiopile.PlayerButton.Dark">
+        <item name="android:layout_width">56dp</item>
+        <item name="android:layout_height">56dp</item>
+        <item name="android:padding">8dp</item>
+        <item name="android:scaleType">fitCenter</item>
+    </style>
+    <style name="Theme.Audiopile.Player" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">@color/player_accent</item>
+        <item name="colorOnPrimary">@color/player_background</item>
+        <item name="colorSurface">@color/player_background</item>
+        <item name="colorOnSurface">@color/player_foreground</item>
+        <item name="colorOnSurfaceVariant">@color/player_secondary</item>
+        <item name="android:colorBackground">@color/player_background</item>
+        <item name="android:statusBarColor">@color/player_gradient_top</item>
+        <item name="android:navigationBarColor">@color/player_background</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:fontFamily">sans-serif</item>
+    </style>
     <style name="ShapeAppearanceOverlay.Audiopile.Circle" parent="">
         <item name="cornerFamily">rounded</item>
         <item name="cornerSize">50%</item>
@@ -80,5 +109,31 @@
         <item name="android:minWidth">0dp</item>
         <item name="android:textAppearance">@style/TextAppearance.Audiopile.Chip</item>
         <item name="cornerRadius">24dp</item>
+    </style>
+    <style name="Widget.Audiopile.SettingsRow" parent="">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">64dp</item>
+        <item name="android:orientation">horizontal</item>
+        <item name="android:baselineAligned">false</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:paddingTop">4dp</item>
+        <item name="android:paddingBottom">4dp</item>
+    </style>
+    <style name="Widget.Audiopile.SettingsLabel" parent="">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_marginEnd">12dp</item>
+        <item name="android:textAppearance">@style/TextAppearance.Audiopile.RowTitle</item>
+        <item name="android:textColor">@color/audiopile_on_surface</item>
+    </style>
+    <style name="Widget.Audiopile.SettingsButton" parent="Widget.Audiopile.Button.Outlined">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minWidth">64dp</item>
+        <item name="android:maxWidth">160dp</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
     </style>
 </resources>

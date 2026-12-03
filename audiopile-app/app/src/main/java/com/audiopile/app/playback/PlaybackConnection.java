@@ -1,0 +1,180 @@
+package com.audiopile.app.playback;
+
+import android.content.ComponentName;
+import android.content.Context;
+import android.net.Uri;
+import android.os.Bundle;
+
+import androidx.core.content.ContextCompat;
+import androidx.lifecycle.LiveData;
+import androidx.lifecycle.MutableLiveData;
+import androidx.media3.common.C;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.MediaMetadata;
+import androidx.media3.common.Player;
+import androidx.media3.session.MediaController;
+import androidx.media3.session.SessionToken;
+
+import com.audiopile.app.R;
+import com.audiopile.app.data.storage.LibraryPreferences;
+import com.audiopile.app.ui.common.Event;
+import com.google.common.util.concurrent.ListenableFuture;
+
+import java.util.ArrayList;
+import java.util.UUID;
+
+/** Shares one app-scoped controller; the service, rather than any screen, owns playback. */
+public final class PlaybackConnection {
+    public static final String EXTRA_PATH = "playback_path";
+    private static final String EXTRA_ROOT = "playback_root";
+    private final Context context;
+    private final MutableLiveData<MediaController> controller = new MutableLiveData<>();
+    private final MutableLiveData<Event<String>> messages = new MutableLiveData<>();
+    private ListenableFuture<MediaController> connecting;
+    private PlaybackQueue pending;
+    private final ArrayList<QueueAddition> pendingAdditions = new ArrayList<>();
+
+    private record QueueAddition(PlaybackQueue.Track track, Uri root) {}
+
+    public PlaybackConnection(Context context) {
+        this.context = context.getApplicationContext();
+    }
+
+    public LiveData<MediaController> controller() { return controller; }
+    public LiveData<Event<String>> messages() { return messages; }
+
+    /** Connect lazily and retain the controller across navigation and activity recreation.
+     * A failed/disconnected session can be reconnected on the next visible screen or play request.
+     */
+    public void connect() {
+        if (controller.getValue() != null || connecting != null) return;
+        connecting = new MediaController.Builder(context,
+                new SessionToken(context, new ComponentName(context, PlaybackService.class)))
+                .setListener(new MediaController.Listener() {
+                    @Override public void onDisconnected(MediaController disconnected) {
+                        if (controller.getValue() == disconnected) {
+                            controller.setValue(null);
+                            disconnected.release();
+                        }
+                    }
+                }).buildAsync();
+        ListenableFuture<MediaController> future = connecting;
+        future.addListener(() -> {
+            connecting = null;
+            try {
+                MediaController connected = future.get();
+                controller.setValue(connected);
+                if (pending != null) {
+                    PlaybackQueue queue = pending;
+                    pending = null;
+                    start(connected, queue);
+                }
+                while (!pendingAdditions.isEmpty()) append(connected, pendingAdditions.remove(0));
+            } catch (Exception failure) {
+                pending = null;
+                pendingAdditions.clear();
+                messages.setValue(new Event<>(context.getString(R.string.playback_unavailable)));
+            }
+        }, ContextCompat.getMainExecutor(context));
+    }
+
+    /** Replace the queue only on an explicit song tap, keeping the latest tap while connecting.
+     * SAF resolution is deferred until the player opens each song rather than scanning the queue.
+     */
+    public void play(PlaybackQueue queue) {
+        MediaController player = controller.getValue();
+        if (player == null) {
+            pending = queue;
+            connect();
+        } else start(player, queue);
+    }
+
+    /** Append a song after the current queue without replacing or interrupting its playback.
+     * If no queue exists, start the requested song so the new item is reachable immediately.
+     */
+    public boolean addToQueue(PlaybackQueue.Track track) {
+        Uri root = new LibraryPreferences(context).getLibraryRoot();
+        if (root == null) {
+            messages.setValue(new Event<>(context.getString(R.string.playback_unavailable)));
+            return false;
+        }
+        QueueAddition addition = new QueueAddition(track, root);
+        MediaController player = controller.getValue();
+        if (player == null) {
+            pendingAdditions.add(addition);
+            connect();
+        } else append(player, addition);
+        return true;
+    }
+
+    private void start(MediaController player, PlaybackQueue queue) {
+        Uri root = new LibraryPreferences(context).getLibraryRoot();
+        if (root == null) {
+            messages.setValue(new Event<>(context.getString(R.string.playback_unavailable)));
+            return;
+        }
+        ArrayList<MediaItem> items = new ArrayList<>();
+        for (int index = 0; index < queue.tracks().size(); index++) {
+            items.add(createMediaItem(queue.tracks().get(index), root, index + ":" + queue.tracks().get(index).path()));
+        }
+        player.setMediaItems(items, queue.selectedIndex(), 0);
+        player.prepare();
+        player.play();
+    }
+
+    private void append(MediaController player, QueueAddition addition) {
+        int index = player.getMediaItemCount();
+        boolean start = index == 0 || player.getPlaybackState() == Player.STATE_ENDED;
+        player.addMediaItem(createMediaItem(addition.track(), addition.root(),
+                "queued:" + UUID.randomUUID()));
+        if (start) {
+            player.seekToDefaultPosition(index);
+            player.prepare();
+            player.play();
+        }
+    }
+
+    private static MediaItem createMediaItem(PlaybackQueue.Track track, Uri root, String id) {
+        Bundle extras = new Bundle();
+        extras.putString(EXTRA_PATH, track.path());
+        extras.putString(EXTRA_ROOT, root.toString());
+        Uri uri = new Uri.Builder().scheme("audiopile").authority("local")
+                .appendPath(track.path()).appendQueryParameter("root", root.toString()).build();
+        return new MediaItem.Builder().setMediaId(id).setUri(uri)
+                .setMediaMetadata(new MediaMetadata.Builder().setTitle(track.title())
+                        .setArtist(track.artist()).setExtras(extras).build()).build();
+    }
+
+    /** Restart an ended or failed queue before playing; otherwise toggle the current pause state.
+     * Both the mini-player and full player use the same restart behavior.
+     */
+    public static void toggle(Player player) {
+        if (isPlayRequested(player)) {
+            player.pause();
+        } else {
+            if (player.getPlaybackState() == Player.STATE_ENDED) player.seekToDefaultPosition();
+            if (player.getPlaybackState() == Player.STATE_IDLE || player.getPlayerError() != null) player.prepare();
+            player.play();
+        }
+    }
+
+    public static boolean isPlayRequested(Player player) {
+        return player != null && player.getPlayWhenReady()
+                && player.getPlaybackState() != Player.STATE_ENDED && player.getPlayerError() == null;
+    }
+
+    public static String path(MediaItem item) {
+        Bundle extras = item == null ? null : item.mediaMetadata.extras;
+        return extras == null ? "" : extras.getString(EXTRA_PATH, "");
+    }
+
+    public static String root(MediaItem item) {
+        Bundle extras = item == null ? null : item.mediaMetadata.extras;
+        return extras == null ? "" : extras.getString(EXTRA_ROOT, "");
+    }
+
+    public static long duration(Player player) {
+        long value = player.getDuration();
+        return value == C.TIME_UNSET ? 0 : Math.max(0, value);
+    }
+}
