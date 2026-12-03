@@ -40,6 +40,7 @@ metadata, identity, partial results and failure behavior. See
 | `data/storage` | SAF lifecycle, tracker/M3U mutations, remote catalog browsing and individual playlist actions |
 | `jobs` | Independent WorkManager requests, foreground lifecycle, cancellation and safe progress/metrics |
 | `playback` | Immutable song queues, shared MediaController connection, lifecycle observation and MediaSessionService-owned audio |
+| `recommendations` | Online related-song ranking that excludes the library, and non-repeating batches of eight |
 | `ui/playback` | Navigation mini-player, Now Playing and live queue editing |
 | `ui` | Lifecycle-observed playlists/jobs, sharing intake and settings |
 
@@ -60,6 +61,26 @@ metadata, identity, partial results and failure behavior. See
 accessibility behavior. Provider badges use
 [Simple Icons 14.0.0](https://github.com/simple-icons/simple-icons/tree/14.0.0/icons)
 under [CC0](https://github.com/simple-icons/simple-icons/blob/14.0.0/LICENSE.md).
+
+### Online recommendations
+
+| Input | Processing | Output |
+|---|---|---|
+| Current M3U entries and refresh round | `OnlineRecommender.seeds` picks up to six evenly spread "artist title" queries, rotating on each exhausted refresh. | Seed queries |
+| Seed queries | `YouTubeRelatedSongs` (NewPipe) searches each seed, reads its related videos and, when sparse, its `RD` radio mix. Fetches run three at a time and are cached per playlist screen. | Raw uploads per seed |
+| Raw uploads, playlist and library index | `OnlineRecommender.rank` cleans "Artist - Title (Official …)" names, drops streams, non-songs and anything owned (video ID in file name, or title plus artist), merges duplicate uploads and scores seed support, related position, playlist artist match and library artist affinity. | Ranked online songs |
+| Ranked songs, refresh | `RecommendationBatches` shows eight unseen songs, at most two per artist when alternatives exist. | Visible batch |
+| Row tap | `PlaylistRecommendationsViewModel` resolves a progressive audio stream and plays it with `MediaPlayer`, pausing the main player. | Preview |
+| + | `RecommendedSongWorker` downloads the recording with `NewPipeDownloader`, saves it through `ImportLibrary`, then appends it to the playlist (resolved by name) under the library configuration lock. | Library file and playlist entry |
+
+`RelatedSongsSource` is the provider port; another source only needs `related`
+and `previewStream`. Add jobs use their own WorkManager tag, retry transient
+failures twice and show a data-sync notification. Read-only remote playlists do
+not show recommendation controls.
+
+Offline unit tests cover library exclusion, upload-name cleaning, duplicate
+merging, seed rotation, non-repeating batches and the artist cap. They do not
+access YouTube or devices.
 
 ### Jobs and synchronization
 

@@ -34,7 +34,7 @@ import java.util.Set;
 public final class NewPipeClient implements NewPipeDownloader.Extractor {
     private static boolean initialized;
 
-    private static synchronized void initialize() {
+    static synchronized void initialize() {
         if (!initialized) {
             NewPipe.init(new NewPipeHttpDownloader());
             initialized = true;

@@ -1,9 +1,61 @@
 <?xml version="1.0" encoding="utf-8"?>
 <com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginHorizontal="4dp" android:layout_marginTop="20dp" android:layout_marginBottom="8dp" app:cardBackgroundColor="@color/audiopile_recommendation" app:cardCornerRadius="12dp" app:cardElevation="0dp" app:strokeWidth="0dp">
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="22dp">
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/coming_soon" android:textAppearance="@style/TextAppearance.Audiopile.Chip" android:textColor="@color/audiopile_primary" />
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="14dp" android:text="@string/recommendations_title" android:textAppearance="?attr/textAppearanceTitleLarge" android:textColor="@color/audiopile_on_surface" android:textStyle="bold" />
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:lineSpacingExtra="3dp" android:text="@string/recommendations_placeholder" android:textAppearance="?attr/textAppearanceBodyMedium" android:textColor="@color/audiopile_outline" />
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginHorizontal="4dp"
+    android:layout_marginTop="20dp"
+    android:layout_marginBottom="8dp"
+    app:cardBackgroundColor="@color/audiopile_recommendation"
+    app:cardCornerRadius="12dp"
+    app:cardElevation="0dp"
+    app:strokeWidth="0dp">
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="16dp">
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical">
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/recommendations_title"
+                android:textAppearance="?attr/textAppearanceTitleLarge"
+                android:textColor="@color/audiopile_on_surface"
+                android:textStyle="bold" />
+            <androidx.appcompat.widget.AppCompatImageButton
+                android:id="@+id/refresh_recommendations"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/refresh_recommendations"
+                android:padding="12dp"
+                app:srcCompat="@drawable/ic_refresh"
+                app:tint="@color/audiopile_primary" />
+        </LinearLayout>
+        <TextView
+            android:id="@+id/recommendations_detail"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            android:accessibilityLiveRegion="polite"
+            android:text="@string/recommendations_loading"
+            android:textAppearance="?attr/textAppearanceBodySmall"
+            android:textColor="@color/audiopile_outline" />
+        <ProgressBar
+            android:id="@+id/recommendations_progress"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="2dp"
+            android:indeterminate="true" />
+        <LinearLayout
+            android:id="@+id/recommended_songs"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>

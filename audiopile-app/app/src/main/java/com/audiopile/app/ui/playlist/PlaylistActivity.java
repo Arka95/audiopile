@@ -31,6 +31,7 @@ import com.audiopile.app.ui.common.LibrarySongsViewModel;
 import com.audiopile.app.ui.common.SongFileActions;
 import com.audiopile.app.ui.common.LocalSongMenu;
 import com.audiopile.app.playback.PlaybackQueue;
+import com.audiopile.app.recommendations.OnlineSong;
 import com.audiopile.app.ui.home.MainActivity;
 import com.audiopile.app.ui.songpicker.SongPickerActivity;
 import com.google.android.material.snackbar.Snackbar;
@@ -53,6 +54,7 @@ public final class PlaylistActivity extends NavigationActivity implements SongAd
     private String remotePlaylistUrl;
     private boolean dragChangedOrder;
     private LibrarySongsViewModel localFiles;
+    private PlaylistRecommendationsViewModel recommendations;
 
     private final ActivityResultLauncher<Intent> songPicker = registerForActivityResult(
             new ActivityResultContracts.StartActivityForResult(),
@@ -111,6 +113,15 @@ public final class PlaylistActivity extends NavigationActivity implements SongAd
         }
         setupList();
         if (remotePlaylistUrl == null) {
+            recommendations = new ViewModelProvider(this).get(PlaylistRecommendationsViewModel.class);
+            recommendations.getState().observe(this, adapter::submitRecommendations);
+            recommendations.getAddResults().observe(this, event -> {
+                var result = event == null ? null : event.consume();
+                if (result == null) return;
+                Snackbar.make(binding.getRoot(), getString(result.added() ? R.string.recommendation_added
+                        : R.string.recommendation_failed, result.title()), Snackbar.LENGTH_SHORT).show();
+                if (result.added() && playlistUri != null) viewModel.load(playlistUri);
+            });
             localFiles = new ViewModelProvider(this).get(LibrarySongsViewModel.class);
             SongFileActions.bind(this, binding.getRoot(), localFiles, () -> viewModel.load(playlistUri));
             ((com.audiopile.app.AudiopileApplication) getApplication()).getSongArtwork().observe(this, adapter);
@@ -276,6 +287,7 @@ public final class PlaylistActivity extends NavigationActivity implements SongAd
 
     private void observeState() {
         viewModel.getPlaylist().observe(this, state -> {
+            adapter.setPlaylistBusy(state.getStatus() == UiState.Status.LOADING);
             binding.progress.setVisibility(
                     state.getStatus() == UiState.Status.LOADING ? View.VISIBLE : View.GONE);
             binding.addSongsButton.setEnabled(state.getStatus() != UiState.Status.LOADING);
@@ -286,6 +298,9 @@ public final class PlaylistActivity extends NavigationActivity implements SongAd
                     getIntent().putExtra(EXTRA_PLAYLIST_URI, playlistUri);
                 }
                 adapter.submitEntries(playlist.getEntries());
+                if (recommendations != null && state.getStatus() == UiState.Status.SUCCESS) {
+                    recommendations.load(playlist);
+                }
                 binding.playlistName.setText(playlist.getName());
                 binding.songCount.setText(getResources().getQuantityString(
                         R.plurals.songs,
@@ -355,5 +370,22 @@ public final class PlaylistActivity extends NavigationActivity implements SongAd
 
     @Override public void onOpenFolderRequested(PlaylistEntry entry) {
         localFiles.performFileAction(entry.getPath(), LocalSongMenu.Action.OPEN_FOLDER);
+    }
+
+    @Override public void onRefreshRecommendations() {
+        if (recommendations != null) recommendations.refresh();
+    }
+
+    @Override public void onAddRecommendation(OnlineSong song) {
+        if (recommendations != null) recommendations.add(song);
+    }
+
+    @Override public void onPreviewRecommendation(OnlineSong song) {
+        if (recommendations != null) recommendations.togglePreview(song);
+    }
+
+    @Override protected void onPause() {
+        super.onPause();
+        if (recommendations != null) recommendations.stopPreview();
     }
 }
