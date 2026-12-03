@@ -31,6 +31,7 @@ public final class AudiopileApplication extends Application implements androidx.
     private PlaylistActions playlistActions;
     private com.audiopile.app.ui.common.LocalArtworkLoader songArtwork;
     private com.audiopile.app.playback.PlaybackConnection playback;
+    private com.audiopile.app.audio.eq.EqualizerController equalizer;
     private final java.util.concurrent.locks.ReentrantLock libraryConfigurationLock =
             new java.util.concurrent.locks.ReentrantLock();
 
@@ -141,6 +142,12 @@ public final class AudiopileApplication extends Application implements androidx.
     public synchronized com.audiopile.app.playback.PlaybackConnection getPlayback() {
         if (playback == null) playback = new com.audiopile.app.playback.PlaybackConnection(this);
         return playback;
+    }
+
+    /** Lazily create the process-wide equalizer; must first be called on the main thread. */
+    public synchronized com.audiopile.app.audio.eq.EqualizerController getEqualizer() {
+        if (equalizer == null) equalizer = new com.audiopile.app.audio.eq.EqualizerController(this);
+        return equalizer;
     }
 
     @Override public void onTrimMemory(int level) {

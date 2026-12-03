@@ -127,6 +127,24 @@ background transport against existing local audio without editing library files.
 `PlayerLibraryActionsTest` checks stale-library rejection before share,
 external-player or playlist actions can access a file.
 
+### Equalizer
+
+The equalizer is in-app DSP installed as a Media3 `AudioProcessor` in the
+`PlaybackService` audio sink, so it is independent of device `audiofx` support.
+
+| Step | Owner | Responsibility |
+|---|---|---|
+| Settings | `audio.eq.EqSettings`, `EqPresets` | Immutable, clamped bands/tone/stereo/limiter snapshot and built-in presets |
+| State | `audio.eq.EqualizerController` | Per-output profiles, custom presets, route detection, debounced `SharedPreferences` JSON (`EqJson`) |
+| Plan | `audio.eq.EqFilterPlan` | Bands + tone/loudness shelves → biquad sections and auto preamp; also drives the UI curve |
+| Render | `audio.eq.EqualizerAudioProcessor` | PCM16/float: ramped preamp → 64-bit biquad cascade → stereo imager → peak limiter |
+| UI | `ui.equalizer.EqualizerActivity`, `FrequencyResponseView` | Curve with draggable nodes, band editor, presets, AutoEQ import |
+
+The audio thread reads `EqualizerController.active()` lock-free and re-plans only
+when the settings reference changes. Unit tests check RBJ filter responses, AutoEQ
+parsing, settings clamping/JSON round-trip, and processor output (pass-through,
++6 dB peak, limiter ceiling). Listening checks need a device.
+
 ## Playlist providers and canonical metadata
 
 `Playlist` detects provider type without network access. `PlaylistImporter`
