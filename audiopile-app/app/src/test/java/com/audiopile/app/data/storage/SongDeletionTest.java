@@ -5,6 +5,8 @@ import com.audiopile.app.data.model.PlaylistEntry;
 
 import org.junit.Test;
 
+import java.io.StringReader;
+import java.io.StringWriter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -56,6 +58,44 @@ public final class SongDeletionTest {
         assertEquals(original, storage.entries);
         assertTrue(storage.fileExists);
         assertFalse(storage.checkpointsCleared);
+    }
+
+    @Test public void rollbackRestoresPlaylistAndOccurrenceDirectives() throws Exception {
+        M3uCodec codec = new M3uCodec();
+        String original = "#EXTM3U\n#PLAYLIST:Keep\n#EXTINF:10,Song\n#CUSTOM:track\n"
+                + TARGET + "\n#trailing comment\n";
+        class TextStorage implements SongDeletion.Storage {
+            String text = original;
+            public List<PlaylistDocument> playlists() throws StorageException {
+                try {
+                    return List.of(new PlaylistDocument("Keep", "playlist",
+                            codec.readDocument(new StringReader(text)).entries()));
+                } catch (java.io.IOException failure) {
+                    throw new StorageException("Read failed", failure);
+                }
+            }
+            public String writePlaylist(String uri, List<PlaylistEntry> entries) throws StorageException {
+                try {
+                    M3uCodec.Document document = codec.readDocument(new StringReader(text));
+                    StringWriter output = new StringWriter();
+                    codec.writeDocument(output, document.withEntries(entries));
+                    text = output.toString();
+                    return uri;
+                } catch (java.io.IOException failure) {
+                    throw new StorageException("Write failed", failure);
+                }
+            }
+            public void clearCheckpoints() {}
+            public void restoreCheckpoints() {}
+            public void deleteFile() throws StorageException { throw new StorageException("Refused"); }
+        }
+        TextStorage storage = new TextStorage();
+        assertThrows(StorageException.class, () -> SongDeletion.delete(storage, TARGET));
+        M3uCodec.Document restored = codec.readDocument(new StringReader(storage.text));
+        assertEquals(TARGET, restored.entries().get(0).getPath());
+        assertTrue(restored.entries().get(0).getM3uDirectives().contains("#CUSTOM:track"));
+        assertTrue(storage.text.contains("#PLAYLIST:Keep"));
+        assertTrue(storage.text.contains("#trailing comment"));
     }
 
     @Test public void trackerRemovalPreservesOtherFilesAndAdditionalMetadata() throws Exception {

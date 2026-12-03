@@ -3,6 +3,7 @@ package com.audiopile.app;
 import android.app.Application;
 
 import com.audiopile.app.data.storage.LibraryPreferences;
+import com.audiopile.app.data.storage.LibraryAccess;
 import com.audiopile.app.data.storage.PlaylistRepository;
 import com.audiopile.app.data.storage.RemotePlaylistRepository;
 import com.audiopile.app.data.storage.LibraryFiles;
@@ -24,6 +25,7 @@ import com.audiopile.app.importing.providers.youtube.YouTubePlaylistImporter;
 
 public final class AudiopileApplication extends Application implements androidx.work.Configuration.Provider {
     private PlaylistRepository playlistRepository;
+    private LibraryAccess libraryAccess;
     private RemotePlaylistRepository remotePlaylistRepository;
     private PlaylistImporterRegistry playlistImporters;
     private PlaylistActions playlistActions;
@@ -66,7 +68,9 @@ public final class AudiopileApplication extends Application implements androidx.
     public void onCreate() {
         super.onCreate();
         LibraryPreferences preferences = new LibraryPreferences(this);
-        playlistRepository = new PlaylistRepository(this, preferences);
+        libraryAccess = new LibraryAccess(this, preferences, libraryConfigurationLock);
+        playlistRepository = new PlaylistRepository(
+                this, preferences, libraryConfigurationLock, this::refreshDriveCatalog);
         remotePlaylistRepository = new RemotePlaylistRepository(() -> {
             android.net.Uri root = preferences.getLibraryRoot();
             if (root == null) throw new java.io.IOException("Choose a library folder first.");
@@ -118,6 +122,8 @@ public final class AudiopileApplication extends Application implements androidx.
     public PlaylistRepository getPlaylistRepository() {
         return playlistRepository;
     }
+
+    public LibraryAccess getLibraryAccess() { return libraryAccess; }
 
     public PlaylistImporterRegistry getPlaylistImporters() {
         return playlistImporters;

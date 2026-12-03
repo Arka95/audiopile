@@ -124,7 +124,7 @@ deleting playlists.
 |---|---|
 | Library location | A writable folder with `Music`, `Playlists` and `data` subfolders. Finish or cancel queued jobs before changing an established root. |
 | Catalog persistence | SQLite by default, or CSV. Switching migrates the catalog and is disabled during queued jobs; both export portable CSVs. |
-| USB-C drive library | A root on a USB-C drive is marked in Settings with a red dot. Sync, and choosing the root in Settings, load the drive's `data` playlists when they were changed elsewhere, or save this phone's newer playlists to the drive. SD cards behave like internal storage. |
+| USB-C drive library | A root on a USB-C drive is marked in Settings with a red dot. Sync, and choosing the root in Settings, load changes from the drive or save this phone's newer playlists. Conflicting changes are kept on both devices until reconciled. SD cards behave like internal storage. |
 | Max parallel downloads | 1-10, default 3. Applies to the next job; a free slot starts the next unique song. |
 | Preferred download settings | M4A or WebM, with 96, 128, 160, 192, 256 or 320 kbps preferred. Default: M4A / 192 kbps. |
 | Download album art | Off by default. When enabled, available source artwork is embedded in new M4A files and can fill missing covers in existing M4A/MP3 files on sync. |
@@ -164,7 +164,9 @@ file and use forward slashes:
 
 Preserve filenames and directory casing. Imported entries also carry
 `#AUDIOPILE-KEY` comments for recovery; other players can ignore them.
-Repeated playlist occurrences are retained while audio is reused.
+Repeated playlist occurrences are retained while audio is reused. Edits retain
+playlist directives, song directives and trailing comments. Directives before
+the first song's `#EXTINF` are treated as playlist-level.
 
 ### Open in Musicolet
 
@@ -193,6 +195,15 @@ the Android CSV paths to the Python commands in the
 desktop tag-only discovery is MP3-based.
 
 Desktop playlist regeneration replaces matching M3Us, including Android edits.
+
+If the USB catalog contains invalid CSV, repair it before syncing. If the phone
+and drive catalogs both changed, Audiopile keeps both versions:
+
+1. Move both catalog CSV files from the drive's `data` folder to a backup.
+2. Reconnect the drive and reselect the library folder in Settings to export
+   the phone catalog into `data`.
+3. Compare the exported files with the backup, merge the desired records, and
+   place the valid merged CSV files in `data`. Sync again after queued jobs finish.
 
 ## Troubleshooting
 

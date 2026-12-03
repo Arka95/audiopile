@@ -76,6 +76,9 @@ public final class PlaylistImportWorker extends Worker {
             progress = new ImportWorkflow.Progress("reading_playlist", "", 0, 0, 0, 0, 0, "", 0, 0);
             setForegroundAsync(foreground()).get();
             LibraryFiles files = new LibraryFiles(context, preferences.getLibraryRoot());
+            if (preferences.getBackend() == CatalogStores.Backend.SQLITE) {
+                CatalogStores.requirePortableExportReady(files);
+            }
             SongRetryHandler.Cancellation cancellation = () -> {
                 if (isStopped() || Thread.currentThread().isInterrupted()) throw new InterruptedException();
             };
@@ -100,6 +103,13 @@ public final class PlaylistImportWorker extends Worker {
             } finally {
                 downloader = null;
             }
+        } catch (CatalogStores.PortableCatalogConflictException conflict) {
+            ImportFailure.Code code = switch (conflict.conflict()) {
+                case INVALID_CSV -> ImportFailure.Code.DRIVE_CATALOG_INVALID;
+                case EXTERNAL_CHANGE -> ImportFailure.Code.DRIVE_CATALOG_CHANGED;
+                case DIVERGED -> ImportFailure.Code.DRIVE_CATALOG_CONFLICT;
+            };
+            return Result.failure(data("failed").putString("error_code", code.value()).build());
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
             return Result.failure(data("cancelled").build());

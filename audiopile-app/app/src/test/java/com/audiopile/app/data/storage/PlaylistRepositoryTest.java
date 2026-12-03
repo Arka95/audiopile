@@ -38,4 +38,20 @@ public class PlaylistRepositoryTest {
         assertFalse(removed.favourite());
         assertEquals(List.of(other), removed.entries());
     }
+
+    @Test public void reorderRejectsExternallyChangedOccurrenceMetadata() {
+        PlaylistEntry first = new PlaylistEntry("../Music/Same.mp3", "One", "", 1, "",
+                List.of("#EXTINF:1,One", "#CUSTOM:first"));
+        PlaylistEntry second = new PlaylistEntry("../Music/Same.mp3", "Two", "", 2, "",
+                List.of("#EXTINF:2,Two", "#CUSTOM:second"));
+        PlaylistEntry changed = new PlaylistEntry("../Music/Same.mp3", "Two", "", 2, "",
+                List.of("#EXTINF:2,Two", "#CUSTOM:changed"));
+
+        assertTrue(PlaylistRepository.sameMembership(List.of(first, second), List.of(second, first)));
+        assertFalse(PlaylistRepository.sameMembership(List.of(first, changed), List.of(second, first)));
+        assertFalse(PlaylistRepository.sameMembership(List.of(first, second), List.of(first, first)));
+        assertTrue(PlaylistRepository.sameSnapshot(List.of(first, second), List.of(first, second)));
+        assertFalse(PlaylistRepository.sameSnapshot(List.of(second, first), List.of(first, second)));
+        assertFalse(PlaylistRepository.sameSnapshot(List.of(first, changed), List.of(first, second)));
+    }
 }

@@ -12,6 +12,19 @@ import java.util.Locale;
 
 /** Boundary factory selecting SQLite by default while retaining portable two-file CSV catalogs. */
 public final class CatalogStores {
+    public enum PortableConflict { INVALID_CSV, EXTERNAL_CHANGE, DIVERGED }
+
+    public static final class PortableCatalogConflictException extends IOException {
+        private final PortableConflict conflict;
+
+        private PortableCatalogConflictException(PortableConflict conflict, String message) {
+            super(message);
+            this.conflict = conflict;
+        }
+
+        public PortableConflict conflict() { return conflict; }
+    }
+
     public enum Backend {
         SQLITE, CSV;
 
@@ -34,10 +47,23 @@ public final class CatalogStores {
         }
         SqliteCatalogStore store = sqlite(context, root);
         try {
-            if (store.playlists().isEmpty()) {
+            boolean usb = LibraryLocation.isUsbStorage(context, root);
+            PortableCatalogExports exports = usb ? new PortableCatalogExports(context) : null;
+            boolean phoneEmpty = store.playlists().isEmpty();
+            boolean phoneHasChanges = false;
+            if (phoneEmpty && usb) {
+                boolean dirty = exports.isDirty(root);
+                String baseline = exports.phoneFingerprint(root);
+                String phoneFingerprint = dirty || baseline != null ? renderedFingerprint(store) : null;
+                phoneHasChanges = DriveCatalogRefresh.hasUnexportedChanges(dirty, true, phoneFingerprint, baseline);
+            }
+            if (shouldBootstrap(phoneEmpty, phoneHasChanges)) {
                 try (CsvCatalogStore csv = new CsvCatalogStore(files.csvFiles())) {
                     store.importFrom(csv);
                 }
+            }
+            if (usb) {
+                return new ChangeTrackedCatalogStore(store, () -> exports.markDirty(root));
             }
             return store;
         } catch (IOException | RuntimeException exception) {
@@ -57,24 +83,47 @@ public final class CatalogStores {
     public static void exportPortable(CatalogStore source, LibraryFiles files) throws IOException {
         PortableCatalogExports exports = new PortableCatalogExports(files.context());
         CsvCatalogStore.Files driveFiles = files.csvFiles();
-        boolean usbRoot = LibraryLocation.isUsbStorage(files.context(), files.rootUri());
-        if (usbRoot) {
-            String playlists = driveFiles.read(CsvCatalogStore.PLAYLIST_FILE);
-            String songs = driveFiles.read(CsvCatalogStore.SONG_FILE);
-            boolean empty = playlists.isBlank() && songs.isBlank();
-            boolean phoneOwned = exports.ownedByPhone(files.rootUri(),
-                    PortableCatalogExports.hash(playlists), PortableCatalogExports.hash(songs));
-            if (!isPortableExportSafe(usbRoot, empty, phoneOwned)) {
-                throw new IOException("The USB playlist catalog changed outside Audiopile; refresh it before saving.");
-            }
-        }
+        requirePortableExportReady(files, driveFiles, exports);
         CapturingFiles capture = new CapturingFiles(driveFiles,
                 (name, hash) -> exports.beginWrite(files.rootUri(), name, hash));
         try (CsvCatalogStore csv = new CsvCatalogStore(capture)) {
             csv.copyFrom(source);
         }
-        exports.commit(files.rootUri(), capture.hash(CsvCatalogStore.PLAYLIST_FILE),
-                capture.hash(CsvCatalogStore.SONG_FILE));
+        String playlistsHash = capture.hash(CsvCatalogStore.PLAYLIST_FILE);
+        String songsHash = capture.hash(CsvCatalogStore.SONG_FILE);
+        exports.commit(files.rootUri(), playlistsHash, songsHash, fingerprint(playlistsHash, songsHash));
+    }
+
+    /** Check for external USB edits before starting a job that will mutate the phone catalog. */
+    public static void requirePortableExportReady(LibraryFiles files) throws IOException {
+        requirePortableExportReady(files, files.csvFiles(), new PortableCatalogExports(files.context()));
+    }
+
+    private static void requirePortableExportReady(
+            LibraryFiles files, CsvCatalogStore.Files drive, PortableCatalogExports exports) throws IOException {
+        boolean usb = LibraryLocation.isUsbStorage(files.context(), files.rootUri());
+        if (!usb) return;
+        String playlists = drive.read(CsvCatalogStore.PLAYLIST_FILE);
+        String songs = drive.read(CsvCatalogStore.SONG_FILE);
+        boolean owned = exports.ownedByPhone(files.rootUri(),
+                PortableCatalogExports.hash(playlists), PortableCatalogExports.hash(songs));
+        requirePortableExportSafe(usb, playlists, songs, owned, exports.isDirty(files.rootUri()));
+    }
+
+    static void requirePortableExportSafe(boolean usb, String playlists, String songs,
+                                          boolean phoneOwned, boolean phoneDirty) throws IOException {
+        if (isPortableExportSafe(usb, playlists.isBlank() && songs.isBlank(), phoneOwned)) return;
+        if (phoneDirty) {
+            throw new PortableCatalogConflictException(PortableConflict.DIVERGED,
+                    "The USB and phone playlist catalogs both changed; back up the USB CSV files before reconciling.");
+        }
+        try (CsvCatalogStore ignored = DriveCatalogRefresh.parseSnapshot(playlists, songs)) {
+            throw new PortableCatalogConflictException(PortableConflict.EXTERNAL_CHANGE,
+                    "The USB playlist catalog changed elsewhere; refresh it before syncing.");
+        } catch (DriveCatalogRefresh.InvalidDriveCatalogException invalid) {
+            throw new PortableCatalogConflictException(PortableConflict.INVALID_CSV,
+                    "The USB playlist catalog contains invalid CSV data; repair it before syncing.");
+        }
     }
 
     /** Fingerprint the CSV text a catalog would export, without writing anything. */
@@ -90,6 +139,10 @@ public final class CatalogStores {
         return !usbRoot || driveEmpty || phoneOwned;
     }
 
+    static boolean shouldBootstrap(boolean phoneEmpty, boolean phoneHasChanges) {
+        return phoneEmpty && !phoneHasChanges;
+    }
+
     static String fingerprint(String playlistsHash, String songsHash) {
         return playlistsHash + ':' + songsHash;
     }
@@ -97,10 +150,10 @@ public final class CatalogStores {
     /** Records hashes of written CSV text without rereading the existing files being replaced. */
     private static final class CapturingFiles implements CsvCatalogStore.Files {
         private final CsvCatalogStore.Files delegate;
-        private final java.util.function.BiConsumer<String, String> beforeWrite;
+        private final BeforeWrite beforeWrite;
         private final java.util.Map<String, String> written = new java.util.HashMap<>();
 
-        CapturingFiles(CsvCatalogStore.Files delegate, java.util.function.BiConsumer<String, String> beforeWrite) {
+        CapturingFiles(CsvCatalogStore.Files delegate, BeforeWrite beforeWrite) {
             this.delegate = delegate;
             this.beforeWrite = beforeWrite;
         }
@@ -121,14 +174,21 @@ public final class CatalogStores {
         }
     }
 
+    private interface BeforeWrite {
+        void accept(String name, String hash) throws IOException;
+    }
+
     public static void migrate(Context context, Uri root, Backend current, Backend target) throws IOException {
         if (current == Backend.SQLITE) {
             DriveCatalogRefresh.Outcome refresh = DriveCatalogRefresh.refresh(context, root, current);
             if (refresh == DriveCatalogRefresh.Outcome.SKIPPED_ACTIVE_IMPORTS
-                    || refresh == DriveCatalogRefresh.Outcome.INVALID_DRIVE_CATALOG) {
-                throw new IOException(refresh == DriveCatalogRefresh.Outcome.SKIPPED_ACTIVE_IMPORTS
-                        ? "Imports are active; retry the catalog migration after they finish."
-                        : "The USB playlist catalog is invalid; fix it before changing the catalog backend.");
+                    || refresh == DriveCatalogRefresh.Outcome.INVALID_DRIVE_CATALOG
+                    || refresh == DriveCatalogRefresh.Outcome.CONFLICTING_CATALOGS) {
+                throw new IOException(switch (refresh) {
+                    case SKIPPED_ACTIVE_IMPORTS -> "Imports are active; retry the catalog migration after they finish.";
+                    case INVALID_DRIVE_CATALOG -> "The USB playlist catalog is invalid; fix it before changing the backend.";
+                    default -> "The USB and phone playlist catalogs both changed; reconcile them before changing the backend.";
+                });
             }
         }
         LibraryFiles files = new LibraryFiles(context, root);

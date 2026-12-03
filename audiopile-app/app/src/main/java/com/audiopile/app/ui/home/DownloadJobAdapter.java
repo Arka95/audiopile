@@ -63,6 +63,12 @@ public final class DownloadJobAdapter extends ListAdapter<WorkInfo, DownloadJobA
             view.jobStatus.setText(R.string.job_format_changed);
         } else if (status == R.string.job_failed && ImportFailure.Code.SOURCE_INCOMPLETE.value().equals(error)) {
             view.jobStatus.setText(R.string.job_source_incomplete);
+        } else if (status == R.string.job_failed && ImportFailure.Code.DRIVE_CATALOG_INVALID.value().equals(error)) {
+            view.jobStatus.setText(R.string.drive_catalog_invalid);
+        } else if (status == R.string.job_failed && ImportFailure.Code.DRIVE_CATALOG_CHANGED.value().equals(error)) {
+            view.jobStatus.setText(R.string.drive_catalog_changed);
+        } else if (status == R.string.job_failed && ImportFailure.Code.DRIVE_CATALOG_CONFLICT.value().equals(error)) {
+            view.jobStatus.setText(R.string.drive_catalog_conflict);
         } else {
             view.jobStatus.setText(status == R.string.job_failed
                     ? context.getString(status, error == null ? "unknown" : error) : context.getString(status));

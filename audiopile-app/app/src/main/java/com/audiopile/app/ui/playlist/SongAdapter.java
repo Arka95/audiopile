@@ -143,7 +143,7 @@ public final class SongAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
         }
 
         private void showMenu(PlaylistEntry entry) {
-            LocalSongMenu.show(binding.songMenu, true, true, action -> {
+            LocalSongMenu.show(binding.songMenu, LocalSongMenu.Scope.PLAYLIST, action -> {
                 int position = getBindingAdapterPosition();
                 if (!isSongPosition(position) || !entries.get(position).getPath().equals(entry.getPath())) return;
                 if (action == LocalSongMenu.Action.ADD_TO_QUEUE) listener.onQueueRequested(entry);

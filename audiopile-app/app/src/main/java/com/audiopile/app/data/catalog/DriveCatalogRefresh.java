@@ -10,13 +10,15 @@ import com.audiopile.app.data.storage.LibraryLocation;
 
 import java.io.IOException;
 
-/** Keeps the app-private SQLite catalog aligned with the portable CSV catalog on a USB-C drive.
- * The drive can be edited on another phone or computer, so its data folder is the source when it changed.
- */
+/** Reconciles a USB-C drive's portable CSV catalog without discarding unexported phone changes. */
 public final class DriveCatalogRefresh {
     public enum Outcome {
         NOT_APPLICABLE, UNCHANGED, EXPORTED_PHONE_CATALOG, LOADED_DRIVE_CATALOG,
-        SKIPPED_ACTIVE_IMPORTS, INVALID_DRIVE_CATALOG
+        SKIPPED_ACTIVE_IMPORTS, INVALID_DRIVE_CATALOG, CONFLICTING_CATALOGS
+    }
+
+    public interface Refresher {
+        Outcome refresh() throws IOException;
     }
 
     static final class InvalidDriveCatalogException extends IOException {
@@ -31,11 +33,20 @@ public final class DriveCatalogRefresh {
      * A drive made only of versions this phone wrote (even half-finished) means the phone holds the newer data.
      */
     static Outcome decide(boolean driveEmpty, boolean phoneEmpty, String driveFingerprint,
-                          @Nullable String phoneFingerprint, boolean driveOwnedByPhone) {
-        if (driveEmpty) return phoneEmpty ? Outcome.UNCHANGED : Outcome.EXPORTED_PHONE_CATALOG;
+                          @Nullable String phoneFingerprint, boolean driveOwnedByPhone,
+                          boolean phoneHasChanges) {
+        if (driveEmpty) return phoneEmpty && !phoneHasChanges ? Outcome.UNCHANGED : Outcome.EXPORTED_PHONE_CATALOG;
         if (driveFingerprint.equals(phoneFingerprint)) return Outcome.UNCHANGED;
-        if (!phoneEmpty && driveOwnedByPhone) return Outcome.EXPORTED_PHONE_CATALOG;
+        if (driveOwnedByPhone && (!phoneEmpty || phoneHasChanges)) return Outcome.EXPORTED_PHONE_CATALOG;
+        if (phoneHasChanges) return Outcome.CONFLICTING_CATALOGS;
         return Outcome.LOADED_DRIVE_CATALOG;
+    }
+
+    static boolean hasUnexportedChanges(boolean dirty, boolean phoneEmpty,
+                                        @Nullable String phoneFingerprint, @Nullable String baselineFingerprint) {
+        if (phoneEmpty && !dirty) return false;
+        if (baselineFingerprint == null) return dirty || !phoneEmpty;
+        return !baselineFingerprint.equals(phoneFingerprint);
     }
 
     /** Refresh the SQLite catalog for a USB-C root; other roots and the CSV backend are left untouched.
@@ -55,9 +66,22 @@ public final class DriveCatalogRefresh {
         PortableCatalogExports exports = new PortableCatalogExports(context);
         try (SqliteCatalogStore phone = CatalogStores.sqlite(context, root)) {
             boolean phoneEmpty = phone.playlists().isEmpty();
-            Outcome outcome = decide(playlists.isBlank() && songs.isBlank(), phoneEmpty, driveFingerprint,
-                    phoneEmpty ? null : CatalogStores.renderedFingerprint(phone),
-                    exports.ownedByPhone(root, playlistsHash, songsHash));
+            boolean dirty = exports.isDirty(root);
+            String baseline = exports.phoneFingerprint(root);
+            String phoneFingerprint = phoneEmpty && !dirty
+                    ? null : CatalogStores.renderedFingerprint(phone);
+            boolean phoneHasChanges = hasUnexportedChanges(dirty, phoneEmpty, phoneFingerprint, baseline);
+            boolean driveEmpty = playlists.isBlank() && songs.isBlank();
+            boolean driveOwned = exports.ownedByPhone(root, playlistsHash, songsHash);
+            if (phoneHasChanges && !driveEmpty && !driveOwned && phoneFingerprint != null) {
+                try (CsvCatalogStore source = parseSnapshot(playlists, songs)) {
+                    if (phoneFingerprint.equals(CatalogStores.renderedFingerprint(source))) phoneHasChanges = false;
+                } catch (InvalidDriveCatalogException ignored) {
+                    // Keep both copies when the external snapshot cannot be compared safely.
+                }
+            }
+            Outcome outcome = decide(driveEmpty, phoneEmpty, driveFingerprint,
+                    phoneFingerprint, driveOwned, phoneHasChanges);
             switch (outcome) {
                 case EXPORTED_PHONE_CATALOG -> CatalogStores.exportPortable(phone, files);
                 case LOADED_DRIVE_CATALOG -> {
@@ -71,10 +95,12 @@ public final class DriveCatalogRefresh {
                     try (source) {
                         phone.replaceFrom(source);
                     }
-                    exports.commit(root, playlistsHash, songsHash);
+                    exports.commit(root, playlistsHash, songsHash, CatalogStores.renderedFingerprint(phone));
                 }
                 case UNCHANGED -> {
-                    if (!playlists.isBlank() || !songs.isBlank()) exports.commit(root, playlistsHash, songsHash);
+                    if (!playlists.isBlank() || !songs.isBlank()) {
+                        exports.commit(root, playlistsHash, songsHash, phoneFingerprint);
+                    }
                 }
                 default -> { }
             }

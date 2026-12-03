@@ -29,20 +29,20 @@ public final class LibraryTrackAdapter extends RecyclerView.Adapter<LibraryTrack
     private final Consumer<LibraryTrack> onClick;
     private final boolean selectable;
     private final BiConsumer<LibraryTrack, LocalSongMenu.Action> onAction;
-    private final boolean playlistActions;
+    private final LocalSongMenu.Scope menuScope;
     private LocalArtworkLoader artwork;
     private String playingPath;
     private int playingPosition = -1;
 
     public LibraryTrackAdapter(boolean selectable, Consumer<LibraryTrack> onClick,
                                BiConsumer<LibraryTrack, LocalSongMenu.Action> onAction) {
-        this(selectable, false, onClick, onAction);
+        this(selectable, LocalSongMenu.Scope.PICKER, onClick, onAction);
     }
 
-    public LibraryTrackAdapter(boolean selectable, boolean playlistActions, Consumer<LibraryTrack> onClick,
+    public LibraryTrackAdapter(boolean selectable, LocalSongMenu.Scope menuScope, Consumer<LibraryTrack> onClick,
                                BiConsumer<LibraryTrack, LocalSongMenu.Action> onAction) {
         this.selectable = selectable;
-        this.playlistActions = playlistActions;
+        this.menuScope = menuScope;
         this.onClick = onClick;
         this.onAction = onAction;
     }
@@ -140,7 +140,7 @@ public final class LibraryTrackAdapter extends RecyclerView.Adapter<LibraryTrack
                 TapFeedback.click(view);
                 onClick.accept(track);
             });
-            binding.songMenu.setOnClickListener(view -> LocalSongMenu.show(view, false, playlistActions, action -> {
+            binding.songMenu.setOnClickListener(view -> LocalSongMenu.show(view, menuScope, action -> {
                 int position = getBindingAdapterPosition();
                 if (position != RecyclerView.NO_POSITION
                         && tracks.get(position).getRelativePlaylistPath().equals(track.getRelativePlaylistPath())) {

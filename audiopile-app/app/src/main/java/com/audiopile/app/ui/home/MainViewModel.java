@@ -41,7 +41,6 @@ public final class MainViewModel extends AndroidViewModel {
     private boolean preparingSync;
     private long loadGeneration;
     private final MutableLiveData<Event<UiState<List<Playlist>>>> syncRequests = new MutableLiveData<>();
-    private final MutableLiveData<Event<String>> syncWarnings = new MutableLiveData<>();
 
     public MainViewModel(@NonNull Application application) {
         super(application);
@@ -67,7 +66,6 @@ public final class MainViewModel extends AndroidViewModel {
     public boolean isShowingRemotePlaylists() { return showingRemotePlaylists; }
     public boolean isPreparingSync() { return preparingSync; }
     public LiveData<Event<UiState<List<Playlist>>>> getSyncRequests() { return syncRequests; }
-    public LiveData<Event<String>> getSyncWarnings() { return syncWarnings; }
 
     public void selectPlaylistSource(boolean remote) {
         if (showingRemotePlaylists == remote) return;
@@ -132,7 +130,11 @@ public final class MainViewModel extends AndroidViewModel {
                 }
                 if (driveOutcome
                         == com.audiopile.app.data.catalog.DriveCatalogRefresh.Outcome.INVALID_DRIVE_CATALOG) {
-                    syncWarnings.postValue(new Event<>(getApplication().getString(R.string.drive_catalog_invalid)));
+                    throw new StorageException(getApplication().getString(R.string.drive_catalog_invalid));
+                }
+                if (driveOutcome
+                        == com.audiopile.app.data.catalog.DriveCatalogRefresh.Outcome.CONFLICTING_CATALOGS) {
+                    throw new StorageException(getApplication().getString(R.string.drive_catalog_conflict));
                 }
                 reloadList = driveOutcome
                         == com.audiopile.app.data.catalog.DriveCatalogRefresh.Outcome.LOADED_DRIVE_CATALOG;
