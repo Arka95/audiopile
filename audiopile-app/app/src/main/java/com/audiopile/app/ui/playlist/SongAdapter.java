@@ -9,11 +9,14 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.audiopile.app.R;
 import com.audiopile.app.data.model.PlaylistEntry;
+import com.audiopile.app.recommendations.OnlineSong;
 import com.audiopile.app.databinding.ItemRecommendationsFooterBinding;
 import com.audiopile.app.databinding.ItemSongBinding;
+import com.audiopile.app.databinding.ItemRecommendationBinding;
 import com.audiopile.app.AudiopileApplication;
 import com.audiopile.app.ui.common.LocalArtworkLoader;
 import com.audiopile.app.ui.common.LocalSongMenu;
+import com.audiopile.app.ui.common.UiState;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -27,6 +30,9 @@ public final class SongAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
         void onOpenFolderRequested(PlaylistEntry entry);
         void onPlayRequested(PlaylistEntry entry);
         void onDeleteRequested(PlaylistEntry entry);
+        void onRefreshRecommendations();
+        void onAddRecommendation(OnlineSong song);
+        void onPreviewRecommendation(OnlineSong song);
     }
 
     private static final int VIEW_TYPE_SONG = 1;
@@ -36,6 +42,8 @@ public final class SongAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
     private final Listener listener;
     private final boolean editable;
     private LocalArtworkLoader artwork;
+    private UiState<PlaylistRecommendationsViewModel.Batch> recommendations = UiState.idle();
+    private boolean playlistBusy;
 
     public SongAdapter(Listener listener, boolean editable) {
         this.listener = listener;
@@ -46,6 +54,16 @@ public final class SongAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
         entries.clear();
         entries.addAll(updatedEntries);
         notifyDataSetChanged();
+    }
+
+    public void submitRecommendations(UiState<PlaylistRecommendationsViewModel.Batch> state) {
+        recommendations = state;
+        if (editable) notifyItemChanged(entries.size());
+    }
+
+    public void setPlaylistBusy(boolean busy) {
+        playlistBusy = busy;
+        if (editable) notifyItemChanged(entries.size());
     }
 
     public boolean move(int fromPosition, int toPosition) {
@@ -86,12 +104,14 @@ public final class SongAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
     public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
         if (holder instanceof SongViewHolder) {
             ((SongViewHolder) holder).bind(entries.get(position), position);
+        } else if (holder instanceof RecommendationsViewHolder footer) {
+            footer.bind();
         }
     }
 
     @Override
     public int getItemCount() {
-        return entries.size() + 1;
+        return entries.size() + (editable ? 1 : 0);
     }
 
     @Override public void onViewAttachedToWindow(@NonNull RecyclerView.ViewHolder holder) {
@@ -153,9 +173,58 @@ public final class SongAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
         void loadArtwork() { if (entry != null) artwork.load(binding.albumArt, entry.getPath()); }
     }
 
-    static final class RecommendationsViewHolder extends RecyclerView.ViewHolder {
+    final class RecommendationsViewHolder extends RecyclerView.ViewHolder {
+        private final ItemRecommendationsFooterBinding binding;
+
         RecommendationsViewHolder(ItemRecommendationsFooterBinding binding) {
             super(binding.getRoot());
+            this.binding = binding;
+            binding.refreshRecommendations.setOnClickListener(view -> {
+                listener.onRefreshRecommendations();
+            });
+        }
+
+        void bind() {
+            var context = binding.getRoot().getContext();
+            var batch = recommendations.getData();
+            boolean loading = recommendations.getStatus() == UiState.Status.LOADING
+                    || recommendations.getStatus() == UiState.Status.IDLE;
+            boolean error = recommendations.getStatus() == UiState.Status.ERROR;
+            binding.recommendationsProgress.setVisibility(loading ? View.VISIBLE : View.GONE);
+            binding.refreshRecommendations.setEnabled(!loading && !playlistBusy);
+            int detail = error ? R.string.recommendations_unavailable
+                    : loading ? R.string.recommendations_loading
+                    : batch == null || batch.songs().isEmpty() ? R.string.recommendations_empty
+                    : R.string.recommendations_online;
+            binding.recommendationsDetail.setText(detail);
+            binding.recommendedSongs.removeAllViews();
+            if (batch == null) return;
+            for (OnlineSong song : batch.songs()) {
+                ItemRecommendationBinding row = ItemRecommendationBinding.inflate(
+                        LayoutInflater.from(context), binding.recommendedSongs, false);
+                boolean adding = batch.adding().contains(song.url());
+                boolean previewing = song.url().equals(batch.previewing());
+                row.title.setText(song.title());
+                row.artist.setText(song.artist());
+                row.artist.setVisibility(song.artist().isBlank() ? View.GONE : View.VISIBLE);
+                row.previewIcon.setImageResource(previewing ? R.drawable.ic_stop : R.drawable.ic_play);
+                row.getRoot().setContentDescription(context.getString(
+                        previewing ? R.string.stop_recommendation_preview : R.string.preview_recommendation,
+                        song.title()));
+                row.getRoot().setOnClickListener(view -> {
+                    listener.onPreviewRecommendation(song);
+                });
+                row.addingProgress.setVisibility(adding ? View.VISIBLE : View.GONE);
+                row.addRecommendation.setVisibility(adding ? View.GONE : View.VISIBLE);
+                row.addRecommendation.setContentDescription(
+                        context.getString(R.string.add_recommended_song, song.title()));
+                row.addRecommendation.setEnabled(!playlistBusy);
+                row.addRecommendation.setOnClickListener(view -> {
+                    if (playlistBusy) return;
+                    listener.onAddRecommendation(song);
+                });
+                binding.recommendedSongs.addView(row.getRoot());
+            }
         }
     }
 }

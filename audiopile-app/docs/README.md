@@ -78,6 +78,20 @@ Inside a local playlist, **Add songs** opens the same searchable library with
 checkboxes. Selected songs stay selected when hidden by another search. Use
 **Add selected** to add the complete selection, or Back to cancel.
 
+### Playlist recommendations
+
+The **Recommended for this playlist** section finds new songs online for local
+playlists. Songs already in your library are never suggested.
+
+| Action | Result |
+|---|---|
+| Open a local playlist | Eight suggestions, based on songs related to this playlist on YouTube and on artists you already collect |
+| **Refresh** | Another eight unseen songs; when they run out, new songs from this playlist are used as seeds |
+| Tap a song | Streams a short preview; tap again to stop |
+| **+** | Downloads the song into your library and adds it to this playlist; a notification shows progress |
+
+Recommendations need an internet connection.
+
 ## Manage playlists
 
 Choose **Local Playlists** or **Remote Playlists** from the home dropdown.
