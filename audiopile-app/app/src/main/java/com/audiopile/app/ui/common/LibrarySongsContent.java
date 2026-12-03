@@ -46,7 +46,9 @@ public final class LibrarySongsContent {
     public static void bind(ContentLibrarySongsBinding binding, LifecycleOwner owner,
                             LibrarySongsViewModel model, boolean selectable,
                             Consumer<LibraryTrack> onClick, @Nullable Consumer<LibraryTrack> addToPlaylist) {
-        LibraryTrackAdapter adapter = new LibraryTrackAdapter(selectable, addToPlaylist != null, onClick,
+        LocalSongMenu.Scope menuScope = addToPlaylist == null
+                ? LocalSongMenu.Scope.PICKER : LocalSongMenu.Scope.LIBRARY;
+        LibraryTrackAdapter adapter = new LibraryTrackAdapter(selectable, menuScope, onClick,
                 (track, action) -> {
                     if (action == LocalSongMenu.Action.ADD_TO_QUEUE) {
                         if (model.addToQueue(track)) {

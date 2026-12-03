@@ -428,6 +428,39 @@ public final class LibraryFiles {
         return null;
     }
 
+    static DocumentFile[] safeListFiles(DocumentFile directory) {
+        try {
+            return directory.listFiles();
+        } catch (SecurityException exception) {
+            return new DocumentFile[0];
+        }
+    }
+
+    static DocumentFile findChildIgnoreCase(ContentResolver resolver, DocumentFile parent, String name) {
+        try {
+            return findChild(resolver, parent, name);
+        } catch (IOException | IllegalArgumentException | UnsupportedOperationException unsupported) {
+            // Providers without child projections retain name-based lookup.
+        }
+        for (DocumentFile child : safeListFiles(parent)) {
+            if (child.getName() != null && child.getName().equalsIgnoreCase(name)) return child;
+        }
+        return null;
+    }
+
+    static DocumentFile playlistChild(DocumentFile directory, String uri) {
+        for (DocumentFile file : safeListFiles(directory)) {
+            if (file.isFile() && isPlaylistFile(file.getName()) && file.getUri().toString().equals(uri)) return file;
+        }
+        return null;
+    }
+
+    static boolean isPlaylistFile(String name) {
+        if (name == null) return false;
+        String lower = name.toLowerCase(java.util.Locale.ROOT);
+        return lower.endsWith(".m3u") || lower.endsWith(".m3u8");
+    }
+
     private static long copy(InputStream input, OutputStream output) throws IOException {
         byte[] buffer = new byte[32768];
         long total = 0;

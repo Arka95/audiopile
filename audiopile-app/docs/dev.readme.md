@@ -37,7 +37,7 @@ metadata, identity, partial results and failure behavior. See
 | `importing/audio` | Validated format/bitrate settings, owned Java downloads, HTTP range resume and M4A/WebM attribution |
 | `importing/providers/amazon`, `apple`, `spotify`, `youtube` | Each provider owns its URL rules, playlist adapter and metadata parser where applicable; provider tests mirror these packages |
 | `data/catalog` | Shared column contract and interchangeable SQLite/CSV repositories |
-| `data/storage` | SAF lifecycle, tracker/M3U mutations, remote catalog browsing and individual playlist actions |
+| `data/storage` | SAF lifecycle, `LibraryScanner` indexing, `PlaylistRecovery` journal repair, M3U mutations and playlist actions |
 | `jobs` | Independent WorkManager requests, foreground lifecycle, cancellation and safe progress/metrics |
 | `playback` | Immutable song queues, shared MediaController connection, lifecycle observation and MediaSessionService-owned audio |
 | `ui/playback` | Navigation mini-player, Now Playing and live queue editing |
@@ -48,7 +48,7 @@ metadata, identity, partial results and failure behavior. See
 | Area | Responsibility and behavior |
 |---|---|
 | Navigation | `NavigationActivity` owns the pinned shell and IME insets. Bottom navigation switches between Playlists, All Songs and Downloads. The global header appears only on Playlists home; its drawer contains Settings and About. |
-| Song browsing | `LibrarySongsContent` and `LibrarySongsViewModel` share an SQLite-indexed SAF library and case-insensitive search. Cached rows display immediately; background reconciliation reads tags only for changed files, prunes removed paths and preserves picker selections until refresh completes. |
+| Song browsing | `LibrarySongsContent` and `LibrarySongsViewModel` share an SQLite-indexed SAF library and case-insensitive search. `LibraryScanner` reconciles the tree, reuses unchanged tags and prunes removed paths; cached rows display immediately. |
 | Song rows and reordering | Both local adapters bind `item_song`; selection, numbering and membership controls vary by screen. A playlist-only `ItemTouchHelper` handles long-press dragging, animated elevation and `TapFeedback` vibration (heavy on pickup, tick per move); footer rows cannot drag. |
 | Artwork | `LocalArtworkLoader` uses an 8 MiB bitmap/miss LRU, a 32 MiB/512-file disk-thumbnail cache, two workers and a bounded queue. Cache keys follow the persistent library generation; recycled rows cancel obsolete requests. |
 | File actions | `SongFileActions` coordinates sharing, folder access and deletion. Song taps use native playback; external share intents grant temporary read access. |
@@ -88,7 +88,7 @@ The extractor version is compiled into BuildConfig. Its license is
 | Visible activity | `PlaybackObserver` attaches listeners and position ticks while started; shared controls render the same service state. | Persistent mini-player or expanded Now Playing |
 | Queue edit | The dialog traverses shuffle order and resolves stable occurrence IDs before changes. ItemTouchHelper supports lifted hold-and-drag with shuffle off and left-swipe removal; song selection gives light haptic feedback; full refreshes wait for gestures to finish. | Immediate timeline changes without playlist-file mutation |
 | Add to Queue | Song menus create a unique media occurrence and append it to the existing session queue; an empty queue starts the selected song. | Current playback continues uninterrupted |
-| Add to playlist | `AddToPlaylistViewModel` captures song/root, lists local destinations off-thread, then checks the root and pending imports under the library configuration lock before using the existing M3U writer. | Deduplicated membership in the selected local playlist |
+| Add to playlist | `AddToPlaylistViewModel` captures song/root and lists destinations off-thread. `LibraryAccess` checks the captured root under the shared configuration lock before edits. | Deduplicated membership in the selected local playlist |
 
 Media3 ExoPlayer and Session 1.5.1 are compatible with the project's SDK 35 /
 Android 8 baseline. A single application-scoped controller survives navigation;
@@ -200,9 +200,9 @@ Factory-created downloaders close per group; the single-downloader constructor
 borrows its caller-owned instance.
 
 M3U and metadata updates use verified staged replacement and previous-document
-recovery. Publication journals the original URI and filename. Local edits
-repair catalog links and exports when a provider returns a new URI; interrupted
-repairs resume on reads. URI aliases preserve active views until deletion.
+recovery. `PlaylistRecovery` owns URI journals and catalog-link repair; frequent
+favourite checks recover only the named M3U. Full playlist reads revisit deferred
+links. URI aliases preserve active views until deletion.
 
 Checkpoints are per-song. SQLite is the default; CSV and the tracker rewrite
 their full files. A JVM serialization benchmark used fake writes and seven
@@ -280,13 +280,13 @@ removes partial output. M4A parsing supports ISO and Android QuickTime `meta`.
 | Data | Ownership and recovery |
 |---|---|
 | SQLite catalog | App-private database scoped by root URI. Bootstrap and migration are transactional; rows retain attempts, local paths and publication checkpoints. |
-| USB-C drive refresh | `LibraryLocation` classifies the root volume (USB-C drive by Android's disk description, or an attached USB mass-storage device when the volume has a custom label). `DriveCatalogRefresh` compares the drive CSV with the rendered SQLite catalog and with every file version this phone wrote (`PortableCatalogExports` stores per-file hashes, registered before each write so half-finished exports stay phone-owned): a drive made only of phone-written versions receives the phone catalog, a changed drive replaces SQLite transactionally. It runs before sync and after a Settings root change, under the configuration lock, and is skipped while imports are unfinished. If both sides changed, the drive wins. |
+| USB-C drive refresh | `LibraryLocation` classifies the root volume. `PortableCatalogExports` records file hashes and marks SQLite mutations before they occur. `DriveCatalogRefresh` compares the drive and phone against the last synchronized phone snapshot: phone-owned versions receive the phone catalog, external changes load only when the phone has no unexported changes, and conflicting changes remain untouched. Refresh runs under the configuration lock and waits for unfinished imports. |
 | CSV catalog | Uses the same portable columns. Individual files use staged replacement; the two-file pair is not transactional. |
 | Schema v2 | Adds playlist type and backfills it from URLs. Legacy CSV rows infer missing types. |
 | Schema v3 | Adds artwork URLs with empty defaults; old rows remain readable. |
 | Schema v4 | Adds `last_synced_at`, an epoch-millisecond timestamp for successful audio reuse/download and playlist publication. Metadata refreshes and failed, partially failed or cancelled jobs preserve it; failed export restores it. |
 | Song attempts | Saved before external work. A resumed request keeps its budget; explicit retries receive a new one. |
-| M3U | `#AUDIOPILE-KEY` identifies occurrences for idempotent publication. Editing preserves markers and does not retag audio. |
+| M3U | `#AUDIOPILE-KEY` identifies occurrences for idempotent publication. Playlist-level directives, occurrence directives and trailing comments survive edits and publication; directives before the first entry marker are playlist-level. |
 | Tracker | `data/downloaded.json` uses Music-relative paths. Existing entries are trusted; malformed JSON fails. Discovery runs only when both current and legacy trackers are absent. |
 
 `PortableAudioIndex` merges legacy `Music/downloaded.json` into the data-folder

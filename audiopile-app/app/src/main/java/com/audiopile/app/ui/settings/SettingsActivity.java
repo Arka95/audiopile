@@ -74,6 +74,7 @@ public final class SettingsActivity extends AppCompatActivity {
                         case EXPORTED_PHONE_CATALOG -> R.string.drive_catalog_saved;
                         case SKIPPED_ACTIVE_IMPORTS -> R.string.drive_catalog_skipped;
                         case INVALID_DRIVE_CATALOG -> R.string.drive_catalog_invalid;
+                        case CONFLICTING_CATALOGS -> R.string.drive_catalog_conflict;
                         default -> 0;
                     };
             if (message != 0) Snackbar.make(binding.getRoot(), message, Snackbar.LENGTH_LONG).show();

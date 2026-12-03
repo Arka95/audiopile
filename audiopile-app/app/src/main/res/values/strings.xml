@@ -72,7 +72,9 @@
     <string name="drive_catalog_loaded">Loaded playlists from the USB drive</string>
     <string name="drive_catalog_saved">Saved this phone\'s playlists to the USB drive</string>
     <string name="drive_catalog_skipped">Imports are running; USB drive playlists will refresh on the next sync</string>
-    <string name="drive_catalog_invalid">USB playlist catalog has invalid CSV data; remote playlists can still sync</string>
+    <string name="drive_catalog_invalid">USB playlist catalog has invalid CSV data; repair it before syncing</string>
+    <string name="drive_catalog_changed">USB playlist catalog changed elsewhere; refresh playlists before retrying</string>
+    <string name="drive_catalog_conflict">USB and phone playlist catalogs may both have changed; back up the USB CSV files before reconciling</string>
     <string name="drive_catalog_failed">Couldn\'t read playlists from the USB drive</string>
     <string name="choose_directory">Allow folder access</string>
     <string name="change_directory">Change</string>

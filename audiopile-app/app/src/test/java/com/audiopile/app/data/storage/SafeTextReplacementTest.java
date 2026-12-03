@@ -34,6 +34,20 @@ public class SafeTextReplacementTest {
         assertEquals(1, files.contents.size());
     }
 
+    @Test public void namedPlaylistRecoveryLeavesOtherInterruptedPlaylistsAlone() throws Exception {
+        Fake files = new Fake();
+        files.contents.put(".audiopile-previous-Favourites.m3u", bytes("favourites"));
+        files.contents.put(".audiopile-previous-Favourites.m3u8", bytes("alternate"));
+        files.contents.put(".audiopile-previous-Other.m3u", bytes("other"));
+        SafeTextReplacement<Node> replacement = new SafeTextReplacement<>(files);
+
+        PlaylistRecovery.recoverNamed("Favourites", replacement::recover);
+
+        assertArrayEquals(bytes("favourites"), files.contents.get("Favourites.m3u"));
+        assertArrayEquals(bytes("alternate"), files.contents.get("Favourites.m3u8"));
+        assertArrayEquals(bytes("other"), files.contents.get(".audiopile-previous-Other.m3u"));
+    }
+
     @Test public void interruptionBeforePublishRestoresPreviousDocument() throws Exception {
         Fake files = new Fake();
         files.contents.put("list.m3u", bytes("old"));

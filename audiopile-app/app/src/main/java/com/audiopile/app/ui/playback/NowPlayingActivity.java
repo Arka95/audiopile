@@ -88,21 +88,7 @@ public final class NowPlayingActivity extends AppCompatActivity {
             }
             return true;
         });
-        view.playPause.setOnClickListener(clicked -> {
-            if (player == null) return;
-            com.audiopile.app.ui.common.TapFeedback.click(clicked);
-            PlaybackConnection.toggle(player);
-        });
-        view.previous.setOnClickListener(clicked -> {
-            if (player == null) return;
-            com.audiopile.app.ui.common.TapFeedback.click(clicked);
-            player.seekToPrevious();
-        });
-        view.next.setOnClickListener(clicked -> {
-            if (player == null) return;
-            com.audiopile.app.ui.common.TapFeedback.click(clicked);
-            player.seekToNextMediaItem();
-        });
+        PlayerViews.bindTransport(view.playPause, view.previous, view.next, () -> player, () -> {});
         view.shuffle.setOnClickListener(clicked -> {
             if (player == null) return;
             com.audiopile.app.ui.common.TapFeedback.tick(clicked);

@@ -17,7 +17,6 @@ import com.audiopile.app.data.storage.PlaylistNames;
 import com.audiopile.app.data.storage.StorageException;
 import com.audiopile.app.jobs.ImportJobs;
 
-import java.io.IOException;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -52,7 +51,7 @@ public final class AddToPlaylistViewModel extends AndroidViewModel {
         executor.execute(() -> {
             UiState<Selection> result;
             try {
-                var playlists = new java.util.ArrayList<>(inLibrary(root,
+                var playlists = new java.util.ArrayList<>(application().getLibraryAccess().run(root,
                         () -> application().getPlaylistRepository().loadPlaylistSummaries()));
                 playlists.sort(java.util.Comparator.comparing(
                         playlist -> !playlist.getName().equalsIgnoreCase(PlaylistNames.FAVOURITES)));
@@ -74,7 +73,7 @@ public final class AddToPlaylistViewModel extends AndroidViewModel {
         executor.execute(() -> {
             String message;
             try {
-                PlaylistSummary updated = inLibrary(selection.root(), () -> {
+                PlaylistSummary updated = application().getLibraryAccess().run(selection.root(), () -> {
                     if (!ImportJobs.pendingSources(getApplication()).isEmpty()) {
                         throw new StorageException(getApplication().getString(R.string.configuration_locked));
                     }
@@ -94,22 +93,6 @@ public final class AddToPlaylistViewModel extends AndroidViewModel {
         });
     }
 
-    private <T> T inLibrary(String root, Operation<T> operation) throws StorageException {
-        var lock = application().getLibraryConfigurationLock();
-        if (!lock.tryLock()) throw new StorageException(getApplication().getString(R.string.configuration_locked));
-        try {
-            var current = new LibraryPreferences(getApplication()).getLibraryRoot();
-            if (current == null || !current.toString().equals(root)) {
-                throw new StorageException(getApplication().getString(R.string.playback_library_changed));
-            }
-            return operation.run();
-        } catch (IOException | SecurityException failure) {
-            throw new StorageException(getApplication().getString(R.string.storage_error), failure);
-        } finally {
-            lock.unlock();
-        }
-    }
-
     /** Create an empty local playlist and, when a song was captured, add it straight away.
      * Uses the selected song's library root, or the current root for standalone creation.
      */
@@ -121,7 +104,7 @@ public final class AddToPlaylistViewModel extends AndroidViewModel {
         executor.execute(() -> {
             String message;
             try {
-                PlaylistSummary playlist = inLibrary(root, () -> {
+                PlaylistSummary playlist = application().getLibraryAccess().run(root, () -> {
                     var repository = application().getPlaylistRepository();
                     var summary = repository.createPlaylist(name);
                     if (selection == null) return summary;
@@ -146,7 +129,4 @@ public final class AddToPlaylistViewModel extends AndroidViewModel {
         executor.shutdownNow();
     }
 
-    private interface Operation<T> {
-        T run() throws StorageException, IOException;
-    }
 }

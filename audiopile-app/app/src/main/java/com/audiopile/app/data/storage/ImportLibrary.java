@@ -4,6 +4,7 @@ import com.audiopile.app.data.catalog.CatalogPlaylist;
 import com.audiopile.app.data.catalog.CatalogSong;
 import com.audiopile.app.data.catalog.CatalogStore;
 import com.audiopile.app.data.catalog.CatalogStores;
+import com.audiopile.app.data.catalog.CsvCatalogStore;
 import com.audiopile.app.data.model.PlaylistEntry;
 import com.audiopile.app.importing.ImportWorkflow;
 import com.audiopile.app.importing.PlaylistPublication;
@@ -69,16 +70,16 @@ public final class ImportLibrary implements ImportWorkflow.Library {
         synchronized (playlistLock) {
             String name = files.playlistName(playlist.documentUri(), PlaylistPublication.filename(playlist.name()));
             M3uCodec codec = new M3uCodec();
-            List<PlaylistEntry> previous = codec.read(new StringReader(files.readPlaylist(name)));
-            List<PlaylistEntry> updated = PlaylistPublication.appendMissing(previous, songs);
+            M3uCodec.Document previous = codec.readDocument(new StringReader(files.readPlaylist(name)));
+            List<PlaylistEntry> updated = PlaylistPublication.appendMissing(previous.entries(), songs);
             StringWriter output = new StringWriter();
-            codec.write(output, updated);
+            codec.writeDocument(output, previous.withEntries(updated));
             return files.writePlaylist(name, output.toString());
         }
     }
 
     @Override public void exportMetadata(CatalogStore store) throws IOException {
         index.reconcile(store);
-        CatalogStores.exportPortable(store, files);
+        if (!(store instanceof CsvCatalogStore)) CatalogStores.exportPortable(store, files);
     }
 }

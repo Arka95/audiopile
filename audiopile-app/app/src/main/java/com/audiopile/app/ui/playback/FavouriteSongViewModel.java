@@ -4,18 +4,19 @@ import android.app.Application;
 import android.os.SystemClock;
 
 import androidx.annotation.NonNull;
+import androidx.core.content.ContextCompat;
 import androidx.lifecycle.AndroidViewModel;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
 
 import com.audiopile.app.AudiopileApplication;
 import com.audiopile.app.R;
-import com.audiopile.app.data.storage.LibraryPreferences;
 import com.audiopile.app.data.storage.StorageException;
 import com.audiopile.app.ui.common.Event;
 
 import java.util.Objects;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 
 /** Tracks whether the playing song is in the local Favourites playlist and toggles it off-thread.
@@ -26,16 +27,14 @@ public final class FavouriteSongViewModel extends AndroidViewModel {
     public record State(String root, String path, boolean favourite) {}
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final Executor mainExecutor;
     private final MutableLiveData<State> state = new MutableLiveData<>();
     private final MutableLiveData<Event<String>> messages = new MutableLiveData<>();
-    private volatile String checkedRoot;
-    private volatile String checkedPath;
-    private volatile String failedRoot;
-    private volatile String failedPath;
-    private volatile long retryAfter;
+    private final FavouriteRequestTracker requests = new FavouriteRequestTracker();
 
     public FavouriteSongViewModel(@NonNull Application application) {
         super(application);
+        mainExecutor = ContextCompat.getMainExecutor(application);
     }
 
     public LiveData<State> state() { return state; }
@@ -43,93 +42,65 @@ public final class FavouriteSongViewModel extends AndroidViewModel {
 
     /** Load favourite membership for a newly playing library song; repeated paths are ignored. */
     public void check(String root, String path) {
-        if (Objects.equals(checkedRoot, root) && Objects.equals(checkedPath, path)) return;
-        if (Objects.equals(failedRoot, root) && Objects.equals(failedPath, path)
-                && SystemClock.elapsedRealtime() < retryAfter) {
-            state.setValue(null);
-            return;
-        }
-        checkedRoot = root;
-        checkedPath = path;
-        failedRoot = null;
-        failedPath = null;
-        state.setValue(null);
-        if (path == null) return;
+        if (requests.select(root, path)) state.setValue(null);
+        FavouriteRequestTracker.Request request = requests.beginLookup(SystemClock.elapsedRealtime());
+        if (request == null) return;
         executor.execute(() -> {
             try {
-                boolean favourite = inLibrary(root, () -> repository().containsTrack(
+                boolean favourite = application().getLibraryAccess().run(root, () -> repository().containsTrack(
                         com.audiopile.app.data.storage.PlaylistNames.FAVOURITES, path));
-                post(root, path, favourite);
+                mainExecutor.execute(() -> {
+                    if (requests.complete(request)) state.setValue(new State(root, path, favourite));
+                });
             } catch (StorageException ignored) {
-                if (Objects.equals(checkedRoot, root) && Objects.equals(checkedPath, path)) {
-                    checkedRoot = null;
-                    checkedPath = null;
-                    failedRoot = root;
-                    failedPath = path;
-                    retryAfter = SystemClock.elapsedRealtime() + RETRY_DELAY_MILLIS;
-                    state.postValue(null);
-                }
+                mainExecutor.execute(() -> {
+                    if (requests.fail(request, SystemClock.elapsedRealtime(), RETRY_DELAY_MILLIS)) {
+                        state.setValue(null);
+                    }
+                });
             }
         });
     }
 
     /** Add or remove the song from Favourites and publish the new state. */
     public void toggle(String root, String path) {
-        if (path == null) return;
+        State current = state.getValue();
+        if (current == null || !Objects.equals(current.root(), root) || !Objects.equals(current.path(), path)) return;
+        FavouriteRequestTracker.Request request = requests.beginToggle(root, path);
+        if (request == null) return;
+        state.setValue(null);
         executor.execute(() -> {
             try {
-                boolean favourite = inLibrary(root, () -> repository().toggleFavourite(path));
-                post(root, path, favourite);
-                messages.postValue(new Event<>(getApplication().getString(
-                        favourite ? R.string.added_to_favourites : R.string.removed_from_favourites)));
+                boolean favourite = application().getLibraryAccess().run(root, () -> repository().toggleFavourite(path));
+                mainExecutor.execute(() -> {
+                    if (requests.complete(request)) state.setValue(new State(root, path, favourite));
+                    messages.setValue(new Event<>(getApplication().getString(
+                            favourite ? R.string.added_to_favourites : R.string.removed_from_favourites)));
+                });
             } catch (StorageException failure) {
-                messages.postValue(new Event<>(failure.getMessage()));
+                mainExecutor.execute(() -> {
+                    if (requests.fail(request, SystemClock.elapsedRealtime(), RETRY_DELAY_MILLIS)) {
+                        state.setValue(null);
+                    }
+                    messages.setValue(new Event<>(failure.getMessage()));
+                });
             }
         });
     }
 
     /** Recheck a song after another screen adds it to or removes it from Favourites. */
     public void refresh(String root, String path) {
-        if (Objects.equals(checkedRoot, root) && Objects.equals(checkedPath, path)) {
-            checkedRoot = null;
-            checkedPath = null;
-        }
-        if (Objects.equals(failedRoot, root) && Objects.equals(failedPath, path)) {
-            failedRoot = null;
-            failedPath = null;
-        }
+        if (requests.refresh(root, path)) state.setValue(null);
         check(root, path);
     }
 
-    private void post(String root, String path, boolean favourite) {
-        if (Objects.equals(checkedRoot, root) && Objects.equals(checkedPath, path)) {
-            state.postValue(new State(root, path, favourite));
-        }
-    }
-
-    private <T> T inLibrary(String root, Operation<T> operation) throws StorageException {
-        var lock = ((AudiopileApplication) getApplication()).getLibraryConfigurationLock();
-        if (!lock.tryLock()) throw new StorageException(getApplication().getString(R.string.configuration_locked));
-        try {
-            var current = new LibraryPreferences(getApplication()).getLibraryRoot();
-            if (current == null || !current.toString().equals(root)) {
-                throw new StorageException(getApplication().getString(R.string.playback_library_changed));
-            }
-            return operation.run();
-        } finally {
-            lock.unlock();
-        }
-    }
-
+    private AudiopileApplication application() { return getApplication(); }
     private com.audiopile.app.data.storage.PlaylistRepository repository() {
-        return ((AudiopileApplication) getApplication()).getPlaylistRepository();
+        return application().getPlaylistRepository();
     }
 
     @Override protected void onCleared() {
+        requests.select(null, null);
         executor.shutdownNow();
-    }
-
-    private interface Operation<T> {
-        T run() throws StorageException;
     }
 }

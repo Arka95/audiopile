@@ -156,10 +156,6 @@ public final class MainActivity extends NavigationActivity {
                 finish();
             }
         });
-        viewModel.getSyncWarnings().observe(this, event -> {
-            String warning = event == null ? null : event.consume();
-            if (warning != null) Snackbar.make(binding.getRoot(), warning, Snackbar.LENGTH_LONG).show();
-        });
     }
 
     private void setupActions() {
