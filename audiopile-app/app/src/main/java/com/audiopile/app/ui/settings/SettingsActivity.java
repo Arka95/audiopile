@@ -14,6 +14,8 @@ import androidx.work.WorkManager;
 import com.audiopile.app.AudiopileApplication;
 import com.audiopile.app.R;
 import com.audiopile.app.data.catalog.CatalogStores;
+import com.audiopile.app.data.catalog.DriveCatalogRefresh;
+import com.audiopile.app.data.storage.LibraryLocation;
 import com.audiopile.app.data.storage.LibraryPreferences;
 import com.audiopile.app.databinding.ActivitySettingsBinding;
 import com.audiopile.app.importing.DownloadBatches;
@@ -21,6 +23,7 @@ import com.audiopile.app.importing.audio.AudioFormat;
 import com.audiopile.app.importing.audio.AudioSettings;
 import com.audiopile.app.jobs.ImportJobs;
 import com.audiopile.app.ui.common.ScreenInsets;
+import com.audiopile.app.ui.common.UiState;
 import com.google.android.material.snackbar.Snackbar;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import java.text.NumberFormat;
@@ -62,6 +65,19 @@ public final class SettingsActivity extends AppCompatActivity {
             };
             if (message != 0) Snackbar.make(binding.getRoot(), message, Snackbar.LENGTH_LONG).show();
         });
+        viewModel.getDriveRefresh().observe(this, event -> {
+            UiState<DriveCatalogRefresh.Outcome> state = event == null ? null : event.consume();
+            if (state == null) return;
+            int message = state.getStatus() == UiState.Status.ERROR ? R.string.drive_catalog_failed
+                    : switch (state.getData()) {
+                        case LOADED_DRIVE_CATALOG -> R.string.drive_catalog_loaded;
+                        case EXPORTED_PHONE_CATALOG -> R.string.drive_catalog_saved;
+                        case SKIPPED_ACTIVE_IMPORTS -> R.string.drive_catalog_skipped;
+                        case INVALID_DRIVE_CATALOG -> R.string.drive_catalog_invalid;
+                        default -> 0;
+                    };
+            if (message != 0) Snackbar.make(binding.getRoot(), message, Snackbar.LENGTH_LONG).show();
+        });
         render();
     }
 
@@ -70,6 +86,8 @@ public final class SettingsActivity extends AppCompatActivity {
         AudiopileApplication app = (AudiopileApplication) getApplication();
         binding.directoryStatus.setText(configured ? getString(R.string.library_configured,
                 app.getPlaylistRepository().getLibraryDisplayName()) : getString(R.string.library_not_configured));
+        binding.usbStorageNote.setVisibility(configured
+                && LibraryLocation.isUsbStorage(this, preferences.getLibraryRoot()) ? View.VISIBLE : View.GONE);
         binding.chooseDirectoryButton.setText(configured ? R.string.change_directory : R.string.choose_folder);
         binding.chooseDirectoryButton.setEnabled(jobsLoaded && !viewModel.isChangingSettings()
                 && (!configured || !unfinishedJobs));
@@ -104,6 +122,7 @@ public final class SettingsActivity extends AppCompatActivity {
             getContentResolver().takePersistableUriPermission(uri,
                     Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
             app.getPlaylistRepository().setLibraryRoot(uri);
+            viewModel.refreshDriveCatalog();
             render();
         } catch (SecurityException exception) {
             Snackbar.make(binding.getRoot(), R.string.storage_error, Snackbar.LENGTH_LONG).show();

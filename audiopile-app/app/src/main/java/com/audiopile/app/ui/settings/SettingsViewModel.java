@@ -8,6 +8,7 @@ import androidx.lifecycle.MutableLiveData;
 
 import com.audiopile.app.AudiopileApplication;
 import com.audiopile.app.data.catalog.CatalogStores;
+import com.audiopile.app.data.catalog.DriveCatalogRefresh;
 import com.audiopile.app.data.storage.LibraryPreferences;
 import com.audiopile.app.ui.common.UiState;
 
@@ -19,12 +20,32 @@ import java.util.concurrent.locks.ReentrantLock;
 public final class SettingsViewModel extends AndroidViewModel {
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final MutableLiveData<UiState<Boolean>> settings = new MutableLiveData<>(UiState.idle());
+    private final MutableLiveData<com.audiopile.app.ui.common.Event<UiState<DriveCatalogRefresh.Outcome>>>
+            driveRefresh = new MutableLiveData<>();
     private volatile boolean changingSettings;
 
     public SettingsViewModel(@NonNull Application application) { super(application); }
 
     public LiveData<UiState<Boolean>> getSettings() { return settings; }
+    public LiveData<com.audiopile.app.ui.common.Event<UiState<DriveCatalogRefresh.Outcome>>> getDriveRefresh() {
+        return driveRefresh;
+    }
     public boolean isChangingSettings() { return changingSettings; }
+
+    /** Refresh the phone catalog from a newly selected USB-C root off the UI thread.
+     * Non-USB roots resolve immediately as NOT_APPLICABLE and leave the catalog untouched.
+     */
+    public void refreshDriveCatalog() {
+        executor.execute(() -> {
+            UiState<DriveCatalogRefresh.Outcome> result;
+            try {
+                result = UiState.success(((AudiopileApplication) getApplication()).refreshDriveCatalog());
+            } catch (Exception exception) {
+                result = UiState.error(null, exception.getMessage());
+            }
+            driveRefresh.postValue(new com.audiopile.app.ui.common.Event<>(result));
+        });
+    }
 
     /** Migrate the selected catalog while holding the same configuration lock as import workers.
      * Persist the new backend only after successful migration and retain the prior backend on failure.

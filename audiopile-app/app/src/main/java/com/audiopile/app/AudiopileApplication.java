@@ -36,6 +36,32 @@ public final class AudiopileApplication extends Application implements androidx.
         return libraryConfigurationLock;
     }
 
+    /** Align the phone catalog with a USB-C drive's data folder before sync or after a root change.
+     * Skipped while imports are unfinished, because workers write the same SQLite catalog.
+     */
+    public com.audiopile.app.data.catalog.DriveCatalogRefresh.Outcome refreshDriveCatalog()
+            throws java.io.IOException {
+        LibraryPreferences preferences = new LibraryPreferences(this);
+        android.net.Uri root = preferences.getLibraryRoot();
+        if (root == null) return com.audiopile.app.data.catalog.DriveCatalogRefresh.Outcome.NOT_APPLICABLE;
+        boolean acquired;
+        try {
+            acquired = libraryConfigurationLock.tryLock(5, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new java.io.IOException("The drive catalog refresh was interrupted.", exception);
+        }
+        if (!acquired) return com.audiopile.app.data.catalog.DriveCatalogRefresh.Outcome.SKIPPED_ACTIVE_IMPORTS;
+        try {
+            if (!ImportJobs.pendingSources(this).isEmpty()) {
+                return com.audiopile.app.data.catalog.DriveCatalogRefresh.Outcome.SKIPPED_ACTIVE_IMPORTS;
+            }
+            return com.audiopile.app.data.catalog.DriveCatalogRefresh.refresh(this, root, preferences.getBackend());
+        } finally {
+            libraryConfigurationLock.unlock();
+        }
+    }
+
     @Override
     public void onCreate() {
         super.onCreate();

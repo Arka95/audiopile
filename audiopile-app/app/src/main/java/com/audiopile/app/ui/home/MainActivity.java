@@ -35,6 +35,8 @@ import com.audiopile.app.jobs.ImportJobs;
 import com.audiopile.app.ui.common.PlaylistActionsViewModel;
 import com.audiopile.app.ui.common.UiState;
 import com.audiopile.app.ui.common.LibrarySongsContent;
+import com.audiopile.app.ui.common.AddToPlaylistSheet;
+import com.audiopile.app.ui.common.AddToPlaylistViewModel;
 import com.audiopile.app.ui.common.LibrarySongsViewModel;
 import com.audiopile.app.ui.common.NavigationActivity;
 import com.audiopile.app.ui.common.SongFileActions;
@@ -51,6 +53,8 @@ public final class MainActivity extends NavigationActivity {
     private MainViewModel viewModel;
     private LibrarySongsViewModel librarySongs;
     private PlaylistActionsViewModel playlistActions;
+    private AddToPlaylistViewModel addToPlaylist;
+    private AddToPlaylistSheet playlistSheet;
     private PlaylistAdapter adapter;
     private DownloadJobAdapter downloadJobs;
     private List<WorkInfo> downloadWork = List.of();
@@ -108,6 +112,12 @@ public final class MainActivity extends NavigationActivity {
         setSupportActionBar(binding.toolbar);
     }
 
+    @Override protected void onMiniPlayerPlayPause() {
+        if (selectedDestination == R.id.nav_all_songs) {
+            LibrarySongsContent.focusPlayingSong(binding.allSongsLibrary);
+        }
+    }
+
     @Override public boolean onCreateOptionsMenu(Menu menu) {
         getMenuInflater().inflate(R.menu.main_menu, menu);
         return true;
@@ -146,6 +156,10 @@ public final class MainActivity extends NavigationActivity {
                 finish();
             }
         });
+        viewModel.getSyncWarnings().observe(this, event -> {
+            String warning = event == null ? null : event.consume();
+            if (warning != null) Snackbar.make(binding.getRoot(), warning, Snackbar.LENGTH_LONG).show();
+        });
     }
 
     private void setupActions() {
@@ -166,6 +180,10 @@ public final class MainActivity extends NavigationActivity {
             menu.show();
         });
         binding.syncPlaylistsButton.setOnClickListener(view -> viewModel.refreshRemotePlaylists());
+        binding.newPlaylistButton.setOnClickListener(view -> {
+            if (viewModel.isConfigured()) AddToPlaylistSheet.promptName(this,
+                    name -> addToPlaylist.createPlaylist(name, null));
+        });
         binding.sortButton.setOnClickListener(view -> {
             viewModel.toggleSort();
             updateSortButton();
@@ -203,6 +221,8 @@ public final class MainActivity extends NavigationActivity {
         binding.syncPlaylistsButton.setEnabled(viewModel.isConfigured()
                 && !viewModel.isPreparingSync() && !playlistActions.isBusy());
         binding.syncPlaylistsButton.setAlpha(binding.syncPlaylistsButton.isEnabled() ? 1f : 0.38f);
+        binding.newPlaylistButton.setVisibility(remote ? View.GONE : View.VISIBLE);
+        binding.newPlaylistButton.setEnabled(viewModel.isConfigured());
     }
 
     private void updateSortButton() {
@@ -354,7 +374,14 @@ public final class MainActivity extends NavigationActivity {
      * Song taps start the native service with the displayed results as its queue.
      */
     private void setupLibrarySongs() {
-        LibrarySongsContent.bind(binding.allSongsLibrary, this, librarySongs, false, librarySongs::play);
+        addToPlaylist = new ViewModelProvider(this).get(AddToPlaylistViewModel.class);
+        playlistSheet = AddToPlaylistSheet.bind(this, binding.getRoot(), addToPlaylist,
+                created -> viewModel.refresh(), added -> viewModel.refresh());
+        LibrarySongsContent.bind(binding.allSongsLibrary, this, librarySongs, false, librarySongs::play,
+                track -> {
+                    String root = libraryRoot();
+                    if (root != null) addToPlaylist.choose(root, track.getRelativePlaylistPath());
+                });
         SongFileActions.bind(this, binding.getRoot(), librarySongs, () -> {
             librarySongs.load();
             viewModel.refresh();
@@ -363,6 +390,11 @@ public final class MainActivity extends NavigationActivity {
 
     private void showDownloads(boolean downloads) {
         showDestination(downloads ? R.id.nav_downloads : R.id.nav_home);
+    }
+
+    private String libraryRoot() {
+        Uri root = new LibraryPreferences(this).getLibraryRoot();
+        return root == null ? null : root.toString();
     }
 
     /** Switch bottom-navigation content without changing playlist mode.

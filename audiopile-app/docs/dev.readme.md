@@ -49,7 +49,7 @@ metadata, identity, partial results and failure behavior. See
 |---|---|
 | Navigation | `NavigationActivity` owns the pinned shell and IME insets. Bottom navigation switches between Playlists, All Songs and Downloads. The global header appears only on Playlists home; its drawer contains Settings and About. |
 | Song browsing | `LibrarySongsContent` and `LibrarySongsViewModel` share an SQLite-indexed SAF library and case-insensitive search. Cached rows display immediately; background reconciliation reads tags only for changed files, prunes removed paths and preserves picker selections until refresh completes. |
-| Song rows and reordering | Both local adapters bind `item_song`; selection, numbering and membership controls vary by screen. A playlist-only `ItemTouchHelper` handles long-press dragging, animated elevation and standard drag-start haptics; footer rows cannot drag. |
+| Song rows and reordering | Both local adapters bind `item_song`; selection, numbering and membership controls vary by screen. A playlist-only `ItemTouchHelper` handles long-press dragging, animated elevation and `TapFeedback` vibration (heavy on pickup, tick per move); footer rows cannot drag. |
 | Artwork | `LocalArtworkLoader` uses an 8 MiB bitmap/miss LRU, a 32 MiB/512-file disk-thumbnail cache, two workers and a bounded queue. Cache keys follow the persistent library generation; recycled rows cancel obsolete requests. |
 | File actions | `SongFileActions` coordinates sharing, folder access and deletion. Song taps use native playback; external share intents grant temporary read access. |
 | Playlist actions | `PlaylistActionsViewModel` and `PlaylistActions` coordinate sync and deletion. Local sync resolves the linked source; unfinished jobs prevent deletion. |
@@ -280,6 +280,7 @@ removes partial output. M4A parsing supports ISO and Android QuickTime `meta`.
 | Data | Ownership and recovery |
 |---|---|
 | SQLite catalog | App-private database scoped by root URI. Bootstrap and migration are transactional; rows retain attempts, local paths and publication checkpoints. |
+| USB-C drive refresh | `LibraryLocation` classifies the root volume (USB-C drive by Android's disk description, or an attached USB mass-storage device when the volume has a custom label). `DriveCatalogRefresh` compares the drive CSV with the rendered SQLite catalog and with every file version this phone wrote (`PortableCatalogExports` stores per-file hashes, registered before each write so half-finished exports stay phone-owned): a drive made only of phone-written versions receives the phone catalog, a changed drive replaces SQLite transactionally. It runs before sync and after a Settings root change, under the configuration lock, and is skipped while imports are unfinished. If both sides changed, the drive wins. |
 | CSV catalog | Uses the same portable columns. Individual files use staged replacement; the two-file pair is not transactional. |
 | Schema v2 | Adds playlist type and backfills it from URLs. Legacy CSV rows infer missing types. |
 | Schema v3 | Adds artwork URLs with empty defaults; old rows remain readable. |

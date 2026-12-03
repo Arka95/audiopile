@@ -2,7 +2,6 @@ package com.audiopile.app.ui.playback;
 
 import android.content.Context;
 import android.view.LayoutInflater;
-import android.view.HapticFeedbackConstants;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -114,7 +113,7 @@ final class PlaybackQueueDialog extends BottomSheetDialog implements Player.List
             holder.view.selectSong.setOnClickListener(ignored -> {
                 int index = mediaIndex(item.mediaId);
                 if (index < 0) return;
-                holder.view.selectSong.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                com.audiopile.app.ui.common.TapFeedback.click(holder.view.selectSong);
                 player.seekToDefaultPosition(index);
                 player.prepare();
                 player.play();

@@ -40,6 +40,19 @@ public final class PlaybackGesture {
         return x < startX ? Transport.PREVIOUS : Transport.NEXT;
     }
 
+    /** Horizontal travel from the start point once the drag is locked horizontal, otherwise zero.
+     * Lets the artwork follow the finger only for transport swipes.
+     */
+    public float horizontalOffset(float x, float y) {
+        lockAxis(x, y);
+        return axis == Axis.HORIZONTAL ? x - startX : 0f;
+    }
+
+    /** Whether the current horizontal travel would skip a song if released now. */
+    public boolean pastSwipeThreshold(float x, float y) {
+        return Math.abs(horizontalOffset(x, y)) >= geometry.swipeDistance();
+    }
+
     public boolean isTap() { return axis == Axis.UNDECIDED; }
 
     private void lockAxis(float x, float y) {

@@ -41,9 +41,19 @@ public final class LibraryFiles {
         cacheDirectory = context.getCacheDir();
         root = DocumentFile.fromTreeUri(context, rootUri);
         if (root == null || !root.exists() || !root.isDirectory() || !root.canWrite()) {
+            if (LibraryLocation.resolve(this.context, rootUri) == LibraryLocation.Kind.DISCONNECTED) {
+                throw new IOException(DISCONNECTED_MESSAGE);
+            }
             throw new IOException("Choose a writable Audiopile directory.");
         }
     }
+
+    public static final String DISCONNECTED_MESSAGE =
+            "The drive holding the Audiopile folder is not connected.";
+
+    public Context context() { return context; }
+
+    public Uri rootUri() { return rootUri; }
 
     /** Reuse case-insensitive existing folder names to keep desktop and Android roots interchangeable.
      * New libraries use the same Music/Playlists names already understood by the app.

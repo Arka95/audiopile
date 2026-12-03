@@ -11,6 +11,7 @@ import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.audiopile.app.R;
+import com.audiopile.app.ui.common.TapFeedback;
 import com.google.android.material.color.MaterialColors;
 
 import java.util.HashSet;
@@ -45,10 +46,13 @@ final class PlaybackQueueGestures extends ItemTouchHelper.SimpleCallback {
 
     @Override public boolean onMove(@NonNull RecyclerView list, @NonNull RecyclerView.ViewHolder holder,
             @NonNull RecyclerView.ViewHolder target) {
-        return actions.move(holder.getBindingAdapterPosition(), target.getBindingAdapterPosition());
+        boolean moved = actions.move(holder.getBindingAdapterPosition(), target.getBindingAdapterPosition());
+        if (moved) TapFeedback.tick(holder.itemView);
+        return moved;
     }
 
     @Override public void onSwiped(@NonNull RecyclerView.ViewHolder holder, int direction) {
+        TapFeedback.heavy(holder.itemView);
         actions.remove(holder.getBindingAdapterPosition());
         finishGesture(holder);
     }
@@ -59,6 +63,7 @@ final class PlaybackQueueGestures extends ItemTouchHelper.SimpleCallback {
             actions.gesturing(true);
         }
         if (holder != null && state == ItemTouchHelper.ACTION_STATE_DRAG) {
+            TapFeedback.heavy(holder.itemView);
             holder.itemView.animate().translationZ(8f * holder.itemView.getResources()
                     .getDisplayMetrics().density).setDuration(120).start();
         }
