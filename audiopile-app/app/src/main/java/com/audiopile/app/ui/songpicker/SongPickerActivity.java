@@ -35,7 +35,7 @@ public final class SongPickerActivity extends NavigationActivity {
         binding = ActivitySongPickerBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
 
-        setupToolbar();
+        setupBackNavigation();
         binding.addButton.setOnClickListener(view -> finishWithSelection());
 
         viewModel = new ViewModelProvider(this).get(LibrarySongsViewModel.class);
@@ -48,10 +48,16 @@ public final class SongPickerActivity extends NavigationActivity {
         }
     }
 
-    private void setupToolbar() {
-        binding.toolbar.setNavigationIcon(R.drawable.ic_back);
-        binding.toolbar.setNavigationContentDescription(R.string.back);
-        binding.toolbar.setNavigationOnClickListener(view -> getOnBackPressedDispatcher().onBackPressed());
+    private void setupBackNavigation() {
+        setTitle(R.string.select_songs);
+        var search = binding.librarySongs.searchBox;
+        var margins = (android.view.ViewGroup.MarginLayoutParams) search.getLayoutParams();
+        margins.setMarginStart(Math.round(64 * getResources().getDisplayMetrics().density));
+        search.setLayoutParams(margins);
+        binding.backButton.setOnClickListener(clicked -> {
+            com.audiopile.app.ui.common.TapFeedback.click(clicked);
+            getOnBackPressedDispatcher().onBackPressed();
+        });
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {

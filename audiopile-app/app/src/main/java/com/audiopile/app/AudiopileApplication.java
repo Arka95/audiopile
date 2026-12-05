@@ -39,7 +39,7 @@ public final class AudiopileApplication extends Application implements androidx.
         return libraryConfigurationLock;
     }
 
-    /** Align the phone catalog with a USB-C drive's data folder before sync or after a root change.
+    /** Union the phone catalog with the selected library's data folder before sync or after a root change.
      * Skipped while imports are unfinished, because workers write the same SQLite catalog.
      */
     public com.audiopile.app.data.catalog.DriveCatalogRefresh.Outcome refreshDriveCatalog()
@@ -91,7 +91,21 @@ public final class AudiopileApplication extends Application implements androidx.
                             new LibraryFiles(AudiopileApplication.this, preferences.getLibraryRoot()));
                 }
             }
-        }, playlistRepository::deletePlaylist, new PlaylistActions.Jobs() {
+        }, new PlaylistActions.LocalFiles() {
+            @Override public com.audiopile.app.data.model.PlaylistDocument rename(String uri, String name)
+                    throws com.audiopile.app.data.storage.StorageException {
+                return playlistRepository.renamePlaylist(uri, name);
+            }
+
+            @Override public void delete(String uri) throws com.audiopile.app.data.storage.StorageException {
+                playlistRepository.deletePlaylist(uri);
+            }
+
+            @Override public void merge(String source, String target)
+                    throws com.audiopile.app.data.storage.StorageException {
+                playlistRepository.mergePlaylists(source, target);
+            }
+        }, new PlaylistActions.Jobs() {
             @Override public java.util.Set<String> activeSources() throws java.io.IOException {
                 return ImportJobs.pendingSources(AudiopileApplication.this);
             }

@@ -1,6 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Base.Theme.Audiopile" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="materialAlertDialogTheme">@style/ThemeOverlay.Audiopile.Dialog</item>
+        <item name="bottomSheetDialogTheme">@style/ThemeOverlay.Audiopile.BottomSheet</item>
+        <item name="snackbarStyle">@style/Widget.Audiopile.Snackbar</item>
+        <item name="snackbarTextViewStyle">@style/Widget.Audiopile.SnackbarText</item>
+        <item name="snackbarButtonStyle">@style/Widget.Audiopile.SnackbarButton</item>
+        <item name="autoCompleteTextViewStyle">@style/Widget.Audiopile.Dropdown</item>
         <item name="colorPrimary">@color/audiopile_primary</item>
         <item name="colorOnPrimary">@color/audiopile_on_primary</item>
         <item name="colorPrimaryContainer">@color/audiopile_primary_container</item>
@@ -21,6 +27,13 @@
         <item name="colorOutlineVariant">@color/audiopile_surface_variant</item>
         <item name="colorError">@color/audiopile_error</item>
         <item name="colorControlNormal">@color/audiopile_on_surface</item>
+        <item name="colorControlHighlight">@color/interaction_ripple</item>
+        <item name="imageButtonStyle">@style/Widget.Audiopile.ImageButton</item>
+        <item name="toolbarNavigationButtonStyle">@style/Widget.Audiopile.NavigationButton</item>
+        <item name="materialCardViewStyle">@style/Widget.Audiopile.Card</item>
+        <item name="buttonBarPositiveButtonStyle">@style/Widget.Audiopile.DialogButton</item>
+        <item name="buttonBarNegativeButtonStyle">@style/Widget.Audiopile.DialogButton</item>
+        <item name="buttonBarNeutralButtonStyle">@style/Widget.Audiopile.DialogButton</item>
         <item name="android:statusBarColor">@color/audiopile_background</item>
         <item name="android:navigationBarColor">@color/audiopile_background</item>
         <item name="android:fontFamily">sans-serif</item>

@@ -4,7 +4,6 @@ import android.content.Context;
 import android.net.Uri;
 
 import com.audiopile.app.data.storage.LibraryFiles;
-import com.audiopile.app.data.storage.LibraryLocation;
 import com.audiopile.app.importing.ImportIds;
 
 import java.io.IOException;
@@ -47,11 +46,10 @@ public final class CatalogStores {
         }
         SqliteCatalogStore store = sqlite(context, root);
         try {
-            boolean usb = LibraryLocation.isUsbStorage(context, root);
-            PortableCatalogExports exports = usb ? new PortableCatalogExports(context) : null;
+            PortableCatalogExports exports = new PortableCatalogExports(context);
             boolean phoneEmpty = store.playlists().isEmpty();
             boolean phoneHasChanges = false;
-            if (phoneEmpty && usb) {
+            if (phoneEmpty) {
                 boolean dirty = exports.isDirty(root);
                 String baseline = exports.phoneFingerprint(root);
                 String phoneFingerprint = dirty || baseline != null ? renderedFingerprint(store) : null;
@@ -62,10 +60,7 @@ public final class CatalogStores {
                     store.importFrom(csv);
                 }
             }
-            if (usb) {
-                return new ChangeTrackedCatalogStore(store, () -> exports.markDirty(root));
-            }
-            return store;
+            return new ChangeTrackedCatalogStore(store, () -> exports.markDirty(root));
         } catch (IOException | RuntimeException exception) {
             store.close();
             throw exception;
@@ -81,9 +76,23 @@ public final class CatalogStores {
      * Hashes come from the written text, so no extra read from the drive is needed.
      */
     public static void exportPortable(CatalogStore source, LibraryFiles files) throws IOException {
+        exportPortable(source, files, null);
+    }
+
+    /** Allow export of a reconciled snapshot only while the external CSV pair is still unchanged. */
+    static void exportPortable(CatalogStore source, LibraryFiles files, String expectedSnapshot) throws IOException {
         PortableCatalogExports exports = new PortableCatalogExports(files.context());
         CsvCatalogStore.Files driveFiles = files.csvFiles();
-        requirePortableExportReady(files, driveFiles, exports);
+        if (expectedSnapshot == null) {
+            requirePortableExportReady(files, driveFiles, exports);
+        } else {
+            String current = fingerprint(PortableCatalogExports.hash(driveFiles.read(CsvCatalogStore.PLAYLIST_FILE)),
+                    PortableCatalogExports.hash(driveFiles.read(CsvCatalogStore.SONG_FILE)));
+            if (!expectedSnapshot.equals(current)) {
+                throw new PortableCatalogConflictException(PortableConflict.EXTERNAL_CHANGE,
+                        "The playlist CSV files changed during reconciliation; sync again.");
+            }
+        }
         CapturingFiles capture = new CapturingFiles(driveFiles,
                 (name, hash) -> exports.beginWrite(files.rootUri(), name, hash));
         try (CsvCatalogStore csv = new CsvCatalogStore(capture)) {
@@ -94,20 +103,18 @@ public final class CatalogStores {
         exports.commit(files.rootUri(), playlistsHash, songsHash, fingerprint(playlistsHash, songsHash));
     }
 
-    /** Check for external USB edits before starting a job that will mutate the phone catalog. */
+    /** Check for external edits before a job can overwrite the portable catalog. */
     public static void requirePortableExportReady(LibraryFiles files) throws IOException {
         requirePortableExportReady(files, files.csvFiles(), new PortableCatalogExports(files.context()));
     }
 
     private static void requirePortableExportReady(
             LibraryFiles files, CsvCatalogStore.Files drive, PortableCatalogExports exports) throws IOException {
-        boolean usb = LibraryLocation.isUsbStorage(files.context(), files.rootUri());
-        if (!usb) return;
         String playlists = drive.read(CsvCatalogStore.PLAYLIST_FILE);
         String songs = drive.read(CsvCatalogStore.SONG_FILE);
         boolean owned = exports.ownedByPhone(files.rootUri(),
                 PortableCatalogExports.hash(playlists), PortableCatalogExports.hash(songs));
-        requirePortableExportSafe(usb, playlists, songs, owned, exports.isDirty(files.rootUri()));
+        requirePortableExportSafe(true, playlists, songs, owned, exports.isDirty(files.rootUri()));
     }
 
     static void requirePortableExportSafe(boolean usb, String playlists, String songs,

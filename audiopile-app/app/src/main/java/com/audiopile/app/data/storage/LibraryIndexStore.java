@@ -98,6 +98,27 @@ final class LibraryIndexStore {
         }
     }
 
+    /** Drop one deleted song so cached snapshots never show it before the next rescan. */
+    synchronized void remove(String root, String path) throws StorageException {
+        try {
+            SQLiteDatabase database = helper.getWritableDatabase();
+            database.beginTransaction();
+            try {
+                if (database.delete("library_songs", "root=? AND path=?", new String[]{root, path}) > 0) {
+                    database.execSQL("INSERT OR IGNORE INTO library_index_state(root,generation) VALUES(?,0)",
+                            new Object[]{root});
+                    database.execSQL("UPDATE library_index_state SET generation=generation+1 WHERE root=?",
+                            new Object[]{root});
+                }
+                database.setTransactionSuccessful();
+            } finally {
+                database.endTransaction();
+            }
+        } catch (SQLiteException exception) {
+            throw new StorageException("Unable to update the local music index.", exception);
+        }
+    }
+
     synchronized long generation(String root) throws StorageException {
         try {
             return generation(helper.getReadableDatabase(), root);

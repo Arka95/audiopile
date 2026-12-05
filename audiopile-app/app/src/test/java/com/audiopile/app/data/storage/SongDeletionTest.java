@@ -110,6 +110,16 @@ public final class SongDeletionTest {
         assertEquals("kept", records.getJSONObject(0).getString("extra"));
     }
 
+    @Test public void deletedFileIdentitiesRemainAvailableForBlacklistingWithoutCatalogMembership() throws Exception {
+        String text = """
+                [{"path":"Song.mp3","song":{"song_id":"a","title":"First"}},
+                 {"path":"song.MP3","song":{"song_id":"b","title":"Second"}},
+                 {"path":"Other.mp3","song":{"song_id":"c","title":"Other"}}]
+                """;
+        assertEquals(List.of("a", "b"), PortableAudioIndex.tracksAtPath(text, TARGET).stream()
+                .map(com.audiopile.app.importing.RemoteTrack::songId).toList());
+    }
+
     private static final class FakeStorage implements SongDeletion.Storage {
         final Map<String, List<PlaylistEntry>> entries = new LinkedHashMap<>();
         final List<String> operations = new ArrayList<>();

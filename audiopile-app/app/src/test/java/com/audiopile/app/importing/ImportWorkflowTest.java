@@ -310,11 +310,57 @@ public class ImportWorkflowTest {
             assertEquals(1, refreshed.reused());
             assertEquals(2, downloader.downloads);
             assertEquals(2, store.songs(URL).size());
-            assertEquals(2, library.published.size());
+            assertEquals(1, library.published.size());
+            assertEquals(1, library.publications);
+            assertEquals(0, refreshed.publication().newlyPublished());
 
             workflow(store, library, downloader, List.of(FIRST, SECOND), () -> {}).run(URL, false);
             assertEquals(2, downloader.downloads);
             assertEquals(2, store.songs(URL).size());
+        }
+    }
+
+    @Test public void deletedBlacklistedSongsStayExcludedAcrossSourceRefreshAndOtherPlaylists() throws Exception {
+        MemoryFiles files = new MemoryFiles();
+        FakeLibrary library = new FakeLibrary();
+        FakeDownloader downloader = new FakeDownloader();
+        try (CatalogStore store = new CsvCatalogStore(files)) {
+            workflow(store, library, downloader, List.of(FIRST), () -> {}).run(URL, false);
+            store.deleteSong(store.songs(URL).get(0).key());
+        }
+        library.blacklist.add(FIRST.identity());
+        try (CatalogStore store = new CsvCatalogStore(files)) {
+            ImportWorkflow.Report result = workflow(store, library, downloader,
+                    List.of(FIRST, FIRST, SECOND), () -> {}).run(URL, false);
+            assertEquals(1, result.total());
+            assertEquals(1, result.downloaded());
+            assertEquals(2, downloader.downloads);
+            assertEquals(List.of(SECOND.identity()),
+                    store.songs(URL).stream().map(song -> song.track().identity()).toList());
+            assertEquals(1, library.publications);
+            String other = "https://music.amazon.in/playlists/OTHER";
+            ImportWorkflow otherPlaylist = new ImportWorkflow(store,
+                    (playlist, stop) -> new RemotePlaylist(playlist, "Other playlist", List.of(FIRST), true, 1),
+                    downloader, library, new SongRetryHandler(delay -> {}), () -> {},
+                    progress -> {}, new ImportMetrics("other"));
+            assertEquals(0, otherPlaylist.run(other, false).total());
+            assertTrue(store.songs(other).isEmpty());
+            assertEquals(2, downloader.downloads);
+        }
+    }
+
+    @Test public void retryPrunesExistingExcludedCheckpointsBeforeOpeningADownloader() throws Exception {
+        try (CatalogStore store = new CsvCatalogStore(new MemoryFiles())) {
+            store.putPlaylist(new CatalogPlaylist(URL, "Playlist", "", true, 1, 0));
+            store.putSong(CatalogSong.pending("blocked", URL, FIRST));
+            FakeLibrary library = new FakeLibrary();
+            library.blacklist.add(FIRST.identity());
+            ImportWorkflow workflow = new ImportWorkflow(store,
+                    (playlist, stop) -> { throw new AssertionError("Retry should use the saved catalog"); },
+                    (track, percent) -> { throw new AssertionError("Excluded songs must not open a downloader"); },
+                    1, library, new SongRetryHandler(delay -> {}), () -> {}, progress -> {}, new ImportMetrics("retry"));
+            assertEquals(0, workflow.run(URL, true).total());
+            assertTrue(store.songs(URL).isEmpty());
         }
     }
 
@@ -502,6 +548,7 @@ public class ImportWorkflowTest {
     }
 
     private static final class FakeLibrary implements ImportWorkflow.Library {
+        final Set<String> blacklist = new HashSet<>();
         int publications;
         int exports;
         boolean failPublication;
@@ -512,6 +559,7 @@ public class ImportWorkflowTest {
         List<RemoteTrack> enrichments = new ArrayList<>();
         List<String> enrichedPaths = new ArrayList<>();
         List<CatalogSong> published = List.of();
+        public boolean blacklisted(RemoteTrack track) { return blacklist.contains(track.identity()); }
         public ImportWorkflow.ExistingAudio existing(RemoteTrack track) { return null; }
         public String save(File file, RemoteTrack track, String url) { return "../Music/" + file.getName(); }
         public String publish(CatalogPlaylist playlist, List<CatalogSong> songs) throws IOException {

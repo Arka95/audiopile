@@ -1,73 +1,134 @@
 package com.audiopile.app.data.catalog;
 
-import static com.audiopile.app.data.catalog.DriveCatalogRefresh.Outcome.*;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
+import com.audiopile.app.importing.RemoteTrack;
 
 import org.junit.Test;
 
-/** Refresh direction between a USB-C drive's portable CSV and the phone's SQLite catalog. */
+import java.io.IOException;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.Assert.*;
+
+/** Offline reconciliation covers union, portable recovery, stable occurrences and explicit exclusions. */
 public class DriveCatalogRefreshTest {
-    @Test public void emptyDriveReceivesPhoneCatalogOnlyWhenPhoneHasOne() {
-        assertEquals(EXPORTED_PHONE_CATALOG, DriveCatalogRefresh.decide(true, false, "d", "p", false, false));
-        assertEquals(UNCHANGED, DriveCatalogRefresh.decide(true, true, "d", null, false, false));
-    }
-
-    @Test public void matchingCatalogsNeedNoWork() {
-        assertEquals(UNCHANGED, DriveCatalogRefresh.decide(false, false, "same", "same", false, false));
-    }
-
-    @Test public void driveWrittenOnlyByThisPhoneIncludingInterruptedExportKeepsPhoneData() {
-        assertEquals(EXPORTED_PHONE_CATALOG, DriveCatalogRefresh.decide(false, false, "mixed", "phone", true, false));
-    }
-
-    @Test public void driveEditedElsewhereOrFirstPairingLoadsDrive() {
-        assertEquals(LOADED_DRIVE_CATALOG, DriveCatalogRefresh.decide(false, false, "edited", "phone", false, false));
-        assertEquals(LOADED_DRIVE_CATALOG, DriveCatalogRefresh.decide(false, true, "drive", null, true, false));
-    }
-
-    @Test public void concurrentDriveAndPhoneChangesAreNotReplaced() {
-        assertEquals(CONFLICTING_CATALOGS,
-                DriveCatalogRefresh.decide(false, false, "external", "phone", false, true));
-        assertEquals(CONFLICTING_CATALOGS,
-                DriveCatalogRefresh.decide(false, true, "external", "empty-phone", false, true));
-        assertEquals(EXPORTED_PHONE_CATALOG,
-                DriveCatalogRefresh.decide(false, true, "owned", "empty-phone", true, true));
-        assertEquals(EXPORTED_PHONE_CATALOG,
-                DriveCatalogRefresh.decide(true, true, "empty-drive", "empty-phone", false, true));
-    }
-
-    @Test public void aFullyRolledBackPhoneMutationDoesNotCreateAConflict() {
-        assertTrue(DriveCatalogRefresh.hasUnexportedChanges(true, false, "changed", "baseline"));
-        assertTrue(DriveCatalogRefresh.hasUnexportedChanges(true, false, "changed", null));
-        assertTrue(DriveCatalogRefresh.hasUnexportedChanges(false, false, "changed", "baseline"));
-        assertTrue(DriveCatalogRefresh.hasUnexportedChanges(false, false, "changed", null));
-        assertFalse(DriveCatalogRefresh.hasUnexportedChanges(true, false, "baseline", "baseline"));
-        assertFalse(DriveCatalogRefresh.hasUnexportedChanges(false, true, null, null));
-    }
-
-    @Test public void restoredEmptyPhoneDatabaseLoadsTheUsbCatalogInsteadOfExportingEmptyData() {
-        assertFalse(DriveCatalogRefresh.hasUnexportedChanges(false, true, null, "previous-phone-catalog"));
-        assertEquals(LOADED_DRIVE_CATALOG,
-                DriveCatalogRefresh.decide(false, true, "phone-owned-usb-catalog", null, true, false));
-    }
-
-    @Test public void pendingDeletionOfTheLastPhonePlaylistStillProtectsTheEmptyCatalog() {
-        assertTrue(DriveCatalogRefresh.hasUnexportedChanges(true, true, "empty-phone", "previous-phone-catalog"));
-        assertEquals(EXPORTED_PHONE_CATALOG,
-                DriveCatalogRefresh.decide(false, true, "phone-owned-usb-catalog", "empty-phone", true, true));
-    }
-
-    @Test public void invalidDriveRowsAreClassifiedBeforeCatalogReplacement() {
-        try {
-            DriveCatalogRefresh.parseSnapshot(
-                    "playlist_name,playlist_url\nRemote,https://example.com/list\n",
-                    "song_title,playlist_url\nTrack,\n");
-            fail("Expected malformed drive catalog to be rejected.");
-        } catch (DriveCatalogRefresh.InvalidDriveCatalogException expected) {
-            assertEquals("The USB playlist catalog contains invalid CSV data.", expected.getMessage());
+    @Test public void independentlyAddedPlaylistsSurviveUnionAndPortableRoundTrip() throws Exception {
+        Map<String, String> disk = new HashMap<>();
+        try (CsvCatalogStore phone = store(new HashMap<>()); CsvCatalogStore csv = store(disk)) {
+            phone.putPlaylist(playlist("phone"));
+            csv.putPlaylist(playlist("csv"));
+            CatalogMerge.merge(phone, csv, new SongBlacklist(""));
+            assertEquals(List.of("phone", "csv"), phone.playlists().stream().map(CatalogPlaylist::url).toList());
+            csv.copyFrom(phone);
+            assertEquals(CatalogStores.renderedFingerprint(phone), CatalogStores.renderedFingerprint(csv));
         }
+        try (CsvCatalogStore restored = store(disk)) {
+            assertEquals(2, restored.playlists().size());
+        }
+    }
+
+    @Test public void legacyCsvOccurrencesDoNotDuplicatePhoneSongsOrResetDownloadedCheckpoints() throws Exception {
+        Map<String, String> disk = new HashMap<>();
+        disk.put(CsvCatalogStore.SONG_FILE, """
+                song_id,song_title,artist_name,playlist_url,playlist_position
+                A,Track,Artist,source,1
+                A,Track,Artist,source,2
+                B,Other,Artist,source,3
+                """);
+        try (CsvCatalogStore phone = store(new HashMap<>()); CsvCatalogStore csv = store(disk)) {
+            phone.putPlaylist(playlist("source").withDocument("local").withLastSyncedAt(123));
+            CatalogSong downloaded = CatalogSong.pending("phone-key", "source", track("A"))
+                    .completed("video", "../Music/A.m4a").markPublished();
+            phone.putSong(downloaded);
+            CatalogMerge.merge(phone, csv, new SongBlacklist(""));
+            CatalogMerge.merge(phone, csv, new SongBlacklist(""));
+            assertEquals(3, phone.songs("source").size());
+            assertEquals(downloaded, phone.songs("source").get(0));
+            assertEquals("local", phone.playlist("source").documentUri());
+            assertEquals(123, phone.playlist("source").lastSyncedAt());
+        }
+    }
+
+    @Test public void interruptedExportUnionKeepsSongsPresentOnEitherSide() throws Exception {
+        try (CsvCatalogStore phone = store(new HashMap<>()); CsvCatalogStore csv = store(new HashMap<>())) {
+            phone.putPlaylist(playlist("source"));
+            phone.putSong(CatalogSong.pending("phone", "source", track("new")));
+            csv.putPlaylist(playlist("source"));
+            csv.putSong(CatalogSong.pending("csv", "source", track("older")));
+            CatalogMerge.merge(phone, csv, new SongBlacklist(""));
+            assertEquals(2, phone.songs("source").size());
+            csv.copyFrom(phone);
+            assertEquals(2, csv.songs("source").size());
+        }
+    }
+
+    @Test public void portableDownloadsAreReusedAndBlacklistedRowsCannotResurrect() throws Exception {
+        try (CsvCatalogStore phone = store(new HashMap<>()); CsvCatalogStore csv = store(new HashMap<>())) {
+            phone.putPlaylist(playlist("source"));
+            phone.putSong(CatalogSong.pending("phone-A", "source", track("A")));
+            phone.putSong(CatalogSong.pending("phone-B", "source", track("B")));
+            csv.putPlaylist(playlist("source"));
+            csv.putSong(CatalogSong.pending("csv-A", "source", track("A")).completed("video", "../Music/A.m4a"));
+            csv.putSong(CatalogSong.pending("csv-B", "source", track("B")).completed("video", "../Music/B.m4a"));
+            SongBlacklist blacklist = new SongBlacklist("");
+            blacklist.add(track("B"));
+            CatalogMerge.merge(phone, csv, blacklist);
+            assertEquals(1, phone.songs("source").size());
+            assertEquals("phone-A", phone.songs("source").get(0).key());
+            assertEquals("../Music/A.m4a", phone.downloaded(track("A")).localPath());
+            assertNull(phone.downloaded(track("B")));
+        }
+    }
+
+    @Test public void restoredEmptyDatabaseLoadsThePortableUnion() throws Exception {
+        try (CsvCatalogStore phone = store(new HashMap<>()); CsvCatalogStore csv = store(new HashMap<>())) {
+            csv.putPlaylist(playlist("source"));
+            csv.putSong(CatalogSong.pending("key", "source", track("A")).completed("video", "../Music/A.m4a"));
+            CatalogMerge.merge(phone, csv, new SongBlacklist(""));
+            assertEquals(csv.playlists(), phone.playlists());
+            assertEquals(csv.songs("source"), phone.songs("source"));
+        }
+    }
+
+    @Test public void independentlyAllocatedKeysCannotOverwriteAnUnrelatedSong() throws Exception {
+        try (CsvCatalogStore phone = store(new HashMap<>()); CsvCatalogStore csv = store(new HashMap<>())) {
+            phone.putPlaylist(playlist("source"));
+            phone.putSong(CatalogSong.pending("shared-key", "source", track("A")));
+            csv.putPlaylist(playlist("source"));
+            csv.putSong(CatalogSong.pending("shared-key", "source", track("B")));
+            CatalogMerge.merge(phone, csv, new SongBlacklist(""));
+            CatalogMerge.merge(phone, csv, new SongBlacklist(""));
+            assertEquals(List.of("A", "B"),
+                    phone.songs("source").stream().map(song -> song.track().songId()).toList());
+            assertEquals(2, phone.songs("source").stream().map(CatalogSong::key).distinct().count());
+        }
+    }
+
+    @Test public void invalidCsvIsRejectedBeforeReconciliation() {
+        assertThrows(DriveCatalogRefresh.InvalidDriveCatalogException.class,
+                () -> DriveCatalogRefresh.parseSnapshot("playlist_name,playlist_url\nRemote,source\n",
+                        "song_title,playlist_url\nTrack,\n"));
+    }
+
+    @Test public void emptyRestoredCatalogAndPendingDeletionRemainDistinguishableForBootstrap() {
+        assertFalse(DriveCatalogRefresh.hasUnexportedChanges(false, true, null, "baseline"));
+        assertTrue(DriveCatalogRefresh.hasUnexportedChanges(true, true, "empty", "baseline"));
+        assertFalse(DriveCatalogRefresh.hasUnexportedChanges(true, false, "baseline", "baseline"));
+    }
+
+    private static CatalogPlaylist playlist(String url) {
+        return new CatalogPlaylist(url, url, "", false, -1, 0);
+    }
+
+    private static RemoteTrack track(String id) {
+        return new RemoteTrack(id, "Track", "Artist", "", 1, -1, "");
+    }
+
+    private static CsvCatalogStore store(Map<String, String> disk) throws IOException {
+        return new CsvCatalogStore(new CsvCatalogStore.Files() {
+            public String read(String name) { return disk.getOrDefault(name, ""); }
+            public void write(String name, String text) { disk.put(name, text); }
+        });
     }
 }

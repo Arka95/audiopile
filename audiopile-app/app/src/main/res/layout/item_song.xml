@@ -1,18 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto" android:id="@+id/card" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginVertical="2dp" android:clickable="true" android:focusable="true" android:foreground="?attr/selectableItemBackground" app:cardBackgroundColor="@color/audiopile_background" app:cardCornerRadius="8dp" app:cardElevation="0dp" app:strokeWidth="0dp">
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:minHeight="72dp" android:orientation="horizontal" android:paddingStart="0dp" android:paddingEnd="4dp" android:paddingVertical="8dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:minHeight="72dp" android:orientation="horizontal" android:paddingHorizontal="8dp" android:paddingVertical="8dp">
         <TextView android:id="@+id/track_number" android:layout_width="36dp" android:layout_height="wrap_content" android:gravity="center" android:textAppearance="?attr/textAppearanceBodySmall" android:textColor="@color/audiopile_outline" />
         <CheckBox android:id="@+id/selected" android:layout_width="wrap_content"
             android:layout_height="48dp" android:clickable="false" android:focusable="false"
             android:visibility="gone" />
         <ImageView android:id="@+id/album_art" android:layout_width="48dp"
             android:layout_height="48dp" android:layout_marginEnd="12dp"
-            android:scaleType="centerCrop" android:src="@mipmap/ic_launcher"
+            android:scaleType="fitCenter" android:src="@mipmap/ic_launcher"
             android:importantForAccessibility="no" android:contentDescription="@null"
             android:visibility="gone" />
         <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
-            <TextView android:id="@+id/title" android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="1" android:textAppearance="?attr/textAppearanceTitleMedium" android:textColor="@color/audiopile_on_surface" />
+            <com.audiopile.app.ui.common.MarqueeTextView android:id="@+id/title" android:layout_width="match_parent" android:layout_height="wrap_content" android:textAppearance="?attr/textAppearanceTitleMedium" android:textColor="@color/audiopile_on_surface" />
             <TextView android:id="@+id/artist" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="3dp" android:ellipsize="end" android:maxLines="1" android:textAppearance="?attr/textAppearanceBodySmall" android:textColor="@color/audiopile_outline" />
         </LinearLayout>
         <androidx.appcompat.widget.AppCompatImageButton android:id="@+id/song_menu" android:layout_width="48dp" android:layout_height="48dp" android:background="?attr/selectableItemBackgroundBorderless" android:contentDescription="@string/song_options" android:padding="12dp" app:srcCompat="@drawable/ic_more_vert" app:tint="@color/audiopile_outline" />

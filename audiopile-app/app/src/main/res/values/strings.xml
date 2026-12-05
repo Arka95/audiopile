@@ -16,7 +16,7 @@
     <string name="repeat_all">Repeat all</string>
     <string name="repeat_one">Repeat one</string>
     <string name="playback_queue">Play queue</string>
-    <string name="add_to_queue">Add to Queue</string>
+    <string name="add_to_queue">Add to queue</string>
     <string name="song_added_to_queue">Added to queue</string>
     <string name="remove_from_queue">Remove from queue</string>
     <string name="move_up_queue">Move up</string>
@@ -29,7 +29,6 @@
     <string name="create">Create</string>
     <string name="playlist_created">Created %1$s</string>
     <string name="song_added_to_named_playlist">Added to %1$s</string>
-    <string name="jump_to_now_playing">Jump to the playing song</string>
     <string name="add_to_favourites">Add to Favourites</string>
     <string name="remove_from_favourites">Remove from Favourites</string>
     <string name="added_to_favourites">Added to Favourites</string>
@@ -44,22 +43,56 @@
     <string name="remote_playlists">Remote Playlists</string>
     <string name="playlist_label">Playlist</string>
     <string name="your_downloads">Your downloads</string>
-    <string name="sync_remote_playlists">Refresh all remote playlists</string>
-    <string name="remote_sync_queued">Remote playlist refreshes requested</string>
-    <string name="no_remote_sync">No supported remote playlists to refresh. Add a link from Downloads.</string>
+    <string name="sync_remote_playlists">Sync all remote playlists</string>
+    <string name="remote_sync_queued">Remote playlist syncs queued</string>
+    <string name="no_remote_sync">No supported remote playlists to sync. Add a link from Downloads.</string>
     <string name="no_remote_playlists">No remote playlists yet</string>
     <string name="no_remote_playlists_detail">Add a public playlist link from Downloads to save its songs in the catalog.</string>
     <string name="sort_remote_playlists">Sort playlists by name</string>
     <string name="playlist_options">Playlist options</string>
     <string name="sync_playlist">Sync playlist</string>
     <string name="delete_playlist">Delete playlist</string>
+    <string name="rename_playlist">Rename playlist</string>
+    <string name="rename">Rename</string>
+    <string name="playlist_renamed">Playlist renamed</string>
     <string name="delete">Delete</string>
     <string name="delete_local_playlist_question">Delete “%1$s” from Local Playlists? Its M3U file will be removed. Audio files and the remote catalog entry are kept. Syncing the remote source can recreate the local playlist.</string>
     <string name="delete_remote_playlist_question">Delete “%1$s” from Remote Playlists? Its Audiopile catalog entry will be removed. Local playlists, audio files and the original playlist on the music service are kept.</string>
     <string name="playlist_deleted">Playlist deleted</string>
+    <string name="merge_playlists">Merge playlists?</string>
+    <string name="merge_playlists_question">This will merge contents of %1$s into %2$s and remove %1$s. %2$s keeps its name and artwork. Existing songs are not added again; audio files are kept.</string>
+    <string name="playlists_merged">Playlists merged</string>
+    <string name="refresh_playlists">Refresh playlists</string>
+    <string name="refresh">Refresh</string>
+    <string name="sync">Sync</string>
+    <string name="refresh_local_playlists_question">Refresh all local playlists and rescan the Music folder?</string>
+    <string name="refresh_remote_playlists_question">Refresh all remote playlists from the library catalog and providers? This updates song lists without downloading audio.</string>
+    <string name="sync_playlist_question">Sync “%1$s” with its provider and download new or missing songs?</string>
+    <string name="sync_all_playlists_question">Sync all remote playlists with their providers and download new or missing songs?</string>
+    <string name="local_playlists_refreshed">Local playlists and Music folder refreshed</string>
+    <string name="remote_playlists_refreshed">Refreshed: %1$d; incomplete: %2$d; failed: %3$d. No songs downloaded.</string>
+    <string name="refresh_library_changed">The library changed before refresh started. Refresh the current library instead.</string>
+    <string name="refresh_cancelled">Playlist refresh cancelled</string>
+    <string name="playlist_refresh_failed">Playlist refresh failed. Check folder access, connectivity and the library CSV files, then try again.</string>
+    <string name="yes">Yes</string>
+    <string name="no">No</string>
+    <string name="playlist_artwork">Artwork for %1$s</string>
+    <string name="change_playlist_artwork">Change playlist artwork</string>
+    <string-array name="playlist_artwork_choices">
+        <item>Carnival</item>
+        <item>Dance</item>
+        <item>Depression</item>
+        <item>EDM</item>
+        <item>Explosion</item>
+        <item>Gym</item>
+        <item>Underwater</item>
+        <item>Vinyl</item>
+        <item>Trance hippie</item>
+        <item>Royal opera</item>
+    </string-array>
     <string name="playlist_sync_queued">Playlist sync queued</string>
     <string name="playlist_sync_active">This playlist already has a queued or running download</string>
-    <string name="no_remote_songs_detail">Choose Sync playlist from the menu to refresh this catalog song list.</string>
+    <string name="no_remote_songs_detail">Pull down to refresh the song list. Use Sync to download songs.</string>
     <string name="provider_apple_music">Apple Music</string>
     <string name="provider_amazon_music">Amazon Music</string>
     <string name="provider_spotify">Spotify</string>
@@ -69,24 +102,24 @@
     <string name="library_not_configured">Default: Internal storage/Audiopile. Android requires folder access once.</string>
     <string name="library_configured">Synced with %1$s</string>
     <string name="usb_storage_note">This is a USB removable device</string>
-    <string name="drive_catalog_loaded">Loaded playlists from the USB drive</string>
-    <string name="drive_catalog_saved">Saved this phone\'s playlists to the USB drive</string>
-    <string name="drive_catalog_skipped">Imports are running; USB drive playlists will refresh on the next sync</string>
-    <string name="drive_catalog_invalid">USB playlist catalog has invalid CSV data; repair it before syncing</string>
-    <string name="drive_catalog_changed">USB playlist catalog changed elsewhere; refresh playlists before retrying</string>
-    <string name="drive_catalog_conflict">USB and phone playlist catalogs may both have changed; back up the USB CSV files before reconciling</string>
-    <string name="drive_catalog_failed">Couldn\'t read playlists from the USB drive</string>
+    <string name="drive_catalog_loaded">Merged the library CSVs and playlist database</string>
+    <string name="drive_catalog_saved">Saved the playlist database to the library CSVs</string>
+    <string name="drive_catalog_skipped">Imports are running; library catalogs will merge on the next sync</string>
+    <string name="drive_catalog_invalid">Library catalog or blacklist has invalid CSV data; repair it before syncing</string>
+    <string name="drive_catalog_changed">Library CSVs changed during sync; sync again to merge them</string>
+    <string name="drive_catalog_conflict">Library catalogs changed during export; sync again to merge them</string>
+    <string name="drive_catalog_failed">Couldn\'t read the library playlist catalog</string>
     <string name="choose_directory">Allow folder access</string>
     <string name="change_directory">Change</string>
     <string name="no_playlists">No playlists found</string>
-    <string name="no_playlists_detail">Add .m3u or .m3u8 files to the Playlists folder, then sync.</string>
+    <string name="no_playlists_detail">Add .m3u or .m3u8 files to the Playlists folder, then refresh.</string>
     <string name="playlist_count">%1$d playlists</string>
     <string name="sort_ascending">A–Z</string>
     <string name="sort_descending">Z–A</string>
     <string name="sort_playlists">Sort playlists by filename</string>
     <string name="add_songs">Add songs</string>
     <string name="no_songs">This playlist is empty</string>
-    <string name="no_songs_detail">Add tracks from the Music folder in your configured Audiopile directory.</string>
+    <string name="no_songs_detail">Add songs from the Music folder in your configured Audiopile directory.</string>
     <string name="reorder_song">Reorder song</string>
     <string name="remove_song">Remove song</string>
     <string name="remove_song_question">Remove “%1$s” from this playlist?</string>
@@ -103,7 +136,8 @@
     <string name="filtered_song_count">%1$d of %2$d songs</string>
     <string name="no_search_results">No matching songs</string>
     <string name="delete_song">Delete song</string>
-    <string name="delete_song_question">Delete “%1$s” from storage? It will also be removed from every local playlist. A later sync of its remote playlist can download it again.</string>
+    <string name="delete_song_question">Delete “%1$s” from storage? It will also be removed from every local playlist and its catalog download records.</string>
+    <string name="prevent_future_downloads">Prevent future downloads (add to blacklisted.csv)</string>
     <string name="song_deleted">Song deleted from storage and local playlists</string>
     <string name="add_selected">Add selected</string>
     <string name="no_library_songs">No audio files found in Music</string>
@@ -209,6 +243,21 @@
     <string name="eq_delete_preset">Delete a saved preset</string>
     <string name="eq_import_autoeq">Import AutoEQ file</string>
     <string name="eq_reset">Reset to flat</string>
+    <string name="eq_help">Help</string>
+    <string name="eq_help_title">Equalizer help</string>
+    <string name="eq_help_overview_title">On and output</string>
+    <string name="eq_help_overview">The <b>On</b> switch enables the equalizer, tone, gain and stereo processing for Audiopile playback. Switch it off to hear the original sound while keeping your settings.\n\nThe <b>Profile</b> label shows which output profile you are editing. Changes apply live and are saved automatically.</string>
+    <string name="eq_help_curve_title">Response curve</string>
+    <string name="eq_help_curve">The graph shows the combined effect of enabled bands, bass, treble and loudness, before preamp adjustment. Low bass frequencies are on the left and high treble frequencies on the right. Above 0 dB means a boost; below means a cut.\n\nTap a point or a frequency chip to select a band. Drag a point horizontally to change frequency and vertically to change gain for peak and shelf filters.</string>
+    <string name="eq_help_presets"><b>Preset button:</b> Choose a built-in or saved curve. Applying one turns processing on and replaces bands and preamp settings, keeping your tone, stereo and limiter choices.\n\n<b>Save as preset:</b> Save the current bands and manual preamp setting. With automatic headroom enabled, the saved preset uses automatic headroom. Reusing a name replaces that preset.\n\n<b>Delete a saved preset:</b> Remove a custom preset from the list; the active sound settings stay as they are.\n\n<b>Import AutoEQ file:</b> Select a parametric EQ text file, such as AutoEQ ParametricEQ.txt, to apply and save headphone correction filters.\n\n<b>Reset to flat:</b> Load flat bands and automatic headroom. Tone, stereo and limiter choices are retained.</string>
+    <string name="eq_help_bands_title">Band editor</string>
+    <string name="eq_help_bands">Tap <b>+ Band</b> to add a filter, then select its frequency chip to edit it. The band switch lets you compare the sound with or without that filter; the bin removes it.\n\n<b>Frequency:</b> The pitch the filter acts around, in Hz or kHz. Lower values affect bass; higher values affect treble.\n\n<b>Gain:</b> How much to boost or cut, in dB. It is available for peak and shelf filters.\n\n<b>Q (bandwidth):</b> For a peak filter, lower Q makes a broad adjustment and higher Q targets a narrower range. On other filters, Q changes the transition or resonance. Small changes are a useful starting point.</string>
+    <string name="eq_help_filters_title">Filter shapes</string>
+    <string name="eq_help_filters"><b>Peak:</b> Boost or cut around one frequency.\n\n<b>Low shelf:</b> Boost or cut frequencies below the chosen frequency.\n\n<b>High shelf:</b> Boost or cut frequencies above the chosen frequency.\n\n<b>Low pass:</b> Keep lower frequencies and reduce higher ones.\n\n<b>High pass:</b> Keep higher frequencies and reduce lower ones.\n\n<b>Notch:</b> Remove a narrow region around a frequency.\n\n<b>Band pass:</b> Keep a region around a frequency and reduce sound on either side.</string>
+    <string name="eq_help_gain"><b>Automatic headroom:</b> Estimates the largest combined EQ boost and lowers the input level to make room for it. Manual Preamp is disabled while this is on.\n\n<b>Preamp:</b> Adjust the overall level before filtering. Negative values leave more room for boosts; positive values increase level and can cause distortion.\n\n<b>Peak limiter:</b> Reduces peaks that would exceed the output range. Keeping automatic headroom and the limiter enabled is a useful starting point when boosting frequencies.</string>
+    <string name="eq_help_tone"><b>Bass:</b> Broadly boost or cut low frequencies for more or less weight.\n\n<b>Treble:</b> Broadly boost or cut high frequencies for more or less brightness.\n\n<b>Low-volume loudness:</b> Add bass and a gentler treble boost for quieter listening. Set the amount yourself; 0 dB adds no loudness compensation.</string>
+    <string name="eq_help_stereo" formatted="false"><b>Balance:</b> Move sound toward the left or right channel. C means centered.\n\n<b>Stereo width:</b> 0% combines the channels into mono, 100% keeps the original width, and higher values widen the stereo image.\n\n<b>Headphone crossfeed:</b> Blend a filtered portion of each channel into the other to soften hard left/right separation on headphones. 0% is off.\n\nThese controls process stereo audio.</string>
+    <string name="eq_help_profiles">Enable <b>Separate profile for each output</b> to keep different settings for the phone speaker, wired headphones, Bluetooth and USB audio. Audiopile selects the matching profile when the detected output changes.\n\nProfiles are shared by devices of the same output type. With this option off, <b>All outputs</b> uses one shared profile.</string>
     <string name="eq_preset_name">Preset name</string>
     <string name="eq_preset_saved">Preset saved</string>
     <string name="eq_no_saved_presets">No saved presets yet</string>

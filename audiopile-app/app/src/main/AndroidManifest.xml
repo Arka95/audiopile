@@ -32,6 +32,11 @@
             android:theme="@style/Theme.Audiopile.Player"
             android:exported="false" />
         <activity
+            android:name=".ui.equalizer.EqualizerHelpActivity"
+            android:label="@string/eq_help_title"
+            android:theme="@style/Theme.Audiopile.Player"
+            android:exported="false" />
+        <activity
             android:name=".ui.songpicker.SongPickerActivity"
             android:exported="false" />
         <activity

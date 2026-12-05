@@ -12,6 +12,7 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.audiopile.app.R;
 import com.audiopile.app.ui.common.TapFeedback;
+import com.audiopile.app.ui.common.InteractionMotion;
 import com.google.android.material.color.MaterialColors;
 
 import java.util.HashSet;
@@ -64,14 +65,13 @@ final class PlaybackQueueGestures extends ItemTouchHelper.SimpleCallback {
         }
         if (holder != null && state == ItemTouchHelper.ACTION_STATE_DRAG) {
             TapFeedback.heavy(holder.itemView);
-            holder.itemView.animate().translationZ(8f * holder.itemView.getResources()
-                    .getDisplayMetrics().density).setDuration(120).start();
+            InteractionMotion.drag(holder.itemView, true);
         }
     }
 
     @Override public void clearView(@NonNull RecyclerView list, @NonNull RecyclerView.ViewHolder holder) {
         super.clearView(list, holder);
-        holder.itemView.animate().translationZ(0f).setDuration(120).start();
+        InteractionMotion.drag(holder.itemView, false);
         finishGesture(holder);
     }
 

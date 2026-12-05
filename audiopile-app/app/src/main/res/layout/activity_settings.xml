@@ -1,13 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:layout_width="match_parent" android:layout_height="match_parent" android:background="@color/audiopile_background"
-    android:orientation="vertical">
-    <com.google.android.material.appbar.MaterialToolbar android:id="@+id/toolbar"
-        android:layout_width="match_parent" android:layout_height="?attr/actionBarSize"
-        style="@style/Widget.Audiopile.Toolbar" app:title="@string/menu_settings"
-        app:navigationIcon="@drawable/ic_back" app:navigationContentDescription="@string/back"
-        app:navigationIconTint="@color/audiopile_on_surface" app:titleTextColor="@color/audiopile_on_surface" />
+    android:layout_width="match_parent" android:layout_height="match_parent" android:background="@color/audiopile_background">
+    <LinearLayout android:id="@+id/activity_content"
+        android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical">
     <ProgressBar android:id="@+id/progress" style="?android:attr/progressBarStyleHorizontal"
         android:layout_width="match_parent" android:layout_height="4dp"
         android:indeterminate="true" android:visibility="gone" />
@@ -21,7 +17,7 @@
                 app:cardElevation="0dp" app:strokeWidth="0dp">
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:orientation="vertical" android:padding="16dp">
-            <LinearLayout style="@style/Widget.Audiopile.SettingsRow">
+            <LinearLayout style="@style/Widget.Audiopile.SettingsRow" android:paddingStart="32dp">
                 <TextView android:id="@+id/library_label" style="@style/Widget.Audiopile.SettingsLabel"
                     android:text="@string/library_location" android:labelFor="@id/choose_directory_button" />
                 <com.google.android.material.button.MaterialButton android:id="@+id/choose_directory_button"
@@ -80,6 +76,7 @@
                     style="@style/Widget.Material3.TextInputLayout.OutlinedBox.ExposedDropdownMenu"
                     android:layout_width="160dp" android:layout_height="wrap_content" app:hintEnabled="false">
                     <com.google.android.material.textfield.MaterialAutoCompleteTextView
+                        style="@style/Widget.Audiopile.Dropdown"
                         android:id="@+id/preferred_format_dropdown" android:layout_width="match_parent"
                         android:layout_height="wrap_content" android:inputType="none"
                         android:maxLines="1" android:ellipsize="end" android:textSize="14sp"
@@ -93,6 +90,7 @@
                     style="@style/Widget.Material3.TextInputLayout.OutlinedBox.ExposedDropdownMenu"
                     android:layout_width="160dp" android:layout_height="wrap_content" app:hintEnabled="false">
                     <com.google.android.material.textfield.MaterialAutoCompleteTextView
+                        style="@style/Widget.Audiopile.Dropdown"
                         android:id="@+id/preferred_bitrate_dropdown" android:layout_width="match_parent"
                         android:layout_height="wrap_content" android:inputType="none"
                         android:maxLines="1" android:ellipsize="end" android:textSize="14sp"
@@ -112,4 +110,7 @@
                 android:textAppearance="?attr/textAppearanceBodyMedium" android:textColor="@color/audiopile_outline" />
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>
-</LinearLayout>
+    </LinearLayout>
+    <androidx.appcompat.widget.AppCompatImageButton android:id="@+id/back_button"
+        style="@style/Widget.Audiopile.BackOverlay" />
+</FrameLayout>

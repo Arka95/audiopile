@@ -107,6 +107,18 @@ public final class PlaybackConnection {
         return true;
     }
 
+    /** Remove every queued occurrence of a deleted library song, including the playing one.
+     * Media3 advances to the following item when the current item is removed.
+     */
+    public void removeFromQueue(String root, String path) {
+        MediaController player = controller.getValue();
+        if (player == null) return;
+        for (int index = player.getMediaItemCount() - 1; index >= 0; index--) {
+            MediaItem item = player.getMediaItemAt(index);
+            if (path.equals(path(item)) && root.equals(root(item))) player.removeMediaItem(index);
+        }
+    }
+
     private void start(MediaController player, PlaybackQueue queue) {
         Uri root = new LibraryPreferences(context).getLibraryRoot();
         if (root == null) {
@@ -114,8 +126,9 @@ public final class PlaybackConnection {
             return;
         }
         ArrayList<MediaItem> items = new ArrayList<>();
+        String queueIdentity = UUID.randomUUID().toString();
         for (int index = 0; index < queue.tracks().size(); index++) {
-            items.add(createMediaItem(queue.tracks().get(index), root, index + ":" + queue.tracks().get(index).path()));
+            items.add(createMediaItem(queue.tracks().get(index), root, queueIdentity + ":" + index));
         }
         player.setMediaItems(items, queue.selectedIndex(), 0);
         player.prepare();

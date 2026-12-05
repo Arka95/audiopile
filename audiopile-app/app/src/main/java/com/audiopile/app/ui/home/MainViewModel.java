@@ -115,7 +115,7 @@ public final class MainViewModel extends AndroidViewModel {
      * The one-shot result prevents screen recreation from submitting the same refresh again.
      */
     public void refreshRemotePlaylists() {
-        if (preparingSync) return;
+        if (preparingSync || !showingRemotePlaylists) return;
         preparingSync = true;
         syncRequests.setValue(new Event<>(UiState.loading(List.of())));
         executor.execute(() -> {

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/Widget.Audiopile.Pressable"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent" android:layout_height="wrap_content"
     android:background="?attr/selectableItemBackground" android:gravity="center_vertical"
@@ -14,13 +15,13 @@
     </FrameLayout>
     <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
         android:layout_marginStart="14dp" android:orientation="vertical">
-        <TextView android:id="@+id/name" android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:ellipsize="end" android:maxLines="1" android:textAppearance="?attr/textAppearanceTitleMedium"
-            android:textColor="@color/audiopile_on_surface" />
+        <com.audiopile.app.ui.common.MarqueeTextView android:id="@+id/name" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:textAppearance="?attr/textAppearanceTitleMedium"
+            android:textColor="?attr/colorOnSurface" />
         <TextView android:id="@+id/details" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:layout_marginTop="2dp" android:textAppearance="?attr/textAppearanceBodySmall"
-            android:textColor="@color/audiopile_outline" />
+            android:textColor="?attr/colorOnSurfaceVariant" />
     </LinearLayout>
     <ImageView android:layout_width="40dp" android:layout_height="40dp" android:padding="8dp"
-        android:src="@drawable/ic_add" android:importantForAccessibility="no" app:tint="@color/audiopile_outline" />
+        android:src="@drawable/ic_add" android:importantForAccessibility="no" app:tint="?attr/colorPrimary" />
 </LinearLayout>

@@ -25,7 +25,7 @@ import com.audiopile.app.jobs.ImportJobs;
 import com.audiopile.app.ui.common.ScreenInsets;
 import com.audiopile.app.ui.common.UiState;
 import com.google.android.material.snackbar.Snackbar;
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.audiopile.app.ui.common.UiPrompts;
 import java.text.NumberFormat;
 
 /** Dedicated library, catalog and download configuration with active-job protection. */
@@ -45,7 +45,11 @@ public final class SettingsActivity extends AppCompatActivity {
         ScreenInsets.apply(getWindow(), binding.getRoot());
         preferences = new LibraryPreferences(this);
         viewModel = new ViewModelProvider(this).get(SettingsViewModel.class);
-        binding.toolbar.setNavigationOnClickListener(view -> getOnBackPressedDispatcher().onBackPressed());
+        setTitle(R.string.menu_settings);
+        binding.backButton.setOnClickListener(clicked -> {
+            com.audiopile.app.ui.common.TapFeedback.click(clicked);
+            getOnBackPressedDispatcher().onBackPressed();
+        });
         binding.chooseDirectoryButton.setOnClickListener(view -> directoryPicker.launch(LibraryPreferences.defaultRootUri()));
         binding.backendButton.setOnClickListener(view -> chooseBackend());
         binding.parallelButton.setOnClickListener(view -> chooseParallelDownloads());
@@ -135,7 +139,7 @@ public final class SettingsActivity extends AppCompatActivity {
     private void chooseBackend() {
         if (!jobsLoaded || unfinishedJobs || viewModel.isChangingSettings()) return;
         CatalogStores.Backend current = preferences.getBackend();
-        new MaterialAlertDialogBuilder(this).setTitle(R.string.catalog_backend)
+        UiPrompts.dialog(this).setTitle(R.string.catalog_backend)
                 .setSingleChoiceItems(new String[]{getString(R.string.backend_sqlite), getString(R.string.backend_csv)},
                         current == CatalogStores.Backend.SQLITE ? 0 : 1, (dialog, choice) -> {
                             dialog.dismiss();
@@ -147,7 +151,7 @@ public final class SettingsActivity extends AppCompatActivity {
     private void chooseParallelDownloads() {
         String[] choices = new String[DownloadBatches.HARD_MAX];
         for (int index = 0; index < choices.length; index++) choices[index] = Integer.toString(index + 1);
-        new MaterialAlertDialogBuilder(this).setTitle(R.string.max_parallel_downloads)
+        UiPrompts.dialog(this).setTitle(R.string.max_parallel_downloads)
                 .setSingleChoiceItems(choices, preferences.getMaxParallelDownloads() - 1, (dialog, selected) -> {
                     preferences.setMaxParallelDownloads(selected + 1);
                     dialog.dismiss();

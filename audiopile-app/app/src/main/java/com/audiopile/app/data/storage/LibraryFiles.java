@@ -120,6 +120,19 @@ public final class LibraryFiles {
         return readText(directory("Playlists"), name);
     }
 
+    /** Allocate a distinct filename for an initial local snapshot without modifying existing M3Us.
+     * Later remote syncs keep their saved snapshot marker and never call this boundary again.
+     */
+    public String unusedPlaylistName(String preferred) throws IOException {
+        DocumentFile playlists = directory("Playlists");
+        String candidate = preferred;
+        int suffix = 2;
+        while (child(playlists, candidate) != null || child(playlists, ".audiopile-previous-" + candidate) != null) {
+            candidate = preferred.substring(0, preferred.length() - 4) + " (" + suffix++ + ").m3u";
+        }
+        return candidate;
+    }
+
     public String writePlaylist(String name, String text) throws IOException {
         DocumentFile directory = directory("Playlists");
         recoverPrevious(directory, name);
@@ -132,11 +145,37 @@ public final class LibraryFiles {
     }
 
     private String rememberPlaylistReplacement(String uri, String name) throws IOException {
+        return rememberPlaylistReplacement(uri, name, "");
+    }
+
+    /** Rename the document itself, retaining its bytes and recoverable URI aliases.
+     * A rejected provider rename restores the previous journal entry without removing files.
+     */
+    String renamePlaylist(DocumentFile document, String name) throws IOException {
+        String oldUri = document.getUri().toString();
+        String key = com.audiopile.app.importing.ImportIds.hash(rootUri + "\n" + oldUri);
+        String previous = replacementJournal().getString(key, null);
+        rememberPlaylistReplacement(oldUri, name, oldUri);
+        try {
+            if (!document.renameTo(name)) throw new IOException("The storage provider could not rename this playlist.");
+        } catch (IOException | RuntimeException exception) {
+            var edit = replacementJournal().edit();
+            if (previous == null) edit.remove(key); else edit.putString(key, previous);
+            if (!edit.commit()) exception.addSuppressed(new IOException("Unable to restore the rename journal."));
+            throw exception;
+        }
+        String updated = document.getUri().toString();
+        recordPlaylistReplacement(key, oldUri, updated);
+        return updated;
+    }
+
+    private String rememberPlaylistReplacement(String uri, String name, String updated) throws IOException {
         try {
             String key = com.audiopile.app.importing.ImportIds.hash(rootUri + "\n" + uri);
-            String value = new org.json.JSONObject().put("root", rootUri.toString())
-                    .put("uri", uri).put("name", name).toString();
-            if (!replacementJournal().edit().putString(key, value).commit()) {
+            var record = new org.json.JSONObject().put("root", rootUri.toString())
+                    .put("uri", uri).put("name", name);
+            if (!updated.isEmpty()) record.put("updated", updated);
+            if (!replacementJournal().edit().putString(key, record.toString()).commit()) {
                 throw new IOException("Unable to record playlist recovery.");
             }
             return key;

@@ -5,10 +5,6 @@ import android.content.SharedPreferences;
 
 import androidx.documentfile.provider.DocumentFile;
 
-import com.audiopile.app.data.catalog.CatalogPlaylist;
-import com.audiopile.app.data.catalog.CatalogStore;
-import com.audiopile.app.data.catalog.CatalogStores;
-import com.audiopile.app.data.catalog.DriveCatalogRefresh;
 import com.audiopile.app.importing.ImportIds;
 
 import org.json.JSONException;
@@ -18,22 +14,16 @@ import java.io.IOException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.locks.ReentrantLock;
 
-/** Recovers staged playlist replacements and repairs their catalog URI links. */
+/** Recovers staged local playlist replacements and records their new document URI aliases. */
 final class PlaylistRecovery {
     private static final String BACKUP_PREFIX = ".audiopile-previous-";
     private final Context context;
     private final LibraryPreferences preferences;
-    private final ReentrantLock configurationLock;
-    private final DriveCatalogRefresh.Refresher refreshCatalog;
 
-    PlaylistRecovery(Context context, LibraryPreferences preferences, ReentrantLock configurationLock,
-                     DriveCatalogRefresh.Refresher refreshCatalog) {
+    PlaylistRecovery(Context context, LibraryPreferences preferences) {
         this.context = context;
         this.preferences = preferences;
-        this.configurationLock = configurationLock;
-        this.refreshCatalog = refreshCatalog;
     }
 
     /** Recover only the named playlist's backups for frequent membership lookups. */
@@ -82,12 +72,7 @@ final class PlaylistRecovery {
                 String updated = restored.getUri().toString();
                 recovered.put(oldUri, updated);
                 if (updatedUri.isEmpty()) files.recordPlaylistReplacement(entry.getKey(), oldUri, updated);
-                if (record.optBoolean("linked") || !configurationLock.tryLock()) continue;
-                try {
-                    if (relinkCatalog(oldUri, updated)) markLinked(files, oldUri);
-                } finally {
-                    configurationLock.unlock();
-                }
+                if (!record.optBoolean("linked")) markLinked(files, oldUri);
             }
             return recovered;
         } catch (IOException | SecurityException | JSONException exception) {
@@ -95,10 +80,10 @@ final class PlaylistRecovery {
         }
     }
 
-    /** Repair a successful write immediately when the catalog is available, otherwise leave its journal. */
-    void afterWrite(LibraryFiles files, String oldUri, String updatedUri) {
+    /** Complete the local URI journal without mutating any remote catalog or initiating a sync. */
+    void afterWrite(LibraryFiles files, String oldUri) {
         try {
-            if (relinkCatalog(oldUri, updatedUri)) markLinked(files, oldUri);
+            markLinked(files, oldUri);
         } catch (IOException | SecurityException deferred) {
             android.util.Log.w("Audiopile", "Playlist link repair deferred: " + deferred.getClass().getSimpleName());
         }
@@ -133,29 +118,6 @@ final class PlaylistRecovery {
         } catch (JSONException exception) {
             throw new IOException("Unable to record repaired playlist linkage.", exception);
         }
-    }
-
-    private boolean relinkCatalog(String oldUri, String newUri) throws IOException {
-        LibraryFiles files = new LibraryFiles(context, preferences.getLibraryRoot());
-        boolean sqlite = preferences.getBackend() == CatalogStores.Backend.SQLITE;
-        if (sqlite) {
-            DriveCatalogRefresh.Outcome refresh = refreshCatalog.refresh();
-            if (refresh == DriveCatalogRefresh.Outcome.SKIPPED_ACTIVE_IMPORTS
-                    || refresh == DriveCatalogRefresh.Outcome.INVALID_DRIVE_CATALOG
-                    || refresh == DriveCatalogRefresh.Outcome.CONFLICTING_CATALOGS) return false;
-        }
-        boolean relinked = false;
-        try (CatalogStore store = CatalogStores.open(
-                context, preferences.getLibraryRoot(), preferences.getBackend(), files)) {
-            for (CatalogPlaylist playlist : store.playlists()) {
-                if (oldUri.equals(playlist.documentUri())) {
-                    store.putPlaylist(playlist.withDocument(newUri));
-                    relinked = true;
-                }
-            }
-            if (sqlite && relinked) CatalogStores.exportPortable(store, files);
-        }
-        return true;
     }
 
     private DocumentFile findChild(DocumentFile directory, String name) {

@@ -11,6 +11,7 @@ import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.Nullable;
 import androidx.lifecycle.ViewModelProvider;
+import androidx.media3.common.Player;
 import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
@@ -24,8 +25,12 @@ import com.audiopile.app.data.storage.PlaylistActions;
 import com.audiopile.app.importing.PlaylistType;
 import com.audiopile.app.databinding.ActivityPlaylistBinding;
 import com.audiopile.app.ui.common.UiState;
-import com.audiopile.app.ui.common.PlaylistIcons;
+import com.audiopile.app.ui.common.PlaylistArtwork;
 import com.audiopile.app.ui.common.PlaylistActionsViewModel;
+import com.audiopile.app.ui.common.PlaylistRefreshControl;
+import com.audiopile.app.ui.common.PlayingSongRows;
+import com.audiopile.app.ui.common.TapFeedback;
+import com.audiopile.app.ui.common.InteractionMotion;
 import com.audiopile.app.ui.common.NavigationActivity;
 import com.audiopile.app.ui.common.LibrarySongsViewModel;
 import com.audiopile.app.ui.common.SongFileActions;
@@ -34,12 +39,15 @@ import com.audiopile.app.ui.common.AddToPlaylistViewModel;
 import com.audiopile.app.ui.common.AddToPlaylistSheet;
 import com.audiopile.app.data.storage.LibraryPreferences;
 import com.audiopile.app.playback.PlaybackQueue;
+import com.audiopile.app.playback.PlaybackConnection;
+import com.audiopile.app.playback.PlaybackObserver;
 import com.audiopile.app.ui.home.MainActivity;
 import com.audiopile.app.ui.songpicker.SongPickerActivity;
 import com.google.android.material.snackbar.Snackbar;
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.audiopile.app.ui.common.UiPrompts;
 
 import java.util.ArrayList;
+import java.util.Objects;
 
 public final class PlaylistActivity extends NavigationActivity implements SongAdapter.Listener {
     private static final String EXTRA_PLAYLIST_URI = "playlist_uri";
@@ -58,6 +66,14 @@ public final class PlaylistActivity extends NavigationActivity implements SongAd
     private LibrarySongsViewModel localFiles;
     private AddToPlaylistViewModel addToPlaylist;
     private AddToPlaylistSheet playlistSheet;
+    private PlaylistRefreshControl playlistRefresh;
+    private boolean headerExpanded = true;
+    private Player playingPlayer;
+    private String playingPath;
+    private String playingMediaId;
+    private int playingOccurrence;
+    private boolean focusPlayingPending = true;
+    private boolean draggingSong;
 
     private final ActivityResultLauncher<Intent> songPicker = registerForActivityResult(
             new ActivityResultContracts.StartActivityForResult(),
@@ -90,6 +106,7 @@ public final class PlaylistActivity extends NavigationActivity implements SongAd
         super.onCreate(savedInstanceState);
         binding = ActivityPlaylistBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
+        setLandscapeContent(true, binding.playlistAppBar);
 
         playlistUri = savedInstanceState == null ? getIntent().getStringExtra(EXTRA_PLAYLIST_URI)
                 : savedInstanceState.getString(EXTRA_PLAYLIST_URI);
@@ -102,19 +119,36 @@ public final class PlaylistActivity extends NavigationActivity implements SongAd
 
         viewModel = new ViewModelProvider(this).get(PlaylistViewModel.class);
         playlistActions = new ViewModelProvider(this).get(PlaylistActionsViewModel.class);
-        setupToolbar(playlistName);
+        setupHeader(playlistName);
         if (remotePlaylistUrl != null) {
-            binding.addSongsButton.setVisibility(View.GONE);
+            binding.syncPlaylistButton.setVisibility(View.VISIBLE);
+            binding.changeArtworkButton.setVisibility(View.GONE);
+            binding.playlistActionButton.setImageResource(R.drawable.ic_share);
+            binding.playlistActionButton.setContentDescription(getString(R.string.share_playlist));
             binding.emptyDetail.setText(R.string.no_remote_songs_detail);
             binding.providerIcon.setVisibility(View.VISIBLE);
             PlaylistType type = PlaylistType.UNKNOWN;
             try {
                 type = PlaylistType.valueOf(getIntent().getStringExtra(EXTRA_PLAYLIST_TYPE));
             } catch (IllegalArgumentException | NullPointerException ignored) {}
-            binding.providerIcon.setImageResource(PlaylistIcons.drawable(type));
-            binding.providerIcon.setContentDescription(getString(PlaylistIcons.label(type)));
+            PlaylistArtwork.bindRemote(binding.providerIcon, type);
+        } else {
+            PlaylistArtwork.bindLocal(binding.providerIcon, playlistName);
+            binding.providerIcon.setContentDescription(getString(R.string.change_playlist_artwork));
+            binding.providerIcon.setOnClickListener(view ->
+                    PlaylistArtwork.choose(binding.providerIcon, binding.playlistName.getText().toString()));
         }
         setupList();
+        binding.playlistAppBar.addOnOffsetChangedListener(
+                (com.google.android.material.appbar.AppBarLayout.OnOffsetChangedListener)
+                        (bar, offset) -> headerExpanded = offset == 0);
+        binding.playlistRefresh.setOnChildScrollUpCallback(
+                (parent, child) -> !headerExpanded || binding.songList.canScrollVertically(-1));
+        playlistRefresh = new PlaylistRefreshControl(this, binding.playlistRefresh,
+                () -> remotePlaylistUrl != null, () -> {
+                    if (remotePlaylistUrl != null) viewModel.loadRemote(remotePlaylistUrl);
+                    else viewModel.load(playlistUri);
+                });
         if (remotePlaylistUrl == null) {
             localFiles = new ViewModelProvider(this).get(LibrarySongsViewModel.class);
             addToPlaylist = new ViewModelProvider(this).get(AddToPlaylistViewModel.class);
@@ -127,6 +161,10 @@ public final class PlaylistActivity extends NavigationActivity implements SongAd
             });
             SongFileActions.bind(this, binding.getRoot(), localFiles, () -> viewModel.load(playlistUri));
             ((com.audiopile.app.AudiopileApplication) getApplication()).getSongArtwork().observe(this, adapter);
+            new PlaybackObserver(this, ((AudiopileApplication) getApplication()).getPlayback(), player -> {
+                playingPlayer = player;
+                updatePlayingSong();
+            });
         }
         setupActions();
         observeState();
@@ -142,10 +180,11 @@ public final class PlaylistActivity extends NavigationActivity implements SongAd
         }
     }
 
-    private void setupToolbar(String playlistName) {
-        binding.toolbar.setNavigationIcon(R.drawable.ic_back);
-        binding.toolbar.setNavigationContentDescription(R.string.back);
-        binding.toolbar.setNavigationOnClickListener(view -> getOnBackPressedDispatcher().onBackPressed());
+    private void setupHeader(String playlistName) {
+        binding.backButton.setOnClickListener(view -> {
+            TapFeedback.click(view);
+            getOnBackPressedDispatcher().onBackPressed();
+        });
         binding.playlistName.setText(playlistName);
     }
 
@@ -167,7 +206,7 @@ public final class PlaylistActivity extends NavigationActivity implements SongAd
                         viewHolder.getBindingAdapterPosition(),
                         target.getBindingAdapterPosition());
                 dragChangedOrder = dragChangedOrder || moved;
-                if (moved) com.audiopile.app.ui.common.TapFeedback.tick(viewHolder.itemView);
+                if (moved) TapFeedback.tick(viewHolder.itemView);
                 return moved;
             }
 
@@ -194,10 +233,10 @@ public final class PlaylistActivity extends NavigationActivity implements SongAd
             public void onSelectedChanged(@Nullable RecyclerView.ViewHolder holder, int actionState) {
                 super.onSelectedChanged(holder, actionState);
                 if (holder != null && actionState == ItemTouchHelper.ACTION_STATE_DRAG) {
-                    com.audiopile.app.ui.common.TapFeedback.heavy(holder.itemView);
-                    holder.itemView.animate()
-                            .translationZ(8f * getResources().getDisplayMetrics().density)
-                            .setDuration(120).start();
+                    draggingSong = true;
+                    binding.songList.requestDisallowInterceptTouchEvent(true);
+                    TapFeedback.heavy(holder.itemView);
+                    InteractionMotion.drag(holder.itemView, true);
                 }
             }
 
@@ -206,11 +245,15 @@ public final class PlaylistActivity extends NavigationActivity implements SongAd
                     @androidx.annotation.NonNull RecyclerView recyclerView,
                     @androidx.annotation.NonNull RecyclerView.ViewHolder viewHolder) {
                 super.clearView(recyclerView, viewHolder);
-                viewHolder.itemView.animate().translationZ(0f).setDuration(120).start();
+                draggingSong = false;
+                binding.songList.requestDisallowInterceptTouchEvent(false);
+                InteractionMotion.drag(viewHolder.itemView, false);
                 if (dragChangedOrder) {
                     dragChangedOrder = false;
+                    TapFeedback.tick(viewHolder.itemView);
                     viewModel.reorderTracks(adapter.snapshot());
                 }
+                binding.songList.post(PlaylistActivity.this::updatePlayingSong);
             }
         };
         itemTouchHelper = new ItemTouchHelper(callback);
@@ -218,19 +261,34 @@ public final class PlaylistActivity extends NavigationActivity implements SongAd
     }
 
     private void setupActions() {
-        binding.toolbar.inflateMenu(R.menu.playlist_actions);
-        binding.toolbar.setOnMenuItemClickListener(item -> {
-            if (item.getItemId() == R.id.action_sync_playlist) {
-                playlistActions.perform(PlaylistActions.Action.SYNC, actionTarget());
-            } else if (item.getItemId() == R.id.action_delete_playlist) {
-                confirmDelete();
-            } else return false;
-            return true;
+        binding.playlistOptionsButton.setOnClickListener(view -> {
+            TapFeedback.click(view);
+            var menu = UiPrompts.popup(this, view);
+            menu.inflate(R.menu.playlist_delete_actions);
+            menu.getMenu().findItem(R.id.action_rename_playlist).setVisible(remotePlaylistUrl == null);
+            menu.setOnMenuItemClickListener(item -> {
+                TapFeedback.click(view);
+                if (item.getItemId() == R.id.action_delete_playlist) confirmDelete();
+                else if (item.getItemId() == R.id.action_rename_playlist) promptRename();
+                else return false;
+                return true;
+            });
+            menu.show();
         });
-        binding.addSongsButton.setOnClickListener(
-                view -> songPicker.launch(SongPickerActivity.createIntent(this)));
-        binding.sharePlaylistButton.setVisibility(remotePlaylistUrl == null ? View.GONE : View.VISIBLE);
-        binding.sharePlaylistButton.setOnClickListener(view -> shareRemotePlaylist());
+        binding.syncPlaylistButton.setOnClickListener(view -> {
+            TapFeedback.click(view);
+            var target = actionTarget();
+            UiPrompts.confirm(this, R.string.sync_playlist,
+                    getString(R.string.sync_playlist_question, binding.playlistName.getText()),
+                    R.string.sync, () -> playlistActions.perform(PlaylistActions.Action.SYNC, target));
+        });
+        binding.changeArtworkButton.setOnClickListener(
+                view -> PlaylistArtwork.choose(binding.providerIcon, binding.playlistName.getText().toString()));
+        binding.playlistActionButton.setOnClickListener(view -> {
+            TapFeedback.click(view);
+            if (remotePlaylistUrl != null) shareRemotePlaylist();
+            else songPicker.launch(SongPickerActivity.createIntent(this));
+        });
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
@@ -244,9 +302,16 @@ public final class PlaylistActivity extends NavigationActivity implements SongAd
                 remotePlaylistUrl != null);
     }
 
+    private void promptRename() {
+        if (remotePlaylistUrl != null || playlistActions.isBusy()) return;
+        String originalName = binding.playlistName.getText().toString();
+        AddToPlaylistSheet.promptName(this, R.string.rename_playlist, R.string.rename, originalName,
+                name -> playlistActions.rename(actionTarget(), originalName, name));
+    }
+
     private void confirmDelete() {
         if (playlistActions.isBusy()) return;
-        new MaterialAlertDialogBuilder(this).setTitle(R.string.delete_playlist)
+        UiPrompts.dialog(this).setTitle(R.string.delete_playlist)
                 .setMessage(getString(remotePlaylistUrl == null ? R.string.delete_local_playlist_question
                         : R.string.delete_remote_playlist_question, binding.playlistName.getText()))
                 .setNegativeButton(R.string.cancel, null)
@@ -258,10 +323,18 @@ public final class PlaylistActivity extends NavigationActivity implements SongAd
         playlistActions.getResults().observe(this, event -> {
             UiState<PlaylistActions.Outcome> state = event == null ? null : event.consume();
             if (state == null) return;
+            binding.syncPlaylistButton.setEnabled(!playlistActions.isBusy());
             if (state.getStatus() == UiState.Status.SUCCESS) {
                 PlaylistActions.Outcome outcome = state.getData();
                 if (outcome == PlaylistActions.Outcome.DELETED) {
                     finish();
+                } else if (outcome == PlaylistActions.Outcome.RENAMED) {
+                    PlaylistDocument renamed = playlistActions.getRenamedPlaylist();
+                    playlistUri = renamed.getDocumentUri();
+                    getIntent().putExtra(EXTRA_PLAYLIST_URI, playlistUri)
+                            .putExtra(EXTRA_PLAYLIST_NAME, renamed.getName());
+                    viewModel.load(playlistUri);
+                    Snackbar.make(binding.getRoot(), R.string.playlist_renamed, Snackbar.LENGTH_SHORT).show();
                 } else {
                     Snackbar.make(binding.getRoot(), PlaylistActionsViewModel.message(outcome), Snackbar.LENGTH_LONG)
                             .setAction(R.string.downloads_tab, view -> startActivity(
@@ -293,7 +366,8 @@ public final class PlaylistActivity extends NavigationActivity implements SongAd
         viewModel.getPlaylist().observe(this, state -> {
             binding.progress.setVisibility(
                     state.getStatus() == UiState.Status.LOADING ? View.VISIBLE : View.GONE);
-            binding.addSongsButton.setEnabled(state.getStatus() != UiState.Status.LOADING);
+            binding.playlistActionButton.setEnabled(
+                    remotePlaylistUrl != null || state.getStatus() != UiState.Status.LOADING);
             PlaylistDocument playlist = state.getData();
             if (playlist != null && state.getStatus() != UiState.Status.LOADING) {
                 if (remotePlaylistUrl == null && state.getStatus() == UiState.Status.SUCCESS) {
@@ -301,7 +375,9 @@ public final class PlaylistActivity extends NavigationActivity implements SongAd
                     getIntent().putExtra(EXTRA_PLAYLIST_URI, playlistUri);
                 }
                 adapter.submitEntries(playlist.getEntries());
+                if (remotePlaylistUrl == null) updatePlayingSong();
                 binding.playlistName.setText(playlist.getName());
+                if (remotePlaylistUrl == null) PlaylistArtwork.bindLocal(binding.providerIcon, playlist.getName());
                 binding.songCount.setText(getResources().getQuantityString(
                         R.plurals.songs,
                         playlist.getEntries().size(),
@@ -336,7 +412,7 @@ public final class PlaylistActivity extends NavigationActivity implements SongAd
         if (remotePlaylistUrl != null || position == RecyclerView.NO_POSITION) {
             return;
         }
-        new MaterialAlertDialogBuilder(this)
+        UiPrompts.dialog(this)
                 .setTitle(R.string.remove_song)
                 .setMessage(getString(R.string.remove_song_question, entry.getTitle()))
                 .setNegativeButton(R.string.cancel, null)
@@ -364,12 +440,50 @@ public final class PlaylistActivity extends NavigationActivity implements SongAd
         addToPlaylist.choose(root.toString(), entry.getPath());
     }
 
-    @Override public void onPlayRequested(PlaylistEntry entry) {
+    @Override public void onPlayRequested(int position, PlaylistEntry entry) {
         if (remotePlaylistUrl != null) return;
         var entries = adapter.snapshot();
-        int index = entries.indexOf(entry);
-        if (index >= 0) ((com.audiopile.app.AudiopileApplication) getApplication()).getPlayback().play(
-                com.audiopile.app.playback.PlaybackQueue.playlist(entries, index));
+        if (!adapter.isSongPosition(position) || entries.get(position) != entry) return;
+        focusPlayingPending = true;
+        ((AudiopileApplication) getApplication()).getPlayback().play(PlaybackQueue.playlist(entries, position));
+    }
+
+    /** Follow shared playback with library ownership and duplicate-occurrence aware highlighting.
+     * Drag gestures defer player-driven rebinds; a new song is brought into view once.
+     */
+    private void updatePlayingSong() {
+        if (draggingSong) return;
+        String path = PlayingSongRows.libraryPath(this, playingPlayer);
+        var item = playingPlayer == null ? null : playingPlayer.getCurrentMediaItem();
+        String mediaId = item == null ? null : item.mediaId;
+        if (!Objects.equals(path, playingPath) || !Objects.equals(mediaId, playingMediaId)) {
+            playingPath = path;
+            playingMediaId = mediaId;
+            playingOccurrence = 0;
+            focusPlayingPending = true;
+            if (path != null) {
+                for (int index = 0; index < playingPlayer.getCurrentMediaItemIndex(); index++) {
+                    var queued = playingPlayer.getMediaItemAt(index);
+                    if (path.equals(PlaybackConnection.path(queued))
+                            && PlaybackConnection.root(item).equals(PlaybackConnection.root(queued))) {
+                        playingOccurrence++;
+                    }
+                }
+            }
+        }
+        int position = adapter.setPlayingSong(path, mediaId, playingOccurrence);
+        if (position >= 0 && focusPlayingPending) {
+            focusPlayingPending = false;
+            binding.songList.post(this::focusPlayingSong);
+        }
+    }
+
+    private void focusPlayingSong() {
+        if (!draggingSong && adapter != null) PlayingSongRows.focus(binding.songList, adapter.playingPosition());
+    }
+
+    @Override protected void onMiniPlayerPlayPause() {
+        if (remotePlaylistUrl == null) focusPlayingSong();
     }
 
     @Override public void onDeleteRequested(PlaylistEntry entry) {

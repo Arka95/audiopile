@@ -1,5 +1,6 @@
 package com.audiopile.app.ui.equalizer;
 
+import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 import android.widget.EditText;
@@ -23,7 +24,7 @@ import com.audiopile.app.audio.eq.OutputRoute;
 import com.audiopile.app.databinding.ActivityEqualizerBinding;
 import com.audiopile.app.ui.common.ScreenInsets;
 import com.google.android.material.chip.Chip;
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.audiopile.app.ui.common.UiPrompts;
 import com.google.android.material.snackbar.Snackbar;
 
 import java.io.ByteArrayOutputStream;
@@ -81,12 +82,17 @@ public final class EqualizerActivity extends AppCompatActivity {
     }
 
     private void setupToolbar() {
-        view.toolbar.setNavigationOnClickListener(ignored -> getOnBackPressedDispatcher().onBackPressed());
+        setTitle(R.string.equalizer);
+        view.backButton.setOnClickListener(clicked -> {
+            com.audiopile.app.ui.common.TapFeedback.click(clicked);
+            getOnBackPressedDispatcher().onBackPressed();
+        });
         var menu = view.toolbar.getMenu();
         menu.add(0, R.string.eq_save_preset, 0, R.string.eq_save_preset);
         menu.add(0, R.string.eq_delete_preset, 1, R.string.eq_delete_preset);
         menu.add(0, R.string.eq_import_autoeq, 2, R.string.eq_import_autoeq);
         menu.add(0, R.string.eq_reset, 3, R.string.eq_reset);
+        menu.add(0, R.string.eq_help, 4, R.string.eq_help);
         var overflow = androidx.appcompat.content.res.AppCompatResources.getDrawable(this, R.drawable.ic_more_vert);
         if (overflow != null) overflow.mutate().setTint(getColor(R.color.player_foreground));
         view.toolbar.setOverflowIcon(overflow);
@@ -96,6 +102,7 @@ public final class EqualizerActivity extends AppCompatActivity {
             else if (id == R.string.eq_delete_preset) promptDeletePreset();
             else if (id == R.string.eq_import_autoeq) autoEqPicker.launch(new String[] {"text/*", "application/octet-stream"});
             else if (id == R.string.eq_reset) equalizer.applyPreset(EqPresets.FLAT);
+            else if (id == R.string.eq_help) startActivity(new Intent(this, EqualizerHelpActivity.class));
             return true;
         });
     }
@@ -250,7 +257,7 @@ public final class EqualizerActivity extends AppCompatActivity {
     }
 
     private void chooseFilterType(android.view.View anchor) {
-        PopupMenu menu = new PopupMenu(this, anchor);
+        PopupMenu menu = UiPrompts.popup(this, anchor);
         for (FilterType type : FilterType.values()) menu.getMenu().add(0, type.ordinal(), type.ordinal(), filterLabel(type));
         menu.setOnMenuItemClickListener(item -> {
             FilterType type = FilterType.values()[item.getItemId()];
@@ -267,16 +274,17 @@ public final class EqualizerActivity extends AppCompatActivity {
         all.addAll(customPresets);
         String[] names = new String[all.size()];
         for (int i = 0; i < names.length; i++) names[i] = (all.get(i).builtIn() ? "" : "★ ") + all.get(i).name();
-        new MaterialAlertDialogBuilder(this).setTitle(R.string.eq_presets)
+        UiPrompts.dialog(this).setTitle(R.string.eq_presets)
                 .setItems(names, (dialog, which) -> equalizer.applyPreset(all.get(which))).show();
     }
 
     private void promptSavePreset() {
-        EditText input = new EditText(this);
+        var builder = UiPrompts.dialog(this);
+        EditText input = new EditText(builder.getContext());
         input.setHint(R.string.eq_preset_name);
         input.setSingleLine(true);
         if (settings.presetName() != null) input.setText(settings.presetName());
-        new MaterialAlertDialogBuilder(this).setTitle(R.string.eq_save_preset).setView(input)
+        builder.setTitle(R.string.eq_save_preset).setView(input)
                 .setNegativeButton(R.string.cancel, null)
                 .setPositiveButton(R.string.save, (dialog, which) -> {
                     String name = input.getText().toString().trim();
@@ -292,7 +300,7 @@ public final class EqualizerActivity extends AppCompatActivity {
             return;
         }
         String[] names = customPresets.stream().map(EqPreset::name).toArray(String[]::new);
-        new MaterialAlertDialogBuilder(this).setTitle(R.string.eq_delete_preset)
+        UiPrompts.dialog(this).setTitle(R.string.eq_delete_preset)
                 .setItems(names, (dialog, which) -> equalizer.deletePreset(names[which])).show();
     }
 

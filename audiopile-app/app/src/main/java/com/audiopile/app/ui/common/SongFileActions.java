@@ -7,7 +7,6 @@ import android.view.View;
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.audiopile.app.R;
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.snackbar.Snackbar;
 
 /** Shares file-action confirmation, share/folder handoff and deletion refresh behavior. */
@@ -16,13 +15,28 @@ public final class SongFileActions {
 
     public static void request(Context context, LibrarySongsViewModel model, LocalSongMenu.Action action,
                                String path, String title) {
+        request(context, model, action, path, title, null);
+    }
+
+    /** Confirm deletion, then act against the captured library root so playback and the
+     * library cache drop the same song; a null root uses the selected library.
+     */
+    public static void request(Context context, LibrarySongsViewModel model, LocalSongMenu.Action action,
+                               String path, String title, String expectedRoot) {
         if (action == LocalSongMenu.Action.DELETE) {
-            new MaterialAlertDialogBuilder(context).setTitle(R.string.delete_song)
+            var builder = UiPrompts.dialog(context);
+            var preventDownload = new com.google.android.material.checkbox.MaterialCheckBox(builder.getContext());
+            preventDownload.setText(R.string.prevent_future_downloads);
+            preventDownload.setChecked(true);
+            builder.setTitle(R.string.delete_song)
                     .setMessage(context.getString(R.string.delete_song_question, title))
+                    .setView(preventDownload)
                     .setNegativeButton(R.string.cancel, null)
-                    .setPositiveButton(R.string.delete, (dialog, which) -> model.performFileAction(path, action))
+                    .setPositiveButton(R.string.delete,
+                            (dialog, which) -> model.performFileAction(
+                                    path, action, expectedRoot, preventDownload.isChecked()))
                     .show();
-        } else model.performFileAction(path, action);
+        } else model.performFileAction(path, action, expectedRoot);
     }
 
     /** Deliver each completed action once and refresh the current file-backed view after deletion.

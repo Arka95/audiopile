@@ -35,19 +35,21 @@ final class PublishPlaylistsAction
             run.progress("updating_playlists", playlist.name(), songs.size(), "", 0);
             List<CatalogSong> pending = songs.stream()
                     .filter(song -> CatalogSong.DOWNLOADED.equals(song.status()) && !song.published()).toList();
-            if (!pending.isEmpty()) {
+            int published = 0;
+            if (!pending.isEmpty() && playlist.documentUri().isBlank()) {
                 CatalogPlaylist source = playlist;
                 String document = run.metrics.measure("playlist_publish", () -> library.publish(source, songs));
                 playlist = playlist.withDocument(document);
                 store.putPlaylist(playlist);
                 for (CatalogSong song : pending) store.putSong(song.markPublished());
+                published = pending.size();
             }
             if (run.downloadsCompleted && run.failed.get() == 0) {
                 synced = playlist.withLastSyncedAt(System.currentTimeMillis());
                 store.putPlaylist(synced);
                 playlist = synced;
             }
-            return new ImportContracts.Published(Optional.of(playlist), pending.size());
+            return new ImportContracts.Published(Optional.of(playlist), published);
         } finally {
             try {
                 run.metrics.measure("metadata_export", () -> {

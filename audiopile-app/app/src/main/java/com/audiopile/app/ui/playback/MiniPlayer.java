@@ -24,8 +24,10 @@ public final class MiniPlayer {
         this.view = view;
         var application = (AudiopileApplication) activity.getApplication();
         artwork = application.getSongArtwork();
-        view.openPlayer.setOnClickListener(ignored ->
-                activity.startActivity(new Intent(activity, NowPlayingActivity.class)));
+        view.openPlayer.setOnClickListener(clicked -> {
+            com.audiopile.app.ui.common.TapFeedback.click(clicked);
+            activity.startActivity(new Intent(activity, NowPlayingActivity.class));
+        });
         PlayerViews.bindTransport(view.playPause, view.previous, view.next, () -> player, onPlayPause);
         application.getPlayback().messages().observe(activity, event -> {
             String message = event == null ? null : event.consume();
@@ -43,7 +45,7 @@ public final class MiniPlayer {
             return;
         }
         var metadata = player.getMediaMetadata();
-        view.title.setText(metadata.title);
+        if (!android.text.TextUtils.equals(view.title.getText(), metadata.title)) view.title.setText(metadata.title);
         view.artist.setText(player.getPlayerError() == null ? metadata.artist
                 : view.getRoot().getContext().getString(R.string.playback_file_error));
         artwork.load(view.artwork, PlaybackConnection.path(player.getCurrentMediaItem()));

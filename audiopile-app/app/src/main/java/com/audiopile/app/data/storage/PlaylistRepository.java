@@ -58,7 +58,7 @@ public final class PlaylistRepository {
         this.codec = new M3uCodec();
         this.libraryScanner = new LibraryScanner(appContext);
         this.configurationLock = configurationLock;
-        this.recovery = new PlaylistRecovery(appContext, preferences, configurationLock, refreshCatalog);
+        this.recovery = new PlaylistRecovery(appContext, preferences);
     }
 
     public void setLibraryRoot(Uri uri) {
@@ -142,6 +142,37 @@ public final class PlaylistRepository {
         }
     }
 
+    /** Rename a local playlist without rewriting its entries, comments or audio.
+     * Existing sibling names are rejected and M3U/M3U8 extensions are preserved.
+     */
+    public synchronized PlaylistDocument renamePlaylist(String documentUri, String requestedName)
+            throws StorageException {
+        String name = PlaylistNames.validate(requestedName);
+        try {
+            DocumentFile directory = requireChildDirectory("Playlists", false);
+            documentUri = recovery.recoverAll(directory).getOrDefault(documentUri, documentUri);
+            DocumentFile file = playlistChild(directory, documentUri);
+            if (file == null) throw new StorageException("The playlist file is no longer available.");
+            String filename = safeName(file);
+            String renamed = name + filename.substring(filename.lastIndexOf('.'));
+            if (filename.equals(renamed)) return loadPlaylist(documentUri);
+            for (DocumentFile sibling : safeListFiles(directory)) {
+                if (!sibling.getUri().equals(file.getUri()) && sibling.isFile()
+                        && isPlaylistFile(sibling.getName())
+                        && removePlaylistExtension(sibling.getName()).equalsIgnoreCase(name)) {
+                    throw new StorageException("A playlist with that name already exists.");
+                }
+            }
+            PlaylistDocument current = readPlaylist(file);
+            LibraryFiles files = new LibraryFiles(appContext, preferences.getLibraryRoot());
+            String updated = files.renamePlaylist(file, renamed);
+            recovery.afterWrite(files, documentUri);
+            return new PlaylistDocument(removePlaylistExtension(safeName(file)), updated, current.getEntries());
+        } catch (IOException | SecurityException exception) {
+            throw new StorageException("Unable to rename the playlist. Check folder access and try again.", exception);
+        }
+    }
+
     public List<LibraryTrack> getCachedLibraryTracks() throws StorageException {
         return libraryScanner.cachedTracks(preferences.getLibraryRoot());
     }
@@ -172,6 +203,30 @@ public final class PlaylistRepository {
         }
         String uri = writePlaylist(current.getDocumentUri(), current.getEntries(), updated);
         return loadPlaylist(uri);
+    }
+
+    /** Merge local M3Us under the repository monitor using snapshot-checked, recoverable writes.
+     * Only the dragged document is deleted; audio, target identity and catalog stay unchanged.
+     */
+    public synchronized void mergePlaylists(String sourceUri, String targetUri) throws StorageException {
+        PlaylistMerge.merge(new PlaylistMerge.Files() {
+            @Override public PlaylistDocument load(String uri) throws StorageException {
+                return loadPlaylist(uri);
+            }
+
+            @Override public void save(PlaylistDocument target, List<PlaylistEntry> entries)
+                    throws StorageException {
+                writePlaylist(target.getDocumentUri(), target.getEntries(), entries);
+            }
+
+            @Override public void delete(PlaylistDocument source) throws StorageException {
+                PlaylistDocument current = loadPlaylist(source.getDocumentUri());
+                if (!sameSnapshot(current.getEntries(), source.getEntries())) {
+                    throw new StorageException("The source playlist changed during the merge.");
+                }
+                deletePlaylist(current.getDocumentUri());
+            }
+        }, sourceUri, targetUri);
     }
 
     /** Create an empty local M3U playlist in the Playlists folder.
@@ -318,13 +373,20 @@ public final class PlaylistRepository {
      * The shared import lock prevents deletion racing downloads or library reconfiguration.
      */
     public void deleteAudio(String path) throws StorageException {
+        deleteAudio(path, true);
+    }
+
+    /** Delete the audio and its catalog rows, optionally persisting a future-download exclusion.
+     * The same configuration lock protects blacklist, tracker and playlist compensation.
+     */
+    public void deleteAudio(String path, boolean blacklist) throws StorageException {
         var lock = configurationLock;
         if (!lock.tryLock()) throw new StorageException(appContext.getString(com.audiopile.app.R.string.configuration_locked));
         try {
             if (!com.audiopile.app.jobs.ImportJobs.pendingSources(appContext).isEmpty()) {
                 throw new StorageException(appContext.getString(com.audiopile.app.R.string.configuration_locked));
             }
-            synchronized (this) { deleteAudioLocked(path); }
+            synchronized (this) { deleteAudioLocked(path, blacklist); }
         } catch (IOException | SecurityException failure) {
             throw new StorageException("Unable to delete the song safely.", failure);
         } finally {
@@ -332,9 +394,9 @@ public final class PlaylistRepository {
         }
     }
 
-    private void deleteAudioLocked(String path) throws IOException, StorageException {
+    private void deleteAudioLocked(String path, boolean blacklist) throws IOException, StorageException {
         DocumentFile target = musicFile(path);
-        try (SongDownloadState checkpoints = new SongDownloadState(appContext, preferences, path)) {
+        try (SongDownloadState checkpoints = new SongDownloadState(appContext, preferences, path, blacklist)) {
             SongDeletion.delete(new SongDeletion.Storage() {
                 public List<PlaylistDocument> playlists() throws StorageException {
                     DocumentFile directory = requireChildDirectory("Playlists", true);
@@ -357,6 +419,7 @@ public final class PlaylistRepository {
                 }
             }, path);
         }
+        libraryScanner.forget(preferences.getLibraryRoot(), path);
     }
 
     static List<String> musicSegments(String path) throws StorageException {
@@ -415,7 +478,7 @@ public final class PlaylistRepository {
             byte[] bytes = serialize(document.withEntries(entries));
             LibraryFiles files = new LibraryFiles(appContext, preferences.getLibraryRoot());
             String updated = files.writePlaylist(current.getName(), new String(bytes, StandardCharsets.UTF_8));
-            recovery.afterWrite(files, documentUri, updated);
+            recovery.afterWrite(files, documentUri);
             return updated;
         } catch (IOException | SecurityException exception) {
             throw new StorageException("Unable to update the playlist file.", exception);

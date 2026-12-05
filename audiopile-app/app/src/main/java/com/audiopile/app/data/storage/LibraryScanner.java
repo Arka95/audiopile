@@ -39,6 +39,10 @@ final class LibraryScanner {
         return root == null ? List.of() : index.tracks(root.toString());
     }
 
+    void forget(Uri root, String playlistPath) throws StorageException {
+        if (root != null) index.remove(root.toString(), playlistPath);
+    }
+
     long generation(Uri root) throws StorageException {
         return root == null ? 0 : index.generation(root.toString());
     }

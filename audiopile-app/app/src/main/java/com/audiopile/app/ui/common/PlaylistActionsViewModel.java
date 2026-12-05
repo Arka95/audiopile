@@ -12,6 +12,8 @@ import com.audiopile.app.AudiopileApplication;
 import com.audiopile.app.R;
 import com.audiopile.app.data.storage.PlaylistActions;
 import com.audiopile.app.data.storage.StorageException;
+import com.audiopile.app.data.model.PlaylistDocument;
+import com.audiopile.app.data.storage.LibraryPreferences;
 
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -22,6 +24,7 @@ public final class PlaylistActionsViewModel extends AndroidViewModel {
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final MutableLiveData<Event<UiState<PlaylistActions.Outcome>>> results = new MutableLiveData<>();
     private boolean busy;
+    private PlaylistDocument renamedPlaylist;
 
     public PlaylistActionsViewModel(@NonNull Application application) {
         super(application);
@@ -30,18 +33,42 @@ public final class PlaylistActionsViewModel extends AndroidViewModel {
 
     public LiveData<Event<UiState<PlaylistActions.Outcome>>> getResults() { return results; }
     public boolean isBusy() { return busy; }
+    public PlaylistDocument getRenamedPlaylist() { return renamedPlaylist; }
 
     /** Capture one selected target, suppress repeated taps and execute the shared action service.
      * Completion is published on the main executor with lifecycle-consumable status.
      */
     public void perform(PlaylistActions.Action action, PlaylistActions.Target target) {
+        runAction(() -> actions.perform(action, target));
+    }
+
+    /** Capture the drag direction and serialize the merge with other playlist actions.
+     * One-shot results survive activity recreation without repeating the mutation.
+     */
+    public void merge(PlaylistActions.Target source, PlaylistActions.Target target) {
+        runAction(() -> actions.merge(source, target));
+    }
+
+    /** Rename off-main and preserve the cover under the resulting playlist name.
+     * Retain the returned document so a recreated screen can follow a changed SAF URI.
+     */
+    public void rename(PlaylistActions.Target target, String originalName, String name) {
+        String root = String.valueOf(new LibraryPreferences(getApplication()).getLibraryRoot());
+        runAction(() -> {
+            renamedPlaylist = actions.rename(target, name);
+            PlaylistArtwork.rename(getApplication(), root, originalName, renamedPlaylist.getName());
+            return PlaylistActions.Outcome.RENAMED;
+        });
+    }
+
+    private void runAction(Operation operation) {
         if (busy) return;
         busy = true;
         results.setValue(new Event<>(UiState.loading(null)));
         executor.execute(() -> {
             UiState<PlaylistActions.Outcome> result;
             try {
-                result = UiState.success(actions.perform(action, target));
+                result = UiState.success(operation.run());
             } catch (StorageException exception) {
                 result = UiState.error(null, exception.getMessage());
             }
@@ -58,7 +85,13 @@ public final class PlaylistActionsViewModel extends AndroidViewModel {
             case SYNC_QUEUED -> R.string.playlist_sync_queued;
             case SYNC_ALREADY_ACTIVE -> R.string.playlist_sync_active;
             case DELETED -> R.string.playlist_deleted;
+            case MERGED -> R.string.playlists_merged;
+            case RENAMED -> R.string.playlist_renamed;
         };
+    }
+
+    private interface Operation {
+        PlaylistActions.Outcome run() throws StorageException;
     }
 
     @Override protected void onCleared() {

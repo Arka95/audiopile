@@ -31,7 +31,7 @@ final class PlaybackQueueDialog extends BottomSheetDialog implements Player.List
     private boolean gesturing;
 
     PlaybackQueueDialog(Context context, Player player) {
-        super(context);
+        super(com.audiopile.app.ui.common.UiPrompts.context(context));
         this.player = player;
         context = getContext();
         LinearLayout content = new LinearLayout(context);
