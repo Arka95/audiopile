@@ -15,13 +15,16 @@ public abstract class NavigationActivity extends AppCompatActivity {
     public static final String EXTRA_DESTINATION = "navigation_destination";
     private static int activeDestination = R.id.nav_home;
     private ActivityShellBinding shell;
+    private LandscapeNavigation landscape;
 
     @Override public void setContentView(View content) {
         shell = ActivityShellBinding.inflate(getLayoutInflater());
+        landscape = new LandscapeNavigation(shell);
         shell.screenContent.addView(content);
         super.setContentView(shell.getRoot());
         ScreenInsets.apply(getWindow(), shell.getRoot());
         shell.bottomNavigation.setOnItemSelectedListener(item -> {
+            TapFeedback.click(shell.bottomNavigation);
             startActivity(new Intent(this, MainActivity.class)
                     .putExtra(EXTRA_DESTINATION, item.getItemId())
                     .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
@@ -36,6 +39,13 @@ public abstract class NavigationActivity extends AppCompatActivity {
     protected void onMiniPlayerPlayPause() {}
 
     protected BottomNavigationView bottomNavigation() { return shell.bottomNavigation; }
+
+    /** Dock static content and playback/navigation left of the current list in landscape.
+     * Portrait and destinations that opt out retain the existing full-width shell.
+     */
+    protected void setLandscapeContent(boolean enabled, View header) {
+        landscape.show(enabled, header);
+    }
 
     protected void selectNavigationDestination(int destination) {
         activeDestination = destination;

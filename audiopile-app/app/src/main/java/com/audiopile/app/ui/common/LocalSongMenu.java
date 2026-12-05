@@ -17,11 +17,13 @@ public final class LocalSongMenu {
 
     /** Show the same song actions with the additions appropriate to the originating screen. */
     public static void show(View anchor, Scope scope, Consumer<Action> callback) {
-        PopupMenu menu = new PopupMenu(anchor.getContext(), anchor);
+        TapFeedback.click(anchor);
+        PopupMenu menu = UiPrompts.popup(anchor.getContext(), anchor);
         menu.inflate(R.menu.song_actions);
         menu.getMenu().findItem(R.id.action_remove_song).setVisible(scope == Scope.PLAYLIST);
         menu.getMenu().findItem(R.id.action_add_to_playlist).setVisible(scope != Scope.PICKER);
         menu.setOnMenuItemClickListener(item -> {
+            TapFeedback.click(anchor);
             int id = item.getItemId();
             if (id == R.id.action_add_to_queue) callback.accept(Action.ADD_TO_QUEUE);
             else if (id == R.id.action_add_to_playlist) callback.accept(Action.ADD_TO_PLAYLIST);

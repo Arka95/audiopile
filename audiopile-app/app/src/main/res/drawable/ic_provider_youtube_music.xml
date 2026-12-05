@@ -1,12 +1,8 @@
-<!-- Circular YouTube Music badge; Simple Icons 14.0.0 (CC0). -->
+<!-- Square YouTube Music icon retaining the provider's ring and play mark. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="40dp" android:height="40dp" android:viewportWidth="24" android:viewportHeight="24">
-    <path android:fillColor="@color/audiopile_surface" android:strokeColor="@color/audiopile_primary"
-        android:strokeWidth="0.6"
-        android:pathData="M 12 0.3 a 11.7 11.7 0 1 0 0 23.4 a 11.7 11.7 0 1 0 0 -23.4 z" />
-    <group android:scaleX="0.9" android:scaleY="0.9" android:pivotX="12" android:pivotY="12">
-    <path android:fillColor="#FFFFFF" android:pathData="M 12 0 a 12 12 0 1 0 0 24 a 12 12 0 1 0 0 -24 z" />
-    <path android:fillColor="#FF0000" android:fillType="evenOdd"
-        android:pathData="M 12 0 C 5.376 0 0 5.376 0 12 s 5.376 12 12 12 12 -5.376 12 -12 S 18.624 0 12 0 z m 0 19.104 c -3.924 0 -7.104 -3.18 -7.104 -7.104 S 8.076 4.896 12 4.896 s 7.104 3.18 7.104 7.104 -3.18 7.104 -7.104 7.104 z m 0 -13.332 c -3.432 0 -6.228 2.796 -6.228 6.228 S 8.568 18.228 12 18.228 s 6.228 -2.796 6.228 -6.228 S 15.432 5.772 12 5.772 z M 9.684 15.54 V 8.46 L 15.816 12 l -6.132 3.54 z" />
-    </group>
+    <path android:fillColor="#FF0000" android:pathData="M0,0h24v24H0z" />
+    <path android:fillColor="#00000000" android:strokeColor="#FFFFFF" android:strokeWidth="0.9"
+        android:pathData="M12,5a7,7 0,1 0,0 14a7,7 0,1 0,0 -14" />
+    <path android:fillColor="#FFFFFF" android:pathData="M9.684,8.46v7.08L15.816,12z" />
 </vector>

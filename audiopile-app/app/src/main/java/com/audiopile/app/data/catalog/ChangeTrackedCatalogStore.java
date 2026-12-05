@@ -41,5 +41,15 @@ final class ChangeTrackedCatalogStore implements CatalogStore {
         delegate.deletePlaylist(url);
     }
 
+    @Override public void deleteSong(String key) throws IOException {
+        beforeChange.mark();
+        delegate.deleteSong(key);
+    }
+
+    @Override public void replacePlaylist(CatalogPlaylist playlist, List<CatalogSong> songs) throws IOException {
+        beforeChange.mark();
+        delegate.replacePlaylist(playlist, songs);
+    }
+
     @Override public void close() { delegate.close(); }
 }

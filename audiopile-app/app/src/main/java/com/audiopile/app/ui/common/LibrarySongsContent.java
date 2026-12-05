@@ -1,21 +1,16 @@
 package com.audiopile.app.ui.common;
 
-import android.content.Context;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.View;
 
 import androidx.annotation.Nullable;
 import androidx.lifecycle.LifecycleOwner;
-import androidx.media3.common.MediaItem;
-import androidx.media3.common.Player;
 import androidx.recyclerview.widget.LinearLayoutManager;
 
 import com.audiopile.app.R;
 import com.audiopile.app.data.model.LibraryTrack;
-import com.audiopile.app.data.storage.LibraryPreferences;
 import com.audiopile.app.databinding.ContentLibrarySongsBinding;
-import com.audiopile.app.playback.PlaybackConnection;
 import com.audiopile.app.playback.PlaybackObserver;
 import com.google.android.material.snackbar.Snackbar;
 
@@ -28,7 +23,7 @@ public final class LibrarySongsContent {
 
     /** Scroll the All Songs list to its playing row when the persistent mini-player is used. */
     public static void focusPlayingSong(ContentLibrarySongsBinding binding) {
-        binding.nowPlayingMarker.focusNowPlayingSong();
+        if (binding.songList.getTag(R.id.song_list) instanceof Runnable jump) jump.run();
     }
 
     /** Connect shared content to the screen-scoped library model and row action.
@@ -41,7 +36,7 @@ public final class LibrarySongsContent {
     }
 
     /** Bind with optional playlist action to launch the destination sheet.
-     * The playing song's row is outlined and marked beside the list while the screen is started.
+     * The playing song's row is outlined while the screen is started.
      */
     public static void bind(ContentLibrarySongsBinding binding, LifecycleOwner owner,
                             LibrarySongsViewModel model, boolean selectable,
@@ -68,17 +63,15 @@ public final class LibrarySongsContent {
         application.getSongArtwork().observe(owner, adapter);
         String[] playing = {null};
         Runnable mark = () -> {
-            if (binding.songList.isShown()) {
-                binding.nowPlayingMarker.setPosition(adapter.setPlayingPath(playing[0]), adapter.getItemCount());
-            }
+            if (binding.songList.isShown()) adapter.setPlayingPath(playing[0]);
         };
-        binding.nowPlayingMarker.setOnJump(() -> {
+        binding.songList.setTag(R.id.song_list, (Runnable) () -> {
             int index = adapter.indexOf(playing[0]);
-            if (index >= 0) layout.scrollToPositionWithOffset(index, binding.songList.getHeight() / 3);
+            PlayingSongRows.focus(binding.songList, index);
         });
         new PlaybackObserver(owner, application.getPlayback(), player -> {
             if (!binding.songList.isShown()) return;
-            playing[0] = playingLibraryPath(binding.getRoot().getContext(), player);
+            playing[0] = PlayingSongRows.libraryPath(binding.getRoot().getContext(), player);
             mark.run();
         });
         binding.searchInput.setText(model.getQuery());
@@ -96,16 +89,6 @@ public final class LibrarySongsContent {
             mark.run();
             renderState(binding, model, state, tracks.size());
         });
-    }
-
-    /** Return the playing song's playlist path when it belongs to the current library, else null. */
-    @Nullable
-    private static String playingLibraryPath(Context context, @Nullable Player player) {
-        MediaItem item = player == null ? null : player.getCurrentMediaItem();
-        if (item == null) return null;
-        var root = new LibraryPreferences(context).getLibraryRoot();
-        return root != null && root.toString().equals(PlaybackConnection.root(item))
-                ? PlaybackConnection.path(item) : null;
     }
 
     private static void renderState(ContentLibrarySongsBinding binding, LibrarySongsViewModel model,

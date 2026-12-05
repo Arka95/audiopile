@@ -131,11 +131,7 @@ public final class LibraryTrackAdapter extends RecyclerView.Adapter<LibraryTrack
             binding.selected.setVisibility(selectable ? View.VISIBLE : View.GONE);
             binding.selected.setChecked(selectedPaths.contains(track.getRelativePlaylistPath()));
             boolean playing = track.getRelativePlaylistPath().equals(playingPath);
-            float density = itemView.getResources().getDisplayMetrics().density;
-            binding.card.setStrokeColor(itemView.getContext().getColor(com.audiopile.app.R.color.audiopile_now_playing_border));
-            binding.card.setStrokeWidth(playing ? Math.round(2 * density) : 0);
-            binding.title.setTextColor(itemView.getContext().getColor(playing
-                    ? com.audiopile.app.R.color.audiopile_primary : com.audiopile.app.R.color.audiopile_on_surface));
+            PlayingSongRows.bind(binding, playing);
             binding.card.setOnClickListener(view -> {
                 TapFeedback.click(view);
                 onClick.accept(track);

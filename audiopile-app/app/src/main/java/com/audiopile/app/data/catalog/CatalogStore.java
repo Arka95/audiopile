@@ -15,7 +15,32 @@ public interface CatalogStore extends AutoCloseable {
     void deletePlaylist(String url) throws IOException;
     List<CatalogSong> songs(String playlistUrl) throws IOException;
     void putSong(CatalogSong song) throws IOException;
+    void deleteSong(String key) throws IOException;
     CatalogSong downloaded(RemoteTrack track) throws IOException;
+
+    /** Replace one provider snapshot while retaining other playlists and compensating failed writes.
+     * Persistent adapters override this boundary with their transaction or bulk-write mechanism.
+     */
+    default void replacePlaylist(CatalogPlaylist playlist, List<CatalogSong> replacement) throws IOException {
+        CatalogPlaylist previous = playlist(playlist.url());
+        List<CatalogSong> songs = songs(playlist.url());
+        try {
+            deletePlaylist(playlist.url());
+            putPlaylist(playlist);
+            for (CatalogSong song : replacement) putSong(song);
+        } catch (IOException | RuntimeException failure) {
+            try {
+                deletePlaylist(playlist.url());
+                if (previous != null) {
+                    putPlaylist(previous);
+                    for (CatalogSong song : songs) putSong(song);
+                }
+            } catch (IOException | RuntimeException recovery) {
+                failure.addSuppressed(recovery);
+            }
+            throw failure;
+        }
+    }
 
     default Map<String, Integer> songCounts() throws IOException {
         Map<String, Integer> counts = new LinkedHashMap<>();

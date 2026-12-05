@@ -3,7 +3,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent" android:layout_height="match_parent"
     android:orientation="vertical">
-    <com.google.android.material.textfield.TextInputLayout
+    <com.google.android.material.textfield.TextInputLayout android:id="@+id/search_box"
         android:layout_width="match_parent" android:layout_height="wrap_content"
         android:layout_marginHorizontal="20dp" android:layout_marginTop="12dp"
         android:hint="@string/search_songs"
@@ -33,8 +33,5 @@
         <androidx.recyclerview.widget.RecyclerView android:id="@+id/song_list"
             android:layout_width="match_parent" android:layout_height="match_parent"
             android:clipToPadding="false" android:padding="12dp" />
-        <com.audiopile.app.ui.common.NowPlayingScrollMarker android:id="@+id/now_playing_marker"
-            android:layout_width="12dp" android:layout_height="match_parent" android:layout_gravity="end"
-            android:paddingVertical="12dp" android:visibility="invisible" />
     </FrameLayout>
 </LinearLayout>

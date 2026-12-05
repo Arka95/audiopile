@@ -38,6 +38,7 @@ public final class LibrarySongsViewModel extends AndroidViewModel {
     public record FileActionResult(LocalSongMenu.Action action, Intent intent) {}
     private final MutableLiveData<Event<UiState<FileActionResult>>> fileActions = new MutableLiveData<>();
     private boolean loading;
+    private boolean reloadRequested;
     private boolean resolvingAudio;
     private String loadError;
     private long loadGeneration;
@@ -74,10 +75,13 @@ public final class LibrarySongsViewModel extends AndroidViewModel {
     }
 
     /** Load a complete file-backed snapshot without blocking UI interaction.
-     * Only the latest request may publish, using the latest search query.
+     * Only the latest request may publish; a request during a scan reruns once it finishes.
      */
     public void load() {
-        if (loading) return;
+        if (loading) {
+            reloadRequested = true;
+            return;
+        }
         long generation = ++loadGeneration;
         loading = true;
         loadError = null;
@@ -105,6 +109,7 @@ public final class LibrarySongsViewModel extends AndroidViewModel {
                     ((AudiopileApplication) getApplication()).getSongArtwork()
                             .updateLibraryGeneration(artworkGeneration);
                     publishTracks();
+                    reloadIfRequested();
                 });
             } catch (StorageException exception) {
                 mainExecutor.execute(() -> {
@@ -112,9 +117,16 @@ public final class LibrarySongsViewModel extends AndroidViewModel {
                     loading = false;
                     loadError = exception.getMessage();
                     publishTracks();
+                    reloadIfRequested();
                 });
             }
         });
+    }
+
+    private void reloadIfRequested() {
+        if (!reloadRequested) return;
+        reloadRequested = false;
+        load();
     }
 
     private void publishTracks() {
@@ -149,6 +161,13 @@ public final class LibrarySongsViewModel extends AndroidViewModel {
      * Existing song-list callers continue using the currently selected library.
      */
     public void performFileAction(String path, LocalSongMenu.Action action, String expectedRoot) {
+        performFileAction(path, action, expectedRoot, true);
+    }
+
+    /** Carry the deletion confirmation's blacklist choice through the shared background file action.
+     * Playback and library-root checks remain identical for all entry points.
+     */
+    public void performFileAction(String path, LocalSongMenu.Action action, String expectedRoot, boolean blacklist) {
         if (action == LocalSongMenu.Action.PLAY) {
             for (LibraryTrack track : songList.getVisibleTracks()) {
                 if (track.getRelativePlaylistPath().equals(path)) {
@@ -167,13 +186,13 @@ public final class LibrarySongsViewModel extends AndroidViewModel {
             UiState<FileActionResult> result;
             try {
                 Intent intent = null;
+                if (expectedRoot != null && !expectedRoot.equals(String.valueOf(
+                        new LibraryPreferences(getApplication()).getLibraryRoot()))) {
+                    throw new StorageException(getApplication().getString(com.audiopile.app.R.string.playback_library_changed));
+                }
                 if (action == LocalSongMenu.Action.DELETE) {
-                    repository.deleteAudio(path);
+                    repository.deleteAudio(path, blacklist);
                 } else {
-                    if (expectedRoot != null && !expectedRoot.equals(String.valueOf(
-                            new LibraryPreferences(getApplication()).getLibraryRoot()))) {
-                        throw new StorageException(getApplication().getString(com.audiopile.app.R.string.playback_library_changed));
-                    }
                     var location = expectedRoot == null ? repository.resolveAudio(path)
                             : repository.resolveAudio(Uri.parse(expectedRoot), path);
                     if (action == LocalSongMenu.Action.OPEN_FOLDER) {
@@ -201,7 +220,12 @@ public final class LibrarySongsViewModel extends AndroidViewModel {
                 resolvingAudio = false;
                 if (completed.getStatus() == UiState.Status.SUCCESS
                         && action == LocalSongMenu.Action.DELETE) {
-                    ((AudiopileApplication) getApplication()).getSongArtwork().invalidate();
+                    var application = (AudiopileApplication) getApplication();
+                    application.getSongArtwork().invalidate();
+                    Uri selected = new LibraryPreferences(application).getLibraryRoot();
+                    String root = expectedRoot != null ? expectedRoot
+                            : selected == null ? null : selected.toString();
+                    if (root != null) application.getPlayback().removeFromQueue(root, path);
                 }
                 fileActions.setValue(new Event<>(completed));
             });

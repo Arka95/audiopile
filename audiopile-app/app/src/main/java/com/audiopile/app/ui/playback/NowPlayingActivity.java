@@ -27,7 +27,7 @@ import com.audiopile.app.ui.common.AddToPlaylistSheet;
 import com.audiopile.app.ui.common.UiState;
 import com.audiopile.app.data.storage.LibraryPreferences;
 import androidx.lifecycle.ViewModelProvider;
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.audiopile.app.ui.common.UiPrompts;
 import com.google.android.material.snackbar.Snackbar;
 
 /** Presents the current service-owned song with transport, position and queue controls. */
@@ -70,20 +70,15 @@ public final class NowPlayingActivity extends AppCompatActivity {
     }
 
     private void setupControls() {
-        view.toolbar.setNavigationIcon(R.drawable.ic_collapse_player);
-        view.toolbar.setNavigationContentDescription(R.string.back);
-        view.toolbar.setNavigationOnClickListener(ignored -> getOnBackPressedDispatcher().onBackPressed());
+        view.backButton.setOnClickListener(clicked -> {
+            com.audiopile.app.ui.common.TapFeedback.click(clicked);
+            getOnBackPressedDispatcher().onBackPressed();
+        });
         var overflow = androidx.appcompat.content.res.AppCompatResources.getDrawable(this, R.drawable.ic_more_vert);
         if (overflow != null) overflow.mutate().setTint(getColor(R.color.player_foreground));
         view.toolbar.setOverflowIcon(overflow);
-        view.toolbar.getMenu().add(0, R.string.equalizer, 0, R.string.equalizer);
         view.toolbar.getMenu().add(0, R.string.open_external_player, 1, R.string.open_external_player);
         view.toolbar.setOnMenuItemClickListener(item -> {
-            if (item.getItemId() == R.string.equalizer) {
-                startActivity(new android.content.Intent(this,
-                        com.audiopile.app.ui.equalizer.EqualizerActivity.class));
-                return true;
-            }
             if (player != null) {
                 if (item.getItemId() == R.string.open_external_player && currentLibrarySong()) {
                     player.pause();
@@ -93,6 +88,11 @@ public final class NowPlayingActivity extends AppCompatActivity {
                 }
             }
             return true;
+        });
+        view.equalizer.setOnClickListener(clicked -> {
+            com.audiopile.app.ui.common.TapFeedback.click(clicked);
+            startActivity(new android.content.Intent(this,
+                    com.audiopile.app.ui.equalizer.EqualizerActivity.class));
         });
         PlayerViews.bindTransport(view.playPause, view.previous, view.next, () -> player, () -> {});
         view.shuffle.setOnClickListener(clicked -> {
@@ -124,17 +124,23 @@ public final class NowPlayingActivity extends AppCompatActivity {
         });
         view.options.setOnClickListener(ignored -> {
             if (songOptions != null) songOptions.dismiss();
-            PopupMenu menu = new PopupMenu(this, view.options);
+            PopupMenu menu = UiPrompts.popup(this, view.options);
             songOptions = menu;
             menu.setOnDismissListener(ignoredDismiss -> {
                 if (songOptions == menu) songOptions = null;
             });
             menu.getMenu().add(0, R.string.add_to_queue, 0, R.string.add_to_queue);
             menu.getMenu().add(0, R.string.add_to_playlist, 1, R.string.add_to_playlist);
+            menu.getMenu().add(0, R.string.delete, 2, R.string.delete);
             menu.setOnMenuItemClickListener(item -> {
                 if (currentLibrarySong()) {
                     var song = player.getCurrentMediaItem();
-                    if (item.getItemId() == R.string.add_to_queue) {
+                    if (item.getItemId() == R.string.delete) {
+                        CharSequence title = song.mediaMetadata.title;
+                        SongFileActions.request(this, files, LocalSongMenu.Action.DELETE,
+                                PlaybackConnection.path(song), title == null ? "" : title.toString(),
+                                PlaybackConnection.root(song));
+                    } else if (item.getItemId() == R.string.add_to_queue) {
                         var metadata = song.mediaMetadata;
                         var track = new PlaybackQueue.Track(PlaybackConnection.path(song),
                                 metadata.title == null ? "" : metadata.title.toString(),
@@ -206,7 +212,7 @@ public final class NowPlayingActivity extends AppCompatActivity {
             return;
         }
         var metadata = player.getMediaMetadata();
-        view.title.setText(metadata.title);
+        if (!android.text.TextUtils.equals(view.title.getText(), metadata.title)) view.title.setText(metadata.title);
         view.artist.setText(metadata.artist);
         artwork.loadLarge(view.artwork, PlaybackConnection.path(player.getCurrentMediaItem()));
         boolean failed = player.getPlayerError() != null;

@@ -14,9 +14,8 @@ import com.audiopile.app.databinding.ItemSongBinding;
 import com.audiopile.app.AudiopileApplication;
 import com.audiopile.app.ui.common.LocalArtworkLoader;
 import com.audiopile.app.ui.common.LocalSongMenu;
+import com.audiopile.app.ui.common.PlayingSongRows;
 
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 
 public final class SongAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
@@ -26,14 +25,14 @@ public final class SongAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
         void onQueueRequested(PlaylistEntry entry);
         void onAddToPlaylistRequested(PlaylistEntry entry);
         void onOpenFolderRequested(PlaylistEntry entry);
-        void onPlayRequested(PlaylistEntry entry);
+        void onPlayRequested(int position, PlaylistEntry entry);
         void onDeleteRequested(PlaylistEntry entry);
     }
 
     private static final int VIEW_TYPE_SONG = 1;
     private static final int VIEW_TYPE_RECOMMENDATIONS = 2;
 
-    private final List<PlaylistEntry> entries = new ArrayList<>();
+    private final PlaylistSongList entries = new PlaylistSongList();
     private final Listener listener;
     private final boolean editable;
     private LocalArtworkLoader artwork;
@@ -44,27 +43,40 @@ public final class SongAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
     }
 
     public void submitEntries(List<PlaylistEntry> updatedEntries) {
-        entries.clear();
-        entries.addAll(updatedEntries);
+        entries.submit(updatedEntries);
         notifyDataSetChanged();
     }
 
     public boolean move(int fromPosition, int toPosition) {
-        if (!editable || !isSongPosition(fromPosition) || !isSongPosition(toPosition)) {
+        if (!editable || !entries.move(fromPosition, toPosition)) {
             return false;
         }
-        Collections.swap(entries, fromPosition, toPosition);
         notifyItemMoved(fromPosition, toPosition);
         return true;
     }
 
     public List<PlaylistEntry> snapshot() {
-        return List.copyOf(entries);
+        return entries.snapshot();
     }
 
     public boolean isSongPosition(int position) {
-        return position >= 0 && position < entries.size();
+        return entries.containsPosition(position);
     }
+
+    /** Update only changed playing rows without disturbing artwork or an active drag.
+     * The player occurrence distinguishes duplicate song paths in a local playlist.
+     */
+    public int setPlayingSong(String path, String mediaId, int occurrence) {
+        int previous = entries.playingPosition();
+        int current = entries.setPlaying(path, mediaId, occurrence);
+        if (previous != current) {
+            if (previous >= 0) notifyItemChanged(previous, Boolean.TRUE);
+            if (current >= 0) notifyItemChanged(current, Boolean.TRUE);
+        }
+        return current;
+    }
+
+    public int playingPosition() { return entries.playingPosition(); }
 
     @Override
     public int getItemViewType(int position) {
@@ -87,6 +99,15 @@ public final class SongAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
     public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
         if (holder instanceof SongViewHolder) {
             ((SongViewHolder) holder).bind(entries.get(position), position);
+        }
+    }
+
+    @Override public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position,
+                                         @NonNull List<Object> payloads) {
+        if (!payloads.isEmpty() && holder instanceof SongViewHolder song) {
+            PlayingSongRows.bind(song.binding, editable && position == entries.playingPosition());
+        } else {
+            onBindViewHolder(holder, position);
         }
     }
 
@@ -118,7 +139,7 @@ public final class SongAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
                 int position = getBindingAdapterPosition();
                 if (isSongPosition(position)) {
                     com.audiopile.app.ui.common.TapFeedback.click(view);
-                    listener.onPlayRequested(entries.get(position));
+                    listener.onPlayRequested(position, entries.get(position));
                 }
             });
         }
@@ -129,6 +150,7 @@ public final class SongAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
             binding.card.setFocusable(editable);
             binding.trackNumber.setText(Integer.toString(position + 1));
             binding.title.setText(entry.getTitle());
+            PlayingSongRows.bind(binding, editable && position == entries.playingPosition());
             binding.artist.setText(entry.getArtist());
             binding.artist.setVisibility(entry.getArtist().isBlank() ? View.GONE : View.VISIBLE);
             binding.songMenu.setVisibility(editable ? View.VISIBLE : View.GONE);

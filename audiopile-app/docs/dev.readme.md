@@ -52,12 +52,24 @@ metadata, identity, partial results and failure behavior. See
 | Song rows and reordering | Both local adapters bind `item_song`; selection, numbering and membership controls vary by screen. A playlist-only `ItemTouchHelper` handles long-press dragging, animated elevation and `TapFeedback` vibration (heavy on pickup, tick per move); footer rows cannot drag. |
 | Artwork | `LocalArtworkLoader` uses an 8 MiB bitmap/miss LRU, a 32 MiB/512-file disk-thumbnail cache, two workers and a bounded queue. Cache keys follow the persistent library generation; recycled rows cancel obsolete requests. |
 | File actions | `SongFileActions` coordinates sharing, folder access and deletion. Song taps use native playback; external share intents grant temporary read access. |
-| Playlist actions | `PlaylistActionsViewModel` and `PlaylistActions` coordinate sync and deletion. Local sync resolves the linked source; unfinished jobs prevent deletion. |
-| Song deletion | `SongDeletion` stages removal from all local M3Us, clears catalog and tracker checkpoints, then deletes the audio. Failure attempts to restore prior state; remote membership remains for resync. |
+| Playlist actions | `PlaylistActionsViewModel` and `PlaylistActions` coordinate remote-only sync and view-scoped deletion. Local M3U edits and URI recovery never mutate the remote catalog; unfinished jobs prevent deletion. |
+| Playlist renaming | Local-only rename uses the same import/configuration guard, validates names and rejects sibling-name collisions. SAF renames retain file bytes and extension; the replacement journal follows changed URIs. The view model migrates artwork preferences and the detail screen reloads the returned identity. |
+| Playlist merging | Native local-row drag/drop confirms the drop target. `PlaylistActions` guards merges with the import/configuration lock and pending-job check; `PlaylistMerge` saves deduplicated membership through recoverable M3U writes before deleting the source. A failed deletion retains both playlists and permits an idempotent retry. |
+| Playlist presentation | `PlaylistArtwork` assigns one of ten `<name>_art.png` covers, saved by library root/name. Resource and label slots remain stable across replacements to preserve saved selections; see [artwork direction](default-album-art-prompt.md). Its black, green-outlined dialog uses a three-column, full-tile image gallery with accessible cover labels and a green selection border. Cover-prefixed preference keys migrate former icon assignments to actual artwork. Remote provider drawables are square tiles rendered directly. Shared headers stack title, count and right-aligned actions beside artwork, without a separate action row below it. Back is an unfilled arrow overlay that does not affect measurement. `Widget.Audiopile.IconButton.Compact` keeps 36dp faces inside 48dp touch targets. Local overflow offers Rename/Delete; remote playlist-screen overflow offers Delete. Portrait app-bar `scroll` without `enterAlways` restores the header after song scrolling reaches the top. |
+| Landscape navigation | `layout-land/activity_shell.xml` and `LandscapeNavigation` dock the existing playlist app bar, mini-player and bottom navigation left of the full-height song list. All Songs uses the same split with search/list on the right. Other destinations restore the original full-width shell. Header controls remain reachable on short screens through the left pane's overflow scrolling. `NavigationLayoutTest` checks independent list scrolling, larger text, portrait preservation and destination changes with synthetic rows. |
+| Overlay navigation | Activity content fills its frame beneath `Widget.Audiopile.BackOverlay`; 48dp unfilled controls keep shared press motion and haptics. Now Playing and Equalizer retain their menus in 48dp overflow overlays. Select Songs insets only its search field beside Back. Layout checks verify full-height content, unchanged geometry when overlays hide and unobstructed controls in portrait/landscape with larger text. |
+| Pull-to-refresh | `PlaylistRefreshControl` confirms each new user request before enqueueing work and restores the actual job indicator after cancellation. Playlist-screen pulls begin only when the header is expanded and the song list is at its start. Unique, root/mode-scoped requests survive navigation and remain separate from download jobs. All user-facing Sync entry points also confirm before preparing or queuing downloads. |
+| Transient UI | `UiPrompts` wraps dialog/menu/custom-content contexts with one black/green palette and reuses the gallery border. Bottom sheets, dropdowns and snackbars share the same tokens. Player and main themes inherit the same prompt/widget styles; domain colors, provider artwork and light/dark screen backgrounds remain intentional. Visible action names use sentence case; Refresh means metadata and Sync means downloads. |
+| Playing rows | `PlayingSongRows` shares primary-green outlines, title tint, library ownership checks and one-third-viewport scroll focus. `PlaylistSongList` retains the playing occurrence across moves/reloads. The playlist screen observes the session, follows new songs and defers playback rebinds while dragging. |
+| Interaction feedback | Theme/widget styles share `interaction_press` scaling and themed ripples across buttons, cards, gallery tiles, mini-player and queue rows. `InteractionMotion` shares drag lift/settle timing and restores recycled playlist rows. Native press cancellation is preserved without consuming touch events. `TapFeedback` supplies click vibration, heavy pickup, and light drag-step/drop/refresh feedback through the vibrator service. |
+| Song deletion | `SongDeletion` stages removal from all local M3Us. `SongDownloadState` saves the optional blacklist exclusion, deletes catalog rows and tracker records, then deletes the audio. Failure compensates the blacklist, catalog, tracker and local playlists. |
 | Settings | `ui/settings` owns library, backend, parallelism and audio preferences. Catalog migration and root changes use the import lock and active-job guards. |
 
 `NavigationActivity` and the shared song rows keep their existing layout and
-accessibility behavior. Provider badges use
+accessibility behavior. Amazon Music uses the square 512px app icon from its
+[official Google Play listing](https://play.google.com/store/apps/details?id=com.amazon.mp3),
+bundled locally and displayed with fit-center scaling.
+The other provider badges use
 [Simple Icons 14.0.0](https://github.com/simple-icons/simple-icons/tree/14.0.0/icons)
 under [CC0](https://github.com/simple-icons/simple-icons/blob/14.0.0/LICENSE.md).
 
@@ -66,7 +78,9 @@ under [CC0](https://github.com/simple-icons/simple-icons/blob/14.0.0/LICENSE.md)
 | Input | Processing | Output |
 |---|---|---|
 | Shared or pasted links | The registry validates links and submits WorkManager requests. One worker runs at a time; failures do not block later jobs. | Independent Downloads tiles |
-| Sync request | The existing worker refreshes the source. Unique pending work suppresses duplicate syncs. | New or reused audio and updated catalog |
+| Remote sync request | Reconcile the CSV/database union under the configuration lock, filter blacklisted songs, then refresh the source. Unique pending work suppresses duplicate syncs. | New or reused audio and matching database/CSV catalogs; existing local playlists unchanged |
+| Local refresh | `PlaylistRefreshWorker` checks the captured root under the shared lock, reloads local playlists, reconciles the Music index and invalidates outdated artwork generations. | Refreshed local metadata; no provider requests |
+| Remote refresh | The separate worker reconciles CSV/SQLite metadata, then `RemoteCatalogRefresh` reads provider snapshots without invoking download/publication actions. Complete snapshots replace membership; partial snapshots retain missing rows. | Persisted names/order/membership, blacklist filtering and retained occurrence/download checkpoints |
 | Unique songs in a job | `DownloadBatches` fills rolling slots, default 3 and maximum 10. Each song owns its downloader, staging, extraction thread and connection. | Serialized catalog, tracker and audio checkpoints |
 | Cancellation | Owned tasks are stopped and joined before finalization. Local edits and configuration changes share the import lock. | Pending successes remain eligible for publication |
 | Download-tile removal | Logical job IDs are hidden in private preferences; Undo restores visibility. | Audio and catalog remain intact |
@@ -74,6 +88,15 @@ under [CC0](https://github.com/simple-icons/simple-icons/blob/14.0.0/LICENSE.md)
 The workflow receives its source, downloader, library, catalog, cancellation,
 progress and timing dependencies. NewPipe Extractor `v0.27.1` is loaded for
 imports and comes from JitPack. Java 17 and NIO desugaring support API 26+.
+
+Remote-refresh replacements use a SQLite transaction or two bulk CSV writes
+with compensation. Each SQLite snapshot is exported before processing the next
+provider; export failure restores that source's prior snapshot. Provider failures
+are counted independently and do not erase membership or block other sources.
+Offline refresh tests cover authoritative removals, partial/empty snapshots,
+ordering, repeated occurrences, checkpoint preservation, blacklists, cancellation
+and failed writes/exports. Gesture, lifecycle and gallery interaction checks
+require an opted-in Android device run.
 
 The extractor version is compiled into BuildConfig. Its license is
 [GPL-3.0-or-later](https://github.com/TeamNewPipe/NewPipeExtractor/blob/v0.27.1/LICENSE).
@@ -87,7 +110,7 @@ The extractor version is compiled into BuildConfig. Its license is
 | Media3 player/session | The service owns ExoPlayer, audio focus, noisy-device handling and a playback wake lock. MediaSessionService publishes notification and lock-screen controls. | Background playback with Android media controls |
 | Visible activity | `PlaybackObserver` attaches listeners and position ticks while started; shared controls render the same service state. | Persistent mini-player or expanded Now Playing |
 | Queue edit | The dialog traverses shuffle order and resolves stable occurrence IDs before changes. ItemTouchHelper supports lifted hold-and-drag with shuffle off and left-swipe removal; song selection gives light haptic feedback; full refreshes wait for gestures to finish. | Immediate timeline changes without playlist-file mutation |
-| Add to Queue | Song menus create a unique media occurrence and append it to the existing session queue; an empty queue starts the selected song. | Current playback continues uninterrupted |
+| Add to queue | Song menus create a unique media occurrence and append it to the existing session queue; an empty queue starts the selected song. | Current playback continues uninterrupted |
 | Add to playlist | `AddToPlaylistViewModel` captures song/root and lists destinations off-thread. `LibraryAccess` checks the captured root under the shared configuration lock before edits. | Deduplicated membership in the selected local playlist |
 
 Media3 ExoPlayer and Session 1.5.1 are compatible with the project's SDK 35 /
@@ -100,11 +123,17 @@ system artwork when available. The Now Playing menu retains an external-player
 handoff for formats the native backend cannot decode.
 Expanded playback has its own dark, green-accented activity theme and does not
 use the app's navigation shell; Android's system bars remain visible.
+Its `layout-land` variant splits fixed square artwork on the left from scrollable
+controls and shortcuts on the right. `SquareArtworkView` caps artwork to the
+available height; portrait retains its existing width-based sizing.
 Artwork and metadata retain stable geometry across song changes. Buffering
 and file errors overlay the cover instead of inserting rows;
-the title reserves two lines and artist/time labels keep their line heights.
+the title reserves one line and artist/time labels keep their line heights.
+`MarqueeTextView` gives song/playlist names native horizontal scrolling without
+stealing input focus; visibility changes stop hidden titles.
 `PlayerLayoutTest` checks these anchors across loading/error/metadata changes
-in portrait and short landscape layouts without audio or file access.
+in portrait and short landscape layouts; an activity-rotation check verifies Android
+selects and restores the orientation-specific resources without starting playback.
 `PlaybackGesture` isolates axis locking, deliberate horizontal-swipe thresholds
 and artwork-height-relative volume-step math from Android. `NowPlayingGestures`
 binds only artwork touches to media-stream volume and transport; the seek bar
@@ -202,6 +231,39 @@ WorkManager 2.10.5 includes a
 [foreground-service fix](https://developer.android.com/jetpack/androidx/releases/work#2.10.5).
 Terminal diagnostics record error codes and types without URLs or messages.
 
+### Download timings
+
+Each running job logs stage start/end events under the `AudiopileMetrics` tag.
+Completion, failure and cancellation also log a JSON summary and attempt to save
+an app-private report in `cache/import-metrics`. The last ten completed reports are
+retained; temporary writes and unrelated files are preserved. Reports contain
+the workflow run ID, `wall_ms`, and each stage's `calls`, `failures` and
+`total_ms`. Song names, queries, source URLs and exception messages are omitted.
+
+| Input | Timed boundary | Output |
+|---|---|---|
+| Library CSVs and database | `catalog_reconcile`, `catalog_open`, `library_open` | Reconciled catalog and loaded download tracker |
+| Remote playlist and source metadata | `playlist_extract`, `catalog_update`, `youtube_lookup`, `source_search`, `source_streams` | Checkpointed source songs and selected media stream |
+| Source audio stream | `audio_transfer`, `container_prepare`, `artwork_load`, `audio_tag` | Downloaded, prepared and tagged temporary audio |
+| Song identity, tagged audio and attribution | `audio_lookup`, `audio_publish`, `tracker_checkpoint`, `catalog_checkpoint` | Reused or published library audio and durable download records |
+| Completed or interrupted workflow | `playlist_publish`, `tracker_reconcile`, `catalog_export` | Initial local copy when applicable, portable metadata and timing report |
+
+Stages may nest and run in parallel: their totals must not be added together
+as wall time. Failed attempts contribute to their stage's calls and durations.
+No synchronous report writes occur during individual audio chunks.
+
+Read recent timing events and summaries from a connected device:
+
+```powershell
+adb logcat -d -s AudiopileMetrics
+```
+
+List saved reports in the debuggable app's private cache:
+
+```powershell
+adb shell run-as com.audiopile.app ls cache/import-metrics
+```
+
 `ImportAction<I, O>` composes typed stages. `ImportWorkflow` publishes in
 `finally`, including after cancellation or failure. A publication failure is
 suppressed when another failure is already primary.
@@ -210,7 +272,7 @@ suppressed when another failure is already primary.
 |---|---|---|
 | `Request`: typed playlist and retry-only flag | `ImportPlaylistAction` extracts and validates metadata, saves the catalog and appends new occurrences. Retry-only requests use existing catalog metadata. | `Prepared`: catalog playlist and ordered song records |
 | `Prepared` | `DownloadSongsAction` reuses or downloads grouped identities in bounded rolling slots and saves per-occurrence results. | `Downloaded`: prepared records and a complete `DownloadSummary` |
-| `PublicationRequest`: optional playlist and committed-song snapshot | `PublishPlaylistsAction` publishes pending successes and always attempts portable metadata export. | `Published`: optional playlist and newly published occurrence count |
+| `PublicationRequest`: optional playlist and committed-song snapshot | `PublishPlaylistsAction` creates an initial independent M3U when no document marker exists and always attempts portable metadata export. Later syncs never publish into existing local playlists. | `Published`: optional playlist and newly published occurrence count |
 
 `ImportContracts` validates stage data; `ImportRun` owns run state, counters
 and the committed-audio journal. Actions share the workflow metrics run ID.
@@ -218,9 +280,9 @@ Factory-created downloaders close per group; the single-downloader constructor
 borrows its caller-owned instance.
 
 M3U and metadata updates use verified staged replacement and previous-document
-recovery. `PlaylistRecovery` owns URI journals and catalog-link repair; frequent
-favourite checks recover only the named M3U. Full playlist reads revisit deferred
-links. URI aliases preserve active views until deletion.
+recovery. `PlaylistRecovery` owns local URI journals; frequent favourite checks
+recover only the named M3U. URI aliases preserve active local views until deletion,
+without relinking or refreshing remote catalog entries.
 
 Checkpoints are per-song. SQLite is the default; CSV and the tracker rewrite
 their full files. A JVM serialization benchmark used fake writes and seven
@@ -298,7 +360,9 @@ removes partial output. M4A parsing supports ISO and Android QuickTime `meta`.
 | Data | Ownership and recovery |
 |---|---|
 | SQLite catalog | App-private database scoped by root URI. Bootstrap and migration are transactional; rows retain attempts, local paths and publication checkpoints. |
-| USB-C drive refresh | `LibraryLocation` classifies the root volume. `PortableCatalogExports` records file hashes and marks SQLite mutations before they occur. `DriveCatalogRefresh` compares the drive and phone against the last synchronized phone snapshot: phone-owned versions receive the phone catalog, external changes load only when the phone has no unexported changes, and conflicting changes remain untouched. Refresh runs under the configuration lock and waits for unfinished imports. |
+| Catalog reconciliation | `DriveCatalogRefresh` applies to every SQLite library root. It parses the CSV pair and blacklist, then `CatalogMerge` unions URLs and identity/occurrence memberships in a SQLite transaction. Existing downloaded checkpoints and local-copy markers survive; excluded songs are removed. A guarded export writes the union back, rejecting a concurrent external CSV edit. |
+| Interrupted export recovery | `PortableCatalogExports` records file versions before each write. Reconciliation retains records from either side after an interrupted export; a restored empty database imports existing CSV records. Normal export guards still reject unexpected external writes. |
+| Song blacklist | `data\blacklisted.csv` has `song_id,song_title,artist_name` columns. Deletion recovers identities from catalog rows, current/legacy trackers or audio tags. `ImportPlaylistAction` excludes them before checkpoint creation and removes excluded retry rows before downloader allocation. |
 | CSV catalog | Uses the same portable columns. Individual files use staged replacement; the two-file pair is not transactional. |
 | Schema v2 | Adds playlist type and backfills it from URLs. Legacy CSV rows infer missing types. |
 | Schema v3 | Adds artwork URLs with empty defaults; old rows remain readable. |

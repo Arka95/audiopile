@@ -17,7 +17,6 @@ import com.audiopile.app.data.storage.PlaylistNames;
 import com.audiopile.app.databinding.ItemPlaylistChoiceBinding;
 import com.audiopile.app.databinding.SheetAddToPlaylistBinding;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.snackbar.Snackbar;
 import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
@@ -88,8 +87,8 @@ public final class AddToPlaylistSheet {
 
     private void show(AddToPlaylistViewModel.Selection selection) {
         dismiss();
-        var view = SheetAddToPlaylistBinding.inflate(LayoutInflater.from(activity));
-        sheet = new BottomSheetDialog(activity);
+        sheet = new BottomSheetDialog(UiPrompts.context(activity));
+        var view = SheetAddToPlaylistBinding.inflate(LayoutInflater.from(sheet.getContext()));
         sheet.setContentView(view.getRoot());
         view.newPlaylist.setOnClickListener(clicked -> {
             sheet.dismiss();
@@ -108,18 +107,28 @@ public final class AddToPlaylistSheet {
 
     /** Show a single-field dialog and pass the trimmed name to onName. */
     public static void promptName(Context context, Consumer<String> onName) {
-        TextInputLayout layout = new TextInputLayout(context);
+        promptName(context, R.string.new_playlist, R.string.create, "", onName);
+    }
+
+    /** Show a prefilled playlist-name prompt with action-specific title and confirmation text.
+     * The same input contract supports creation and local renaming.
+     */
+    public static void promptName(Context context, int title, int action, String initialName, Consumer<String> onName) {
+        var builder = UiPrompts.dialog(context);
+        TextInputLayout layout = new TextInputLayout(builder.getContext());
         layout.setHint(context.getString(R.string.playlist_name));
         TextInputEditText input = new TextInputEditText(layout.getContext());
         input.setSingleLine(true);
+        input.setText(initialName);
+        input.selectAll();
         layout.addView(input);
-        FrameLayout container = new FrameLayout(context);
+        FrameLayout container = new FrameLayout(builder.getContext());
         int padding = (int) (20 * context.getResources().getDisplayMetrics().density);
         container.setPadding(padding, padding / 2, padding, 0);
         container.addView(layout);
-        new MaterialAlertDialogBuilder(context).setTitle(R.string.new_playlist).setView(container)
+        builder.setTitle(title).setView(container)
                 .setNegativeButton(R.string.cancel, null)
-                .setPositiveButton(R.string.create, (dialog, which) -> {
+                .setPositiveButton(action, (dialog, which) -> {
                     String name = input.getText() == null ? "" : input.getText().toString().strip();
                     if (!name.isEmpty()) onName.accept(name);
                 }).show();

@@ -76,6 +76,28 @@ public final class SqliteCatalogStore implements CatalogStore {
         }
     }
 
+    /** Replace provider metadata and membership in a single transaction without touching audio.
+     * Existing download checkpoints are supplied by the metadata reconciliation action.
+     */
+    @Override public synchronized void replacePlaylist(CatalogPlaylist playlist, List<CatalogSong> songs)
+            throws IOException {
+        SQLiteDatabase database = helper.getWritableDatabase();
+        database.beginTransaction();
+        try {
+            for (CatalogSong song : songs) {
+                if (!playlist.url().equals(song.playlistUrl())) throw new IOException("Wrong playlist attribution.");
+            }
+            database.delete("songs", "playlist_url=?", new String[] {playlist.url()});
+            putPlaylist(playlist);
+            for (CatalogSong song : songs) putSong(song);
+            database.setTransactionSuccessful();
+        } catch (SQLiteException exception) {
+            throw new IOException("Unable to refresh the playlist catalog.", exception);
+        } finally {
+            database.endTransaction();
+        }
+    }
+
     @Override public synchronized Map<String, Integer> songCounts() throws IOException {
         Map<String, Integer> counts = new LinkedHashMap<>();
         try (Cursor cursor = helper.getReadableDatabase().rawQuery(
@@ -117,6 +139,28 @@ public final class SqliteCatalogStore implements CatalogStore {
                 "identity=? AND status=? AND local_path<>''",
                 new String[]{track.identity(), CatalogSong.DOWNLOADED}, "rowid");
         return found.isEmpty() ? null : CatalogColumns.song(found.get(0), "");
+    }
+
+    @Override public synchronized void deleteSong(String key) throws IOException {
+        try {
+            helper.getWritableDatabase().delete("songs", "song_key=?", new String[]{key});
+        } catch (SQLiteException exception) {
+            throw new IOException("Unable to delete the song catalog entry.", exception);
+        }
+    }
+
+    /** Commit a parsed CSV union and blacklist pruning in one SQLite transaction.
+     * Invalid input is rejected before this boundary; failures leave existing checkpoints intact.
+     */
+    public synchronized void mergeFrom(CatalogStore source, SongBlacklist blacklist) throws IOException {
+        SQLiteDatabase database = helper.getWritableDatabase();
+        database.beginTransaction();
+        try {
+            CatalogMerge.merge(this, source, blacklist);
+            database.setTransactionSuccessful();
+        } finally {
+            database.endTransaction();
+        }
     }
 
     private List<Map<String, String>> rows(

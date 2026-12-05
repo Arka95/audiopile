@@ -54,7 +54,10 @@ final class DownloadSongsAction implements ImportAction<ImportContracts.Prepared
                 run.cancellation.check();
                 progress(prepared, original.track().title(), 0);
                 CatalogSong result = process(original, outcomes, prepared, downloader);
-                store.putSong(result);
+                run.metrics.measureIo("catalog_checkpoint", () -> {
+                    store.putSong(result);
+                    return null;
+                });
                 outcomes.put(result.track().identity(), result);
                 if (CatalogSong.FAILED.equals(result.status())) run.failed.incrementAndGet();
                 run.percentages.remove(track.identity());
@@ -78,9 +81,11 @@ final class DownloadSongsAction implements ImportAction<ImportContracts.Prepared
                     shared.youtubeUrl(), shared.localPath(), shared.status(), shared.errorCode(),
                     shared.returnCode(), shared.attemptRunId(), shared.attempts(), false, original.sourceProfile());
         }
-        CatalogSong known = store.downloaded(original.track());
-        ImportWorkflow.ExistingAudio cached = known == null ? library.existing(original.track())
-                : new ImportWorkflow.ExistingAudio(known.youtubeUrl(), known.localPath());
+        ImportWorkflow.ExistingAudio cached = run.metrics.measureIo("audio_lookup", () -> {
+            CatalogSong known = store.downloaded(original.track());
+            return known == null ? library.existing(original.track())
+                    : new ImportWorkflow.ExistingAudio(known.youtubeUrl(), known.localPath());
+        });
         if (cached != null) {
             enrichArtwork(cached, original.track(), downloader);
             run.reused.incrementAndGet();
@@ -132,7 +137,10 @@ final class DownloadSongsAction implements ImportAction<ImportContracts.Prepared
             SongRetryHandler.Outcome<String> outcome = retry.run(used, this::execute, attempt -> {
                 run.attempts.put(current.track().identity(), attempt);
                 current = current.beginAttempt(run.metrics.runId());
-                store.putSong(current);
+                run.metrics.measureIo("catalog_checkpoint", () -> {
+                    store.putSong(current);
+                    return null;
+                });
                 progress(prepared, current.track().title(), attempt);
             }, this::recover, run.cancellation);
             return outcome.failure() == null ? current
