@@ -4,8 +4,11 @@ import com.audiopile.app.data.catalog.CatalogPlaylist;
 import com.audiopile.app.data.catalog.CatalogSong;
 import com.audiopile.app.data.catalog.CatalogStore;
 import com.audiopile.app.data.catalog.CatalogStores;
+import com.audiopile.app.data.catalog.CsvCatalogStore;
+import com.audiopile.app.data.catalog.SongBlacklist;
 import com.audiopile.app.data.model.PlaylistEntry;
 import com.audiopile.app.importing.ImportWorkflow;
+import com.audiopile.app.importing.ImportMetrics;
 import com.audiopile.app.importing.PlaylistPublication;
 import com.audiopile.app.importing.RemoteTrack;
 import com.audiopile.app.importing.SongRetryHandler;
@@ -13,7 +16,6 @@ import com.audiopile.app.importing.audio.AudioMetadata;
 
 import java.io.File;
 import java.io.IOException;
-import java.io.StringReader;
 import java.io.StringWriter;
 import java.io.InputStream;
 import java.util.List;
@@ -23,11 +25,19 @@ public final class ImportLibrary implements ImportWorkflow.Library {
     private final LibraryFiles files;
     private final PortableAudioIndex index;
     private final Object playlistLock;
+    private final SongBlacklist blacklist;
+    private final ImportMetrics metrics;
 
-    public ImportLibrary(LibraryFiles files, Object playlistLock) throws IOException {
+    public ImportLibrary(LibraryFiles files, Object playlistLock, ImportMetrics metrics) throws IOException {
         this.files = files;
         this.playlistLock = playlistLock;
+        this.metrics = metrics;
+        blacklist = new SongBlacklist(files.csvFiles().read(SongBlacklist.FILE));
         index = new PortableAudioIndex(files);
+    }
+
+    @Override public boolean blacklisted(RemoteTrack track) {
+        return blacklist.contains(track);
     }
 
     @Override public synchronized ImportWorkflow.ExistingAudio existing(RemoteTrack track) throws IOException {
@@ -37,9 +47,12 @@ public final class ImportLibrary implements ImportWorkflow.Library {
     }
 
     @Override public synchronized String save(File file, RemoteTrack track, String url) throws IOException {
-        String path = files.copyAudio(file);
+        String path = metrics.measureIo("audio_publish", () -> files.copyAudio(file));
         try {
-            index.remember(track, path, url);
+            metrics.measureIo("tracker_checkpoint", () -> {
+                index.remember(track, path, url);
+                return null;
+            });
         } catch (IOException ignored) {
             // Checkpoint the committed audio; mandatory finalization retries the portable tracker.
         }
@@ -65,12 +78,22 @@ public final class ImportLibrary implements ImportWorkflow.Library {
         }
     }
 
+    /** Recover the saved document or same-name snapshot before publishing.
+     * Storage errors propagate rather than being treated as an absent playlist.
+     */
+    @Override public String existingPlaylist(CatalogPlaylist playlist) throws IOException {
+        synchronized (playlistLock) {
+            return files.existingPlaylist(playlist.documentUri(), PlaylistPublication.filename(playlist.name()));
+        }
+    }
+
     @Override public String publish(CatalogPlaylist playlist, List<CatalogSong> songs) throws IOException {
         synchronized (playlistLock) {
-            String name = files.playlistName(playlist.documentUri(), PlaylistPublication.filename(playlist.name()));
+            String existing = existingPlaylist(playlist);
+            if (!existing.isBlank()) return existing;
+            String name = PlaylistPublication.filename(playlist.name());
             M3uCodec codec = new M3uCodec();
-            List<PlaylistEntry> previous = codec.read(new StringReader(files.readPlaylist(name)));
-            List<PlaylistEntry> updated = PlaylistPublication.appendMissing(previous, songs);
+            List<PlaylistEntry> updated = PlaylistPublication.appendMissing(List.of(), songs);
             StringWriter output = new StringWriter();
             codec.write(output, updated);
             return files.writePlaylist(name, output.toString());
@@ -78,7 +101,15 @@ public final class ImportLibrary implements ImportWorkflow.Library {
     }
 
     @Override public void exportMetadata(CatalogStore store) throws IOException {
-        index.reconcile(store);
-        CatalogStores.exportPortable(store, files);
+        metrics.measureIo("tracker_reconcile", () -> {
+            index.reconcile(store);
+            return null;
+        });
+        if (!(store instanceof CsvCatalogStore)) {
+            metrics.measureIo("catalog_export", () -> {
+                CatalogStores.exportPortable(store, files);
+                return null;
+            });
+        }
     }
 }

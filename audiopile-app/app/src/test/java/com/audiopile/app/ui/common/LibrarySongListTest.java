@@ -65,6 +65,50 @@ public final class LibrarySongListTest {
         assertTrue(songs.getSelectedPaths().isEmpty());
     }
 
+    @Test
+    public void foldersGroupImmediateChildrenAndKeepDirectSongsSeparate() {
+        var rootSong = track("Root", "root.mp3");
+        var nested = track("Live", "The Beatles/Live/Concert.mp3");
+        var songs = new LibrarySongList("", List.of());
+        songs.setFolder("Music");
+        songs.setTracks(List.of(first, second, rootSong, nested));
+        assertEquals(List.of(rootSong), songs.getVisibleTracks());
+        assertEquals(1, songs.getTotalCount());
+        assertEquals(List.of(new LibrarySongList.Folder("Beyonce", "Music/Beyonce", 1),
+                        new LibrarySongList.Folder("The Beatles", "Music/The Beatles", 2)),
+                songs.getFolders());
+        songs.setFolder("Music/The Beatles");
+        assertEquals(List.of(first), songs.getVisibleTracks());
+        assertEquals(List.of(new LibrarySongList.Folder("Live", "Music/The Beatles/Live", 1)),
+                songs.getFolders());
+        songs.setFolder("Music/The Beatles/Live");
+        assertEquals(List.of(nested), songs.getVisibleTracks());
+        assertTrue(songs.getFolders().isEmpty());
+    }
+
+    @Test
+    public void folderSearchAndRefreshRespectExactDirectoryBoundaries() {
+        var sibling = track("Wrong", "The Beatles 2/wrong.mp3");
+        var songs = new LibrarySongList("", List.of());
+        songs.setTracks(List.of(first, second, sibling));
+        songs.setFolder("Music/The Beatles");
+        assertEquals(List.of(first), songs.getVisibleTracks());
+        songs.setQuery("beatles 2");
+        assertTrue(songs.getVisibleTracks().isEmpty());
+        songs.setFolder("Music");
+        songs.setQuery("  BEYONCE ");
+        assertEquals(List.of(new LibrarySongList.Folder("Beyonce", "Music/Beyonce", 1)), songs.getFolders());
+        songs.setTracks(List.of(first));
+        assertTrue(songs.getFolders().isEmpty());
+        songs.setQuery("");
+        assertEquals(List.of(new LibrarySongList.Folder("The Beatles", "Music/The Beatles", 1)), songs.getFolders());
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void folderBrowsingCannotEscapeMusic() {
+        new LibrarySongList("", List.of()).setFolder("Music/../Playlists");
+    }
+
     private static LibraryTrack track(String title, String path) {
         return new LibraryTrack("../Music/" + path, title, "Music/" + path);
     }

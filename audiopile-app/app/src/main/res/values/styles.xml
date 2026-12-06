@@ -1,6 +1,89 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <style name="Widget.Audiopile.Pressable" parent="">
+        <item name="android:stateListAnimator">@animator/interaction_press</item>
+    </style>
+    <style name="Widget.Audiopile.ImageButton" parent="Widget.AppCompat.ImageButton">
+        <item name="android:stateListAnimator">@animator/interaction_press</item>
+    </style>
+    <style name="Widget.Audiopile.NavigationButton" parent="Widget.AppCompat.Toolbar.Button.Navigation">
+        <item name="android:stateListAnimator">@animator/interaction_press</item>
+    </style>
+    <style name="Widget.Audiopile.Card" parent="Widget.Material3.CardView.Elevated">
+        <item name="android:stateListAnimator">@animator/interaction_press</item>
+        <item name="rippleColor">@color/interaction_ripple</item>
+    </style>
+    <style name="Widget.Audiopile.DialogButton" parent="Widget.Material3.Button.TextButton.Dialog">
+        <item name="android:stateListAnimator">@animator/interaction_press</item>
+        <item name="rippleColor">@color/interaction_ripple</item>
+        <item name="android:textColor">@color/audiopile_accent</item>
+    </style>
+    <style name="ThemeOverlay.Audiopile.Transient" parent="">
+        <item name="colorPrimary">@color/audiopile_accent</item>
+        <item name="colorOnPrimary">@color/audiopile_on_accent</item>
+        <item name="colorSecondary">@color/audiopile_accent</item>
+        <item name="colorOnSecondary">@color/audiopile_on_accent</item>
+        <item name="colorSurface">@color/audiopile_popup_background</item>
+        <item name="colorSurfaceContainer">@color/audiopile_popup_background</item>
+        <item name="colorSurfaceContainerHigh">@color/audiopile_popup_background</item>
+        <item name="colorSurfaceContainerHighest">@color/audiopile_popup_background</item>
+        <item name="colorOnSurface">@color/audiopile_popup_foreground</item>
+        <item name="colorOnSurfaceVariant">@color/player_secondary</item>
+        <item name="colorOutline">@color/audiopile_accent</item>
+        <item name="colorControlNormal">@color/audiopile_popup_foreground</item>
+        <item name="colorControlActivated">@color/audiopile_accent</item>
+        <item name="colorControlHighlight">@color/interaction_ripple</item>
+        <item name="android:textColorPrimary">@color/audiopile_popup_foreground</item>
+        <item name="android:textColorSecondary">@color/player_secondary</item>
+    </style>
+    <style name="ThemeOverlay.Audiopile.Dialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
+        <item name="buttonBarPositiveButtonStyle">@style/Widget.Audiopile.DialogButton</item>
+        <item name="buttonBarNegativeButtonStyle">@style/Widget.Audiopile.DialogButton</item>
+        <item name="buttonBarNeutralButtonStyle">@style/Widget.Audiopile.DialogButton</item>
+    </style>
+    <style name="ThemeOverlay.Audiopile.BottomSheet" parent="ThemeOverlay.Material3.BottomSheetDialog">
+        <item name="bottomSheetStyle">@style/Widget.Audiopile.BottomSheet</item>
+    </style>
+    <style name="Widget.Audiopile.BottomSheet" parent="Widget.Material3.BottomSheet.Modal">
+        <item name="shapeAppearance">@null</item>
+        <item name="backgroundTint">@null</item>
+        <item name="android:background">@drawable/bg_artwork_dialog</item>
+    </style>
+    <style name="Widget.Audiopile.Snackbar" parent="Widget.Material3.Snackbar">
+        <item name="backgroundTint">@null</item>
+        <item name="android:background">@drawable/bg_popup_menu</item>
+    </style>
+    <style name="Widget.Audiopile.SnackbarText" parent="Widget.Material3.Snackbar.TextView">
+        <item name="android:textColor">@color/audiopile_popup_foreground</item>
+    </style>
+    <style name="Widget.Audiopile.SnackbarButton" parent="Widget.Material3.Button.TextButton.Snackbar">
+        <item name="android:textColor">@color/audiopile_accent</item>
+        <item name="rippleColor">@color/interaction_ripple</item>
+        <item name="android:stateListAnimator">@animator/interaction_press</item>
+    </style>
+    <style name="Widget.Audiopile.Dropdown" parent="Widget.Material3.AutoCompleteTextView.OutlinedBox">
+        <item name="android:popupBackground">@drawable/bg_popup_menu</item>
+        <item name="simpleItemLayout">@layout/item_dropdown</item>
+        <item name="simpleItemSelectedColor">@color/player_gradient_top</item>
+        <item name="simpleItemSelectedRippleColor">@color/interaction_ripple</item>
+    </style>
+    <style name="Widget.Audiopile.IconButton" parent="Widget.AppCompat.ImageButton">
+        <item name="android:stateListAnimator">@animator/interaction_press</item>
+        <item name="android:layout_width">48dp</item>
+        <item name="android:layout_height">48dp</item>
+        <item name="android:padding">12dp</item>
+        <item name="android:scaleType">fitCenter</item>
+        <item name="android:background">@drawable/bg_icon_button</item>
+        <item name="android:foreground">?attr/selectableItemBackgroundBorderless</item>
+        <item name="backgroundTint">@color/action_background</item>
+        <item name="tint">@color/action_foreground</item>
+    </style>
+    <style name="Widget.Audiopile.IconButton.Compact">
+        <item name="android:background">@drawable/bg_compact_icon_button</item>
+        <item name="android:padding">14dp</item>
+    </style>
     <style name="Widget.Audiopile.PlayerButton" parent="Widget.AppCompat.ImageButton">
+        <item name="android:stateListAnimator">@animator/interaction_press</item>
         <item name="android:layout_width">48dp</item>
         <item name="android:layout_height">48dp</item>
         <item name="android:padding">12dp</item>
@@ -11,6 +94,26 @@
     <style name="Widget.Audiopile.PlayerButton.Dark">
         <item name="tint">@color/player_foreground</item>
     </style>
+    <style name="Widget.Audiopile.BackOverlay" parent="Widget.Audiopile.PlayerButton">
+        <item name="android:layout_gravity">top|start</item>
+        <item name="android:layout_marginStart">8dp</item>
+        <item name="android:contentDescription">@string/back</item>
+        <item name="srcCompat">@drawable/ic_back</item>
+    </style>
+    <style name="Widget.Audiopile.BackOverlay.Dark">
+        <item name="tint">@color/player_foreground</item>
+    </style>
+    <style name="Widget.Audiopile.OverlayMenu" parent="Widget.Material3.Toolbar">
+        <item name="popupTheme">@style/ThemeOverlay.Audiopile.Transient</item>
+        <item name="android:layout_width">48dp</item>
+        <item name="android:layout_height">48dp</item>
+        <item name="android:layout_gravity">top|end</item>
+        <item name="android:layout_marginEnd">8dp</item>
+        <item name="android:background">@android:color/transparent</item>
+        <item name="contentInsetStart">0dp</item>
+        <item name="contentInsetEnd">0dp</item>
+        <item name="contentInsetEndWithActions">0dp</item>
+    </style>
     <style name="Widget.Audiopile.PlayerButton.Transport" parent="Widget.Audiopile.PlayerButton.Dark">
         <item name="android:layout_width">56dp</item>
         <item name="android:layout_height">56dp</item>
@@ -18,8 +121,32 @@
         <item name="android:scaleType">fitCenter</item>
     </style>
     <style name="Theme.Audiopile.Player" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="materialAlertDialogTheme">@style/ThemeOverlay.Audiopile.Dialog</item>
+        <item name="bottomSheetDialogTheme">@style/ThemeOverlay.Audiopile.BottomSheet</item>
+        <item name="popupMenuStyle">@style/Widget.Audiopile.PopupMenu</item>
+        <item name="actionOverflowMenuStyle">@style/Widget.Audiopile.PopupMenu</item>
+        <item name="listMenuViewStyle">@style/Widget.Audiopile.MenuItem</item>
+        <item name="snackbarStyle">@style/Widget.Audiopile.Snackbar</item>
+        <item name="snackbarTextViewStyle">@style/Widget.Audiopile.SnackbarText</item>
+        <item name="snackbarButtonStyle">@style/Widget.Audiopile.SnackbarButton</item>
+        <item name="colorControlHighlight">@color/interaction_ripple</item>
+        <item name="imageButtonStyle">@style/Widget.Audiopile.ImageButton</item>
+        <item name="toolbarNavigationButtonStyle">@style/Widget.Audiopile.NavigationButton</item>
+        <item name="materialCardViewStyle">@style/Widget.Audiopile.Card</item>
+        <item name="materialButtonStyle">@style/Widget.Audiopile.Button</item>
+        <item name="buttonBarPositiveButtonStyle">@style/Widget.Audiopile.DialogButton</item>
+        <item name="buttonBarNegativeButtonStyle">@style/Widget.Audiopile.DialogButton</item>
+        <item name="buttonBarNeutralButtonStyle">@style/Widget.Audiopile.DialogButton</item>
         <item name="colorPrimary">@color/player_accent</item>
         <item name="colorOnPrimary">@color/player_background</item>
+        <item name="colorPrimaryContainer">@color/player_gradient_top</item>
+        <item name="colorOnPrimaryContainer">@color/player_foreground</item>
+        <item name="colorSecondary">@color/audiopile_accent</item>
+        <item name="colorOnSecondary">@color/audiopile_on_accent</item>
+        <item name="colorSecondaryContainer">@color/player_gradient_top</item>
+        <item name="colorOnSecondaryContainer">@color/player_foreground</item>
+        <item name="colorSurfaceVariant">@color/player_surface</item>
+        <item name="colorControlActivated">@color/audiopile_accent</item>
         <item name="colorSurface">@color/player_background</item>
         <item name="colorOnSurface">@color/player_foreground</item>
         <item name="colorOnSurfaceVariant">@color/player_secondary</item>
@@ -76,6 +203,7 @@
     </style>
 
     <style name="Widget.Audiopile.Toolbar" parent="Widget.Material3.Toolbar">
+        <item name="popupTheme">@style/ThemeOverlay.Audiopile.Transient</item>
         <item name="android:background">@color/audiopile_background</item>
         <item name="android:elevation">0dp</item>
         <item name="titleTextAppearance">@style/TextAppearance.Audiopile.ToolbarTitle</item>
@@ -95,20 +223,32 @@
     </style>
 
     <style name="TextAppearance.Audiopile.MenuItem" parent="TextAppearance.Audiopile.RowTitle">
-        <item name="android:textColor">@color/audiopile_on_surface</item>
+        <item name="android:textColor">@color/audiopile_popup_foreground</item>
     </style>
 
     <style name="Widget.Audiopile.Button" parent="Widget.Material3.Button">
+        <item name="backgroundTint">@color/action_background</item>
+        <item name="android:textColor">@color/action_foreground</item>
+        <item name="iconTint">@color/action_foreground</item>
+        <item name="android:stateListAnimator">@animator/interaction_press</item>
+        <item name="rippleColor">@color/interaction_ripple</item>
         <item name="android:minHeight">56dp</item>
         <item name="android:textAppearance">@style/TextAppearance.Audiopile.Chip</item>
         <item name="cornerRadius">28dp</item>
     </style>
 
     <style name="Widget.Audiopile.Button.Outlined" parent="Widget.Material3.Button.OutlinedButton">
+        <item name="android:stateListAnimator">@animator/interaction_press</item>
+        <item name="rippleColor">@color/interaction_ripple</item>
         <item name="android:minHeight">48dp</item>
         <item name="android:minWidth">0dp</item>
         <item name="android:textAppearance">@style/TextAppearance.Audiopile.Chip</item>
         <item name="cornerRadius">24dp</item>
+    </style>
+    <style name="Widget.Audiopile.Button.Text" parent="Widget.Material3.Button.TextButton">
+        <item name="android:stateListAnimator">@animator/interaction_press</item>
+        <item name="rippleColor">@color/interaction_ripple</item>
+        <item name="android:textAppearance">@style/TextAppearance.Audiopile.Chip</item>
     </style>
     <style name="Widget.Audiopile.SettingsRow" parent="">
         <item name="android:layout_width">match_parent</item>
@@ -135,5 +275,32 @@
         <item name="android:maxWidth">160dp</item>
         <item name="android:maxLines">1</item>
         <item name="android:ellipsize">end</item>
+    </style>
+    <style name="Widget.Audiopile.EqHelpImage" parent="">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:maxWidth">560dp</item>
+        <item name="android:adjustViewBounds">true</item>
+        <item name="android:scaleType">fitCenter</item>
+        <item name="android:layout_marginVertical">8dp</item>
+        <item name="android:importantForAccessibility">no</item>
+    </style>
+    <style name="Widget.Audiopile.EqHelpBody" parent="">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:textAppearance">@style/TextAppearance.Audiopile.Body</item>
+        <item name="android:textColor">@color/player_foreground</item>
+        <item name="android:lineSpacingExtra">4dp</item>
+    </style>
+    <style name="Widget.Audiopile.EqSection" parent="">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">20dp</item>
+        <item name="android:layout_marginBottom">4dp</item>
+        <item name="android:textAllCaps">true</item>
+        <item name="android:letterSpacing">0.1</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textColor">@color/player_accent</item>
     </style>
 </resources>

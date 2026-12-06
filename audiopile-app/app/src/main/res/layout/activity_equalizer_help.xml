@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@color/player_background">
+    <androidx.core.widget.NestedScrollView android:id="@+id/activity_content"
+        android:layout_width="match_parent" android:layout_height="match_parent">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:paddingHorizontal="20dp"
+            android:paddingTop="8dp" android:paddingBottom="32dp">
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:minHeight="48dp" android:gravity="center_vertical"
+                android:paddingStart="44dp" android:paddingEnd="0dp"
+                android:text="@string/eq_help_title"
+                android:textAppearance="@style/TextAppearance.Audiopile.SectionTitle"
+                android:textColor="@color/player_foreground" />
+            <TextView style="@style/Widget.Audiopile.EqHelpBody" android:text="@string/eq_help_reference_note" />
+            <TextView style="@style/Widget.Audiopile.EqSection" android:text="@string/eq_help_overview_title" />
+            <ImageView style="@style/Widget.Audiopile.EqHelpImage" android:src="@drawable/eq_help_overview" />
+            <TextView style="@style/Widget.Audiopile.EqHelpBody" android:text="@string/eq_help_overview" />
+            <TextView style="@style/Widget.Audiopile.EqSection" android:text="@string/eq_help_curve_title" />
+            <ImageView style="@style/Widget.Audiopile.EqHelpImage" android:src="@drawable/eq_help_curve" />
+            <TextView style="@style/Widget.Audiopile.EqHelpBody" android:text="@string/eq_help_curve" />
+            <TextView style="@style/Widget.Audiopile.EqSection" android:text="@string/eq_presets" />
+            <ImageView style="@style/Widget.Audiopile.EqHelpImage" android:src="@drawable/eq_help_presets" />
+            <TextView style="@style/Widget.Audiopile.EqHelpBody" android:text="@string/eq_help_presets" />
+            <TextView style="@style/Widget.Audiopile.EqSection" android:text="@string/eq_help_bands_title" />
+            <ImageView style="@style/Widget.Audiopile.EqHelpImage" android:src="@drawable/eq_help_bands" />
+            <TextView style="@style/Widget.Audiopile.EqHelpBody" android:text="@string/eq_help_bands" />
+            <TextView style="@style/Widget.Audiopile.EqSection" android:text="@string/eq_help_filters_title" />
+            <ImageView style="@style/Widget.Audiopile.EqHelpImage" android:src="@drawable/eq_help_filters" />
+            <TextView style="@style/Widget.Audiopile.EqHelpBody" android:text="@string/eq_help_filters" />
+            <TextView style="@style/Widget.Audiopile.EqSection" android:text="@string/eq_section_gain" />
+            <ImageView style="@style/Widget.Audiopile.EqHelpImage" android:src="@drawable/eq_help_gain" />
+            <TextView style="@style/Widget.Audiopile.EqHelpBody" android:text="@string/eq_help_gain" />
+            <TextView style="@style/Widget.Audiopile.EqSection" android:text="@string/eq_section_tone" />
+            <ImageView style="@style/Widget.Audiopile.EqHelpImage" android:src="@drawable/eq_help_tone" />
+            <TextView style="@style/Widget.Audiopile.EqHelpBody" android:text="@string/eq_help_tone" />
+            <TextView style="@style/Widget.Audiopile.EqSection" android:text="@string/eq_section_stereo" />
+            <ImageView style="@style/Widget.Audiopile.EqHelpImage" android:src="@drawable/eq_help_stereo" />
+            <TextView style="@style/Widget.Audiopile.EqHelpBody" android:text="@string/eq_help_stereo" />
+            <TextView style="@style/Widget.Audiopile.EqSection" android:text="@string/eq_section_profiles" />
+            <ImageView style="@style/Widget.Audiopile.EqHelpImage" android:src="@drawable/eq_help_profiles" />
+            <TextView style="@style/Widget.Audiopile.EqHelpBody" android:text="@string/eq_help_profiles" />
+        </LinearLayout>
+    </androidx.core.widget.NestedScrollView>
+    <androidx.appcompat.widget.AppCompatImageButton android:id="@+id/back_button"
+        style="@style/Widget.Audiopile.BackOverlay.Dark" />
+</FrameLayout>

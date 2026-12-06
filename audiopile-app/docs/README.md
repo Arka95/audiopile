@@ -34,12 +34,24 @@ initially use the top search result. Check the recording if accuracy matters.
 Open **All Songs** to browse the Music folder. Search matches names and paths
 without regard to case. Tap a song to play it in Audiopile.
 
+Use the **Artists**, **Albums** and **Genres** buttons above All Songs search to
+open a dedicated browser. Choose a group to play or manage its songs; Back
+returns to the group list, then All Songs. Search filters group names or the
+selected group's songs. Albums with matching names remain separate by album
+artist. Missing tags appear under Unknown artist, Unknown album or Unknown genre.
+
+Open **Folders** to browse the selected library's indexed Music directories.
+Each level shows child folders followed by its songs. Search filters this level;
+Back moves to the parent, then leaves Folders at the Music root. Song menus offer
+the same queue, playlist and file actions as All Songs. In landscape, the folder
+path, mini-player and navigation stay left while results scroll on the right.
+
 Song rows show embedded artwork or the Audiopile icon. Bottom navigation stays
-pinned on playlist, song-picker and Settings screens.
-The Audiopile header and drawer button appear on the Playlists home screen;
-All Songs and Downloads use that space for their content.
-The drawer contains Settings and About; bottom navigation switches between
-Playlists, All Songs and Downloads.
+pinned on playlist, folder and song-picker screens.
+The Audiopile header and menu appear on the Playlists home screen;
+All Songs, Folders and Downloads use that space for their content.
+The menu contains Settings and About; bottom navigation switches between
+Playlists, All Songs, Folders and Downloads.
 
 ## Play music
 
@@ -60,12 +72,20 @@ The queue survives activity navigation and recreation while the service is alive
 it is not restored after force-stop or process termination.
 
 Expanded Now Playing uses a dedicated activity without the app's bottom navigation;
+in landscape, album art stays fixed on the left while controls and shortcuts
+occupy an independently scrollable right pane. Portrait keeps its stacked layout.
 Android's system navigation bar remains visible. Its
-bottom actions share the current audio file, open the queue, or offer
-**Options > Add to Queue** and **Add to playlist**. Queue additions append
+bottom shortcuts are **Share**, **Queue**, **Options** and **Equalizer**, with
+spacing between groups and below the playback controls.
+Song and playlist names stay on one line and scroll horizontally when they
+exceed the available width, including list rows, headers and the mini-player.
+Options offers **Add to queue**, **Add to playlist** and **Delete**. Queue additions append
 without interrupting the current song. Choose an existing local playlist to
 append it; playback continues, and existing membership is not duplicated.
-Swipe left over the artwork for the previous song, or right for the next.
+Swipe left over the artwork for the previous song, or right for the next. The
+cover follows your finger, ticks when a release would skip, then slides out and
+the next cover slides in; a short drag springs back. If no song exists in that
+direction you feel a double pulse and the cover springs back.
 Drag upward or downward over the artwork to adjust device media volume; Android shows its
 standard volume panel. One visible artwork-height of travel spans the volume range;
 shorter drags change individual system-volume steps. The first drag direction
@@ -95,29 +115,149 @@ Recommendations need an internet connection.
 ## Manage playlists
 
 Choose **Local Playlists** or **Remote Playlists** from the home dropdown.
-Local M3Us can be edited; remote catalog playlists are read-only and include
+Local M3Us can be edited; remote catalog playlists display provider metadata and include
 undownloaded songs.
 
-Hold a song tile, then drag it to reorder a local playlist. Standard haptic
-feedback marks drag start when enabled in the phone's settings.
+Hold a song tile, then drag it to reorder a local playlist.
+The playing song uses the same primary-green outline and title as All Songs.
+Starting a song brings its row into view; mini-player play/pause returns focus
+to that row. The highlight follows playback changes, playlist reloads and drag
+moves, including repeated song occurrences.
+
+On **Local Playlists**, hold a playlist and drop it onto another to merge them.
+The **Yes / No** confirmation names the source and destination. The destination
+keeps its name, artwork and song order; new songs from the dragged playlist are
+appended without adding duplicate paths. After saving, the dragged M3U is removed.
+Audio files and remote catalog playlists are retained.
+
+Local and remote playlists use matching square-cover rows and header styling,
+with artwork on the left and a single-line title above the song count beside it;
+long titles scroll horizontally. Back floats over the artwork corner without
+reserving a navigation row. Local playlists receive a saved random cover on
+first display. Compact actions sit directly below the count, right-aligned beside
+the artwork, using Downloads' green styling. Their 36dp faces retain 48dp touch
+targets and 12dp visual gaps. Back uses a plain, unfilled arrow.
+**Add songs (+)** and **Change artwork** locally; **Sync** and **Share** remotely.
+The artwork button opens a black, green-outlined popup with a scrollable
+three-column photo grid. Artwork fills each square tile; the selected cover has
+a green border. Choose from the ten generated covers:
+Carnival, Dance, Depression, EDM, Explosion, Gym, Underwater, Vinyl,
+Trance hippie and Royal opera. The current choice is highlighted. Remote rows and
+headers display square provider icons directly. Local playlist menus contain
+**Rename playlist** immediately above **Delete playlist**. Renaming retains
+artwork, song order and audio files; existing playlist names cannot be overwritten.
+Remote playlist-screen menus contain **Delete playlist**.
+Buttons, song/playlist rows and gallery tiles share a subtle press/release
+animation. Playlist merging and song/queue reordering share the same drag lift
+and settle timing.
+The header stays collapsed while scrolling back through songs and returns when
+the list reaches the top.
+
+In landscape, an open playlist keeps its header, mini-player and navigation in
+the left half, with songs scrolling independently on the right. All Songs places
+the mini-player and navigation on the left and search with songs on the right.
+Expanded Now Playing keeps album art on the left and controls/options on the
+right. Rotating back restores the portrait layout.
+
+Back is a small, unfilled overlay in playlists, Now Playing, Equalizer, Settings
+and Select Songs. It retains a 48dp touch target without reserving a toolbar row.
+Now Playing and Equalizer keep their menu actions in a compact overflow overlay.
+
+### Refresh and Sync
+
+Pull down at the top of either playlist list or an open playlist to refresh.
+A confirmation explains the selected action before work starts. Refresh updates
+metadata; **Sync playlist** and **Sync all remote playlists** download new or
+missing songs. Cancel or Back closes the confirmation without starting work.
+A standard pull indicator shows queued/running work; refresh continues in the
+background when navigating away.
+
+App dialogs, popup menus, selection sheets, dropdowns and status messages share
+black surfaces, green outlines/accents and readable light text. Filled actions
+use green with dark labels; buttons share press feedback. Main screens retain
+their light/dark palettes, while expanded playback keeps its dark presentation.
+
+| Input | Processing | Result |
+|---|---|---|
+| Pull down in Local Playlists or a local playlist | Rescan the selected library's Playlists and Music folders, reconcile the song index and reload visible content. | Updated local playlists and music metadata |
+| Pull down in Remote Playlists or a remote playlist | Reload/reconcile CSV/database metadata, discover newly added catalog playlists, then check every catalog source with its provider. | Updated names, song order and membership in the selected backend and portable CSVs; no audio downloads |
+| Remote Sync button | Run the existing import/download workflow for that source. | New or reused local audio and updated download checkpoints |
+
+Remote refresh removes missing occurrences only when the provider supplies a
+verified complete snapshot. Partial responses keep previously known songs;
+unavailable sources remain unchanged. The result reports refreshed, incomplete
+and failed source counts. Local M3Us, audio files and existing download records
+are preserved. Refresh waits behind ongoing downloads.
+
+### Touch feedback
+
+Audiopile vibrates directly, so feedback works even with Android touch feedback off.
+
+| Action | Feedback |
+|---|---|
+| Tap a song, play/pause, previous/next, queue song | Click |
+| Volume step, seek start/end, shuffle/repeat, drag reorder step, skip threshold | Light tick |
+| Hold to start a drag, swipe to remove or retry | Heavy click |
+| Playlist/header/menu taps and artwork selection | Click |
+| Playlist drag step/drop, merge-target entry and pull-to-refresh activation | Light tick |
+| Swipe skip with no song in that direction | Double pulse |
 
 | Song action | Result |
 |---|---|
 | Tap | Starts native playback. |
 | Share or open folder | Opens the corresponding Android share or folder action. |
 | Remove from playlist | Removes the selected occurrence only. |
-| Delete | After confirmation, deletes the audio and removes all occurrences from local playlists. Checkpoints are cleared; a remote sync can download it again. |
+| Delete | Deletes the audio, removes its catalog records and all local playlist/play-queue occurrences, and drops it from the library index. **Prevent future downloads** is checked by default and saves the song in `data\blacklisted.csv`. Uncheck it to allow later downloads. |
 
-Use the header Sync button to refresh all supported remote playlists, or a
-playlist's menu to sync it individually. Refresh appends source additions;
-existing local edits and order are retained. A local playlist must be linked to
-an imported source to sync. Finish or cancel downloads before editing or
-deleting playlists.
+Use **Remote Playlists > Sync** to download from all supported remote playlists,
+or the **Sync** header button in an open remote playlist for that source.
+Before downloading, Sync
+unions `data\amazonmusic.playlists.csv` and `data\all_songs.partial.csv` with the
+database, retaining additions from either side and existing download records.
+The merged catalog is written back to both representations. CSV row removal
+alone does not remove a database entry.
+
+Import creates a local copy once. Local playlists have no Sync action; their
+membership and order are independent of later remote syncs. Editing or deleting
+a local playlist leaves the remote catalog unchanged. Finish or cancel downloads
+before editing or deleting playlists.
+
+After an interrupted import, retry reuses an existing same-name local playlist
+and restores its catalog reference without changing its contents. An unreadable
+drive or unavailable previously linked playlist stops publication instead of
+creating a numbered duplicate.
+
+Blacklisted songs are excluded across remote playlists, including songs
+rediscovered from edited CSVs or retried jobs. IDs identify recordings; entries
+without an ID use title and artist. To allow downloading a song again, remove
+its row from `data\blacklisted.csv` and sync its remote playlist. This does not
+reinsert the song into an existing local playlist.
 
 | Deletion | Removed | Kept |
 |---|---|---|
 | Local playlist | Selected M3U/M3U8 file | Audio, tracker and remote catalog entry |
 | Remote playlist | Catalog entry and its song occurrences | Local M3U, audio, tracker and source-service playlist |
+
+## Equalizer
+
+Open the fourth bottom shortcut, **Now Playing > Equalizer**. Changes apply live
+to playback and are saved automatically.
+
+| Control | What it does |
+|---|---|
+| Enable switch | Turns the whole sound chain on or off without interrupting playback |
+| Curve | Shows the combined response; drag a node to change a band's frequency and gain |
+| Presets | 16 graphic presets, 5 parametric fixes (bass shelf, rumble, sibilance, air, mud) and your saved presets (★) |
+| Bands | Up to 32 bands; each has type (peak, shelf, pass, notch, band-pass), frequency, gain and Q |
+| Gain staging | Auto preamp lowers level by the curve's peak boost; manual preamp; peak limiter prevents clipping |
+| Tone | Bass and treble shelves, plus loudness compensation for quiet listening |
+| Stereo | Balance, stereo width and headphone crossfeed |
+| Per-output profiles | Separate settings for speaker, wired, Bluetooth and USB outputs, switched automatically |
+
+Menu actions: save the current curve as a preset, delete a saved preset, import an
+AutoEQ `ParametricEQ.txt` headphone correction, reset to flat, or open **Help**.
+**Equalizer > menu > Help** pairs reference images of the actual controls with
+short usage notes for every section, filter shape and menu action.
 
 ## Settings and formats
 
@@ -125,6 +265,7 @@ deleting playlists.
 |---|---|
 | Library location | A writable folder with `Music`, `Playlists` and `data` subfolders. Finish or cancel queued jobs before changing an established root. |
 | Catalog persistence | SQLite by default, or CSV. Switching migrates the catalog and is disabled during queued jobs; both export portable CSVs. |
+| USB-C drive library | A root on a USB-C drive is marked in Settings with a red dot. Sync and root selection merge the library CSVs with the database, just as for internal storage and SD cards. Malformed files stop reconciliation without replacing the catalog. |
 | Max parallel downloads | 1-10, default 3. Applies to the next job; a free slot starts the next unique song. |
 | Preferred download settings | M4A or WebM, with 96, 128, 160, 192, 256 or 320 kbps preferred. Default: M4A / 192 kbps. |
 | Download album art | Off by default. When enabled, available source artwork is embedded in new M4A files and can fill missing covers in existing M4A/MP3 files on sync. |
@@ -151,6 +292,7 @@ Audiopile/
   data/downloaded.json   Music-relative download tracker
   data/amazonmusic.playlists.csv
   data/all_songs.partial.csv
+  data/blacklisted.csv   Optional future-download exclusions
 ```
 
 Place playlists directly in `Playlists`. Paths are relative to the playlist
@@ -164,7 +306,9 @@ file and use forward slashes:
 
 Preserve filenames and directory casing. Imported entries also carry
 `#AUDIOPILE-KEY` comments for recovery; other players can ignore them.
-Repeated playlist occurrences are retained while audio is reused.
+Repeated playlist occurrences are retained while audio is reused. Edits retain
+playlist directives, song directives and trailing comments. Directives before
+the first song's `#EXTINF` are treated as playlist-level.
 
 ### Open in Musicolet
 
@@ -193,6 +337,15 @@ the Android CSV paths to the Python commands in the
 desktop tag-only discovery is MP3-based.
 
 Desktop playlist regeneration replaces matching M3Us, including Android edits.
+
+If the USB catalog contains invalid CSV, repair it before syncing. If the phone
+and drive catalogs both changed, Audiopile keeps both versions:
+
+1. Move both catalog CSV files from the drive's `data` folder to a backup.
+2. Reconnect the drive and reselect the library folder in Settings to export
+   the phone catalog into `data`.
+3. Compare the exported files with the backup, merge the desired records, and
+   place the valid merged CSV files in `data`. Sync again after queued jobs finish.
 
 ## Troubleshooting
 

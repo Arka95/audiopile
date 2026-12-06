@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="audiopile_primary">#1ED760</color>
-    <color name="audiopile_on_primary">#062811</color>
+    <color name="audiopile_primary">@color/audiopile_accent</color>
+    <color name="audiopile_on_primary">@color/audiopile_on_accent</color>
     <color name="audiopile_primary_container">#183B27</color>
     <color name="audiopile_on_primary_container">#C8F6D6</color>
     <color name="audiopile_secondary">#72D6B2</color>

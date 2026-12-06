@@ -2,6 +2,7 @@ package com.audiopile.app.importing.audio;
 
 import com.audiopile.app.importing.AudioCandidate;
 import com.audiopile.app.importing.ImportFailure;
+import com.audiopile.app.importing.ImportMetrics;
 import com.audiopile.app.importing.Playlist;
 import com.audiopile.app.importing.RemotePlaylist;
 import com.audiopile.app.importing.RemoteTrack;
@@ -44,9 +45,10 @@ public class NewPipeDownloaderTest {
         FakeExtractor extractor = new FakeExtractor();
         File parent = temp.newFolder();
         byte[] source = AudioMetadataTest.m4a();
+        ImportMetrics metrics = new ImportMetrics("test");
         try (var group = new NewPipeDownloader.Group(parent, "test", SETTINGS, () -> {}, extractor,
                 url -> new HttpAudioTransferTest.FakeConnection(200, source, source.length, null),
-                (file, format, stop) -> {});
+                (file, format, stop) -> {}, image -> image, metrics);
              var child = group.open(TRACK, ignored -> { throw new IllegalStateException("observer"); })) {
             File output = child.download(TRACK, VIDEO, false);
             assertTrue(output.getName().endsWith(".m4a"));
@@ -57,6 +59,10 @@ public class NewPipeDownloaderTest {
             child.download(TRACK, VIDEO, true);
             assertEquals(3, extractor.streamReads);
             assertEquals(1, group.peakOperations());
+            for (String stage : List.of("source_streams", "audio_transfer", "container_prepare", "audio_tag")) {
+                assertEquals(3, metrics.snapshot().stages().get(stage).calls());
+                assertEquals(0, metrics.snapshot().stages().get(stage).failures());
+            }
         }
         assertEquals(0, parent.list().length);
     }

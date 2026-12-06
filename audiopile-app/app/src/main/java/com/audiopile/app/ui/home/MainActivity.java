@@ -33,15 +33,18 @@ import com.audiopile.app.databinding.DialogAddDownloadBinding;
 import com.audiopile.app.importing.Playlist;
 import com.audiopile.app.jobs.ImportJobs;
 import com.audiopile.app.ui.common.PlaylistActionsViewModel;
+import com.audiopile.app.ui.common.PlaylistRefreshControl;
 import com.audiopile.app.ui.common.UiState;
 import com.audiopile.app.ui.common.LibrarySongsContent;
+import com.audiopile.app.ui.common.AddToPlaylistSheet;
+import com.audiopile.app.ui.common.AddToPlaylistViewModel;
 import com.audiopile.app.ui.common.LibrarySongsViewModel;
 import com.audiopile.app.ui.common.NavigationActivity;
 import com.audiopile.app.ui.common.SongFileActions;
 import com.audiopile.app.ui.playlist.PlaylistActivity;
 import com.audiopile.app.ui.settings.SettingsActivity;
 import com.google.android.material.snackbar.Snackbar;
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.audiopile.app.ui.common.UiPrompts;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -51,7 +54,10 @@ public final class MainActivity extends NavigationActivity {
     private MainViewModel viewModel;
     private LibrarySongsViewModel librarySongs;
     private PlaylistActionsViewModel playlistActions;
+    private AddToPlaylistViewModel addToPlaylist;
+    private AddToPlaylistSheet playlistSheet;
     private PlaylistAdapter adapter;
+    private PlaylistRefreshControl playlistRefresh;
     private DownloadJobAdapter downloadJobs;
     private List<WorkInfo> downloadWork = List.of();
     private boolean jobsLoaded;
@@ -75,6 +81,11 @@ public final class MainActivity extends NavigationActivity {
         playlistActions = new ViewModelProvider(this).get(PlaylistActionsViewModel.class);
         setupToolbarActions();
         setupPlaylistList();
+        playlistRefresh = new PlaylistRefreshControl(this, binding.playlistsContent,
+                viewModel::isShowingRemotePlaylists, () -> {
+                    viewModel.refresh();
+                    if (selectedDestination == R.id.nav_all_songs) librarySongs.load();
+                });
         setupLibrarySongs();
         setupActions();
         observePlaylists();
@@ -98,14 +109,22 @@ public final class MainActivity extends NavigationActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        selectNavigationDestination(selectedDestination);
         if (viewModel != null && viewModel.isConfigured()) {
             viewModel.refresh();
+            if (adapter != null) adapter.notifyItemRangeChanged(0, adapter.getItemCount());
         }
         if (librarySongs != null && selectedDestination == R.id.nav_all_songs) librarySongs.load();
     }
 
     private void setupToolbarActions() {
         setSupportActionBar(binding.toolbar);
+    }
+
+    @Override protected void onMiniPlayerPlayPause() {
+        if (selectedDestination == R.id.nav_all_songs) {
+            LibrarySongsContent.focusPlayingSong(binding.allSongsLibrary);
+        }
     }
 
     @Override public boolean onCreateOptionsMenu(Menu menu) {
@@ -129,11 +148,22 @@ public final class MainActivity extends NavigationActivity {
         adapter = new PlaylistAdapter(new PlaylistAdapter.Listener() {
             @Override public void onPlaylistSelected(PlaylistSummary playlist) { openPlaylist(playlist); }
             @Override public void onSyncRequested(PlaylistSummary playlist) {
-                if (!viewModel.isPreparingSync()) {
-                    playlistActions.perform(PlaylistActions.Action.SYNC, actionTarget(playlist));
+                if (!viewModel.isPreparingSync() && !playlistActions.isBusy()) {
+                    var target = actionTarget(playlist);
+                    UiPrompts.confirm(MainActivity.this, R.string.sync_playlist,
+                            getString(R.string.sync_playlist_question, playlist.getName()), R.string.sync,
+                            () -> playlistActions.perform(PlaylistActions.Action.SYNC, target));
                 }
             }
             @Override public void onDeleteRequested(PlaylistSummary playlist) { confirmDelete(playlist); }
+            @Override public void onRenameRequested(PlaylistSummary playlist) {
+                if (playlistActions.isBusy() || viewModel.isPreparingSync() || playlist.isRemote()) return;
+                AddToPlaylistSheet.promptName(MainActivity.this, R.string.rename_playlist, R.string.rename,
+                        playlist.getName(), name -> playlistActions.rename(actionTarget(playlist), playlist.getName(), name));
+            }
+            @Override public void onMergeRequested(PlaylistSummary source, PlaylistSummary target) {
+                confirmMerge(source, target);
+            }
         });
         binding.playlistList.setLayoutManager(new LinearLayoutManager(this));
         binding.playlistList.setAdapter(adapter);
@@ -150,22 +180,33 @@ public final class MainActivity extends NavigationActivity {
 
     private void setupActions() {
         bottomNavigation().setOnItemSelectedListener(item -> {
+            com.audiopile.app.ui.common.TapFeedback.click(bottomNavigation());
             showDestination(item.getItemId());
             return true;
         });
         binding.sortButton.setEnabled(false);
         binding.playlistSourceButton.setOnClickListener(view -> {
-            PopupMenu menu = new PopupMenu(this, view);
+            PopupMenu menu = UiPrompts.popup(this, view);
             menu.inflate(R.menu.playlist_source_menu);
             menu.getMenu().findItem(viewModel.isShowingRemotePlaylists()
                     ? R.id.source_remote : R.id.source_local).setChecked(true);
             menu.setOnMenuItemClickListener(item -> {
                 viewModel.selectPlaylistSource(item.getItemId() == R.id.source_remote);
+                playlistRefresh.update();
                 return true;
             });
             menu.show();
         });
-        binding.syncPlaylistsButton.setOnClickListener(view -> viewModel.refreshRemotePlaylists());
+        binding.syncPlaylistsButton.setOnClickListener(view -> {
+            com.audiopile.app.ui.common.TapFeedback.click(view);
+            UiPrompts.confirm(this, R.string.sync_remote_playlists,
+                    getString(R.string.sync_all_playlists_question), R.string.sync,
+                    viewModel::refreshRemotePlaylists);
+        });
+        binding.newPlaylistButton.setOnClickListener(view -> {
+            if (viewModel.isConfigured()) AddToPlaylistSheet.promptName(this,
+                    name -> addToPlaylist.createPlaylist(name, null));
+        });
         binding.sortButton.setOnClickListener(view -> {
             viewModel.toggleSort();
             updateSortButton();
@@ -200,9 +241,12 @@ public final class MainActivity extends NavigationActivity {
         binding.emptyDetail.setText(remote ? R.string.no_remote_playlists_detail : R.string.no_playlists_detail);
         binding.sortButton.setContentDescription(getString(
                 remote ? R.string.sort_remote_playlists : R.string.sort_playlists));
-        binding.syncPlaylistsButton.setEnabled(viewModel.isConfigured()
+        binding.syncPlaylistsButton.setVisibility(remote ? View.VISIBLE : View.GONE);
+        binding.syncPlaylistsButton.setEnabled(remote && viewModel.isConfigured()
                 && !viewModel.isPreparingSync() && !playlistActions.isBusy());
         binding.syncPlaylistsButton.setAlpha(binding.syncPlaylistsButton.isEnabled() ? 1f : 0.38f);
+        binding.newPlaylistButton.setVisibility(remote ? View.GONE : View.VISIBLE);
+        binding.newPlaylistButton.setEnabled(viewModel.isConfigured());
     }
 
     private void updateSortButton() {
@@ -276,7 +320,7 @@ public final class MainActivity extends NavigationActivity {
 
     private void confirmDelete(PlaylistSummary playlist) {
         if (playlistActions.isBusy() || viewModel.isPreparingSync()) return;
-        new MaterialAlertDialogBuilder(this).setTitle(R.string.delete_playlist)
+        UiPrompts.dialog(this).setTitle(R.string.delete_playlist)
                 .setMessage(getString(playlist.isRemote() ? R.string.delete_remote_playlist_question
                         : R.string.delete_local_playlist_question, playlist.getName()))
                 .setNegativeButton(R.string.cancel, null)
@@ -287,6 +331,19 @@ public final class MainActivity extends NavigationActivity {
                 }).show();
     }
 
+    /** Confirm the drop destination before combining local membership and removing the source.
+     * Cancelling leaves both playlist documents untouched.
+     */
+    private void confirmMerge(PlaylistSummary source, PlaylistSummary target) {
+        if (playlistActions.isBusy() || viewModel.isPreparingSync()) return;
+        UiPrompts.dialog(this).setTitle(R.string.merge_playlists)
+                .setMessage(getString(R.string.merge_playlists_question, source.getName(), target.getName()))
+                .setNegativeButton(R.string.no, null)
+                .setPositiveButton(R.string.yes, (dialog, which) -> {
+                    if (!viewModel.isPreparingSync()) playlistActions.merge(actionTarget(source), actionTarget(target));
+                }).show();
+    }
+
     private void observePlaylistActions() {
         playlistActions.getResults().observe(this, event -> {
             UiState<PlaylistActions.Outcome> state = event == null ? null : event.consume();
@@ -294,20 +351,23 @@ public final class MainActivity extends NavigationActivity {
             renderPlaylistHeader();
             if (state.getStatus() == UiState.Status.SUCCESS) {
                 PlaylistActions.Outcome outcome = state.getData();
-                if (outcome == PlaylistActions.Outcome.DELETED) {
+                if (outcome == PlaylistActions.Outcome.DELETED || outcome == PlaylistActions.Outcome.MERGED
+                        || outcome == PlaylistActions.Outcome.RENAMED) {
                     viewModel.refresh();
-                    Snackbar.make(binding.getRoot(), R.string.playlist_deleted, Snackbar.LENGTH_SHORT).show();
+                    Snackbar.make(binding.getRoot(), PlaylistActionsViewModel.message(outcome),
+                            Snackbar.LENGTH_SHORT).show();
                 } else {
                     showQueuedDownloads(getString(PlaylistActionsViewModel.message(outcome)));
                 }
             } else if (state.getStatus() == UiState.Status.ERROR) {
+                viewModel.refresh();
                 Snackbar.make(binding.getRoot(), state.getMessage(), Snackbar.LENGTH_LONG).show();
             }
         });
     }
 
     private void showAboutDialog() {
-        new MaterialAlertDialogBuilder(this)
+        UiPrompts.dialog(this)
                 .setTitle(R.string.app_name)
                 .setMessage(R.string.about_description)
                 .setPositiveButton(android.R.string.ok, null)
@@ -354,21 +414,48 @@ public final class MainActivity extends NavigationActivity {
      * Song taps start the native service with the displayed results as its queue.
      */
     private void setupLibrarySongs() {
-        LibrarySongsContent.bind(binding.allSongsLibrary, this, librarySongs, false, librarySongs::play);
+        binding.artistsButton.setOnClickListener(view -> openLibraryBrowser(
+                com.audiopile.app.ui.common.LibraryGroups.Kind.ARTISTS, view));
+        binding.albumsButton.setOnClickListener(view -> openLibraryBrowser(
+                com.audiopile.app.ui.common.LibraryGroups.Kind.ALBUMS, view));
+        binding.genresButton.setOnClickListener(view -> openLibraryBrowser(
+                com.audiopile.app.ui.common.LibraryGroups.Kind.GENRES, view));
+        addToPlaylist = new ViewModelProvider(this).get(AddToPlaylistViewModel.class);
+        playlistSheet = AddToPlaylistSheet.bind(this, binding.getRoot(), addToPlaylist,
+                created -> viewModel.refresh(), added -> viewModel.refresh());
+        LibrarySongsContent.bind(binding.allSongsLibrary, this, librarySongs, false, librarySongs::play,
+                track -> {
+                    String root = libraryRoot();
+                    if (root != null) addToPlaylist.choose(root, track.getRelativePlaylistPath());
+                });
         SongFileActions.bind(this, binding.getRoot(), librarySongs, () -> {
             librarySongs.load();
             viewModel.refresh();
         });
     }
 
+    private void openLibraryBrowser(com.audiopile.app.ui.common.LibraryGroups.Kind kind, View source) {
+        com.audiopile.app.ui.common.TapFeedback.click(source);
+        startActivity(com.audiopile.app.ui.library.LibraryBrowseActivity.createIntent(this, kind));
+    }
+
     private void showDownloads(boolean downloads) {
         showDestination(downloads ? R.id.nav_downloads : R.id.nav_home);
+    }
+
+    private String libraryRoot() {
+        Uri root = new LibraryPreferences(this).getLibraryRoot();
+        return root == null ? null : root.toString();
     }
 
     /** Switch bottom-navigation content without changing playlist mode.
      * Hidden song search state is retained; visible library rows refresh on entry.
      */
     private void showDestination(int destination) {
+        if (destination == R.id.nav_folders) {
+            startActivity(new Intent(this, com.audiopile.app.ui.folders.LibraryFoldersActivity.class));
+            return;
+        }
         if (destination != R.id.nav_all_songs && destination != R.id.nav_downloads) destination = R.id.nav_home;
         if (selectedDestination == R.id.nav_all_songs && destination != selectedDestination) {
             binding.allSongsLibrary.searchInput.clearFocus();
@@ -376,6 +463,7 @@ public final class MainActivity extends NavigationActivity {
                     .hideSoftInputFromWindow(binding.getRoot().getWindowToken(), 0);
         }
         selectedDestination = destination;
+        setLandscapeContent(destination == R.id.nav_all_songs, null);
         binding.toolbar.setVisibility(destination == R.id.nav_home ? View.VISIBLE : View.GONE);
         binding.playlistsContent.setVisibility(destination == R.id.nav_home ? View.VISIBLE : View.GONE);
         binding.downloadsContent.setVisibility(destination == R.id.nav_downloads ? View.VISIBLE : View.GONE);
@@ -422,8 +510,10 @@ public final class MainActivity extends NavigationActivity {
      * Valid links enter the same background queue as links received through Android sharing.
      */
     private void showAddDownloadDialog() {
-        DialogAddDownloadBinding form = DialogAddDownloadBinding.inflate(getLayoutInflater());
-        AlertDialog dialog = new MaterialAlertDialogBuilder(this)
+        var builder = UiPrompts.dialog(this);
+        DialogAddDownloadBinding form = DialogAddDownloadBinding.inflate(
+                android.view.LayoutInflater.from(builder.getContext()));
+        AlertDialog dialog = builder
                 .setTitle(R.string.add_download)
                 .setView(form.getRoot())
                 .setNegativeButton(R.string.cancel, null)

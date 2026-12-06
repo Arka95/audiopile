@@ -18,6 +18,7 @@ import org.junit.runner.RunWith;
 import java.util.List;
 
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.assertEquals;
 
 /** Inflates compact settings without opening preferences or changing user configuration. */
 @RunWith(AndroidJUnit4.class)
@@ -34,7 +35,7 @@ public class SettingsLayoutTest {
                 view.parallelButton.setText("10");
                 view.preferredFormatDropdown.setText("WebM (Opus/Vorbis)", false);
                 view.preferredBitrateDropdown.setText("192 kbps", false);
-                view.directoryStatus.setText("A long selected library directory name that should stay on one line");
+                view.directoryStatus.setText("Location: USB drive / Audiopile / A long selected music library directory");
                 int width = Math.round(widthDp * density);
                 int height = Math.round(800 * density);
                 view.getRoot().measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
@@ -53,7 +54,20 @@ public class SettingsLayoutTest {
                             label.top < control.bottom && control.top < label.bottom);
                     assertTrue("Controls must fit the screen.", control.right <= width);
                 }
-                assertTrue(view.directoryStatus.getLineCount() <= 1);
+                for (var description : List.of(view.directoryStatus, view.libraryRootGuidance)) {
+                    var textLayout = description.getLayout();
+                    assertTrue("Library descriptions must wrap instead of truncating.", textLayout.getLineCount() > 1);
+                    assertEquals(description.length(), textLayout.getLineEnd(textLayout.getLineCount() - 1));
+                    for (int line = 0; line < textLayout.getLineCount(); line++) {
+                        assertEquals("Every line must remain readable.", 0, textLayout.getEllipsisCount(line));
+                    }
+                    assertTrue(description.getHeight() - description.getCompoundPaddingTop()
+                            - description.getCompoundPaddingBottom() >= textLayout.getHeight());
+                }
+                assertTrue(bounds(view.getRoot(), view.directoryStatus).bottom
+                        <= bounds(view.getRoot(), view.libraryRootGuidance).top);
+                assertTrue(bounds(view.getRoot(), view.libraryRootGuidance).bottom
+                        <= bounds(view.getRoot(), view.backendButton).top);
             }
         });
     }

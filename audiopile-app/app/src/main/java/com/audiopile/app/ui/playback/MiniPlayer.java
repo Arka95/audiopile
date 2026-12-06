@@ -12,6 +12,7 @@ import com.audiopile.app.databinding.ViewMiniPlayerBinding;
 import com.audiopile.app.playback.PlaybackConnection;
 import com.audiopile.app.playback.PlaybackObserver;
 import com.audiopile.app.ui.common.LocalArtworkLoader;
+import com.audiopile.app.ui.common.PlayingSongRows;
 import com.google.android.material.snackbar.Snackbar;
 
 /** Binds the persistent navigation-shell player without owning audio or queue state. */
@@ -20,15 +21,15 @@ public final class MiniPlayer {
     private final LocalArtworkLoader artwork;
     private Player player;
 
-    public MiniPlayer(AppCompatActivity activity, ViewMiniPlayerBinding view) {
+    public MiniPlayer(AppCompatActivity activity, ViewMiniPlayerBinding view, Runnable onPlayPause) {
         this.view = view;
         var application = (AudiopileApplication) activity.getApplication();
         artwork = application.getSongArtwork();
-        view.openPlayer.setOnClickListener(ignored ->
-                activity.startActivity(new Intent(activity, NowPlayingActivity.class)));
-        view.playPause.setOnClickListener(ignored -> { if (player != null) PlaybackConnection.toggle(player); });
-        view.previous.setOnClickListener(ignored -> { if (player != null) player.seekToPrevious(); });
-        view.next.setOnClickListener(ignored -> { if (player != null) player.seekToNextMediaItem(); });
+        view.openPlayer.setOnClickListener(clicked -> {
+            com.audiopile.app.ui.common.TapFeedback.click(clicked);
+            activity.startActivity(new Intent(activity, NowPlayingActivity.class));
+        });
+        PlayerViews.bindTransport(view.playPause, view.previous, view.next, () -> player, onPlayPause);
         application.getPlayback().messages().observe(activity, event -> {
             String message = event == null ? null : event.consume();
             if (message != null) Snackbar.make(view.getRoot().getRootView(), message, Snackbar.LENGTH_LONG).show();
@@ -45,10 +46,10 @@ public final class MiniPlayer {
             return;
         }
         var metadata = player.getMediaMetadata();
-        view.title.setText(metadata.title);
+        if (!android.text.TextUtils.equals(view.title.getText(), metadata.title)) view.title.setText(metadata.title);
         view.artist.setText(player.getPlayerError() == null ? metadata.artist
                 : view.getRoot().getContext().getString(R.string.playback_file_error));
-        artwork.load(view.artwork, PlaybackConnection.path(player.getCurrentMediaItem()));
+        artwork.load(view.artwork, PlayingSongRows.libraryPath(view.getRoot().getContext(), player));
         PlayerViews.playButton(view.playPause, player);
         view.next.setEnabled(player.hasNextMediaItem());
         long duration = PlaybackConnection.duration(player);

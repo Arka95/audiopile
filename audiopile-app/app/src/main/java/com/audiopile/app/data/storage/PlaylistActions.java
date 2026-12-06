@@ -4,6 +4,7 @@ import com.audiopile.app.data.catalog.CatalogPlaylist;
 import com.audiopile.app.data.catalog.CatalogSong;
 import com.audiopile.app.data.catalog.CatalogStore;
 import com.audiopile.app.importing.Playlist;
+import com.audiopile.app.data.model.PlaylistDocument;
 
 import java.io.IOException;
 import java.util.List;
@@ -13,7 +14,7 @@ import java.util.concurrent.locks.Lock;
 /** Coordinates individual playlist sync and view-scoped deletion without touching audio. */
 public final class PlaylistActions {
     public enum Action { SYNC, DELETE }
-    public enum Outcome { SYNC_QUEUED, SYNC_ALREADY_ACTIVE, DELETED }
+    public enum Outcome { SYNC_QUEUED, SYNC_ALREADY_ACTIVE, DELETED, MERGED, RENAMED }
     public record Target(String identity, boolean remote) {
         public Target {
             if (identity == null || identity.isBlank()) throw new IllegalArgumentException("Missing playlist identity.");
@@ -27,6 +28,12 @@ public final class PlaylistActions {
 
     public interface LocalFiles {
         void delete(String documentUri) throws StorageException;
+        default PlaylistDocument rename(String documentUri, String name) throws StorageException {
+            throw new StorageException("Playlist renaming is unavailable.");
+        }
+        default void merge(String sourceUri, String targetUri) throws StorageException {
+            throw new StorageException("Playlist merging is unavailable.");
+        }
     }
 
     public interface Jobs {
@@ -55,26 +62,52 @@ public final class PlaylistActions {
         } catch (IOException | SecurityException | IllegalArgumentException exception) {
             throw new StorageException("Unable to update the playlist. Check library access and try again.", exception);
         }
+
+    }
+
+    /** Merge two local targets only while imports and configuration changes are inactive.
+     * The destination is the playlist beneath the dragged source.
+     */
+    public synchronized Outcome merge(Target source, Target target) throws StorageException {
+        if (source.remote() || target.remote() || source.identity().equals(target.identity())) {
+            throw new StorageException("Choose two different local playlists.");
+        }
+        if (!libraryLock.tryLock()) throw busy();
+        try {
+            if (!jobs.activeSources().isEmpty()) throw busy();
+            files.merge(source.identity(), target.identity());
+            return Outcome.MERGED;
+        } catch (IOException | SecurityException | IllegalArgumentException exception) {
+            throw new StorageException("Unable to merge playlists. Check library access and try again.", exception);
+        } finally {
+            libraryLock.unlock();
+        }
+    }
+
+    /** Rename only a local document while downloads and configuration mutations are inactive.
+     * Validation happens before storage access and the result includes a potentially changed URI.
+     */
+    public synchronized PlaylistDocument rename(Target target, String requestedName) throws StorageException {
+        if (target.remote()) throw new StorageException("Only local playlists can be renamed.");
+        String name = PlaylistNames.validate(requestedName);
+        if (!libraryLock.tryLock()) throw busy();
+        try {
+            if (!jobs.activeSources().isEmpty()) throw busy();
+            return files.rename(target.identity(), name);
+        } catch (IOException | SecurityException | IllegalArgumentException exception) {
+            throw new StorageException("Unable to rename the playlist. Check library access and try again.", exception);
+        } finally {
+            libraryLock.unlock();
+        }
     }
 
     private Outcome sync(Target target) throws IOException, StorageException {
+        if (!target.remote()) throw new StorageException("Only remote playlists can be synced.");
         Playlist source;
         try (CatalogStore store = catalogs.open()) {
-            CatalogPlaylist linked = null;
-            if (target.remote()) {
-                linked = store.playlist(target.identity());
-            } else {
-                for (CatalogPlaylist playlist : store.playlists()) {
-                    if (target.identity().equals(playlist.documentUri())) {
-                        linked = playlist;
-                        break;
-                    }
-                }
-            }
+            CatalogPlaylist linked = store.playlist(target.identity());
             if (linked == null) {
-                throw new StorageException(target.remote()
-                        ? "The remote playlist is no longer in the catalog."
-                        : "This local playlist has no linked source. Add its playlist link from Downloads to sync it.");
+                throw new StorageException("The remote playlist is no longer in the catalog.");
             }
             source = new Playlist(linked.url());
         }
@@ -123,6 +156,6 @@ public final class PlaylistActions {
     }
 
     private static StorageException busy() {
-        return new StorageException("Finish or cancel queued downloads before deleting playlists.");
+        return new StorageException("Finish or cancel queued downloads before editing playlists.");
     }
 }

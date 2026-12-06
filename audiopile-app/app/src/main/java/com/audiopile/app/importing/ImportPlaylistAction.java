@@ -13,11 +13,13 @@ import java.util.Map;
 final class ImportPlaylistAction implements ImportAction<ImportContracts.Request, ImportContracts.Prepared> {
     private final CatalogStore store;
     private final PlaylistImport importer;
+    private final ImportWorkflow.Library library;
     private final ImportRun run;
 
-    ImportPlaylistAction(CatalogStore store, PlaylistImport importer, ImportRun run) {
+    ImportPlaylistAction(CatalogStore store, PlaylistImport importer, ImportWorkflow.Library library, ImportRun run) {
         this.store = store;
         this.importer = importer;
+        this.library = library;
         this.run = run;
     }
 
@@ -38,7 +40,13 @@ final class ImportPlaylistAction implements ImportAction<ImportContracts.Request
                     remote.countVerified(), remote.expectedCount(), System.currentTimeMillis(),
                     CatalogPlaylist.inferType(url), playlist == null ? 0 : playlist.lastSyncedAt());
             store.putPlaylist(playlist);
-            append(remote, store.songs(url));
+            run.metrics.measure("catalog_update", () -> {
+                append(remote, store.songs(url));
+                return null;
+            });
+        }
+        for (CatalogSong song : store.songs(url)) {
+            if (library.blacklisted(song.track())) store.deleteSong(song.key());
         }
         ImportContracts.Prepared prepared = new ImportContracts.Prepared(playlist, store.songs(url));
         run.prepared(prepared);
@@ -67,6 +75,7 @@ final class ImportPlaylistAction implements ImportAction<ImportContracts.Request
         Map<String, Integer> seen = new HashMap<>();
         int nextPosition = previous.stream().mapToInt(song -> song.track().position()).max().orElse(0);
         for (RemoteTrack track : remote.tracks()) {
+            if (library.blacklisted(track)) continue;
             int occurrence = seen.merge(track.identity(), 1, Integer::sum);
             List<CatalogSong> existing = occurrences.getOrDefault(track.identity(), List.of());
             if (occurrence <= existing.size()) {

@@ -35,9 +35,13 @@ public final class ImportWorkflow {
         default boolean ownsChildren() { return true; }
     }
     public interface Library {
+        default boolean blacklisted(RemoteTrack track) throws IOException { return false; }
         ExistingAudio existing(RemoteTrack track) throws IOException;
         String save(File file, RemoteTrack track, String youtubeUrl) throws IOException;
         String publish(CatalogPlaylist playlist, List<CatalogSong> songs) throws IOException;
+        default String existingPlaylist(CatalogPlaylist playlist) throws IOException {
+            return playlist.documentUri();
+        }
         void exportMetadata(CatalogStore store) throws IOException;
         default void enrichArtwork(ExistingAudio audio, RemoteTrack track, Downloader downloader,
                 SongRetryHandler.Cancellation stop) throws Exception {}
@@ -85,7 +89,7 @@ public final class ImportWorkflow {
                 importer.canonical(request.playlist()), request.retryOnly());
         ImportRun run = new ImportRun(metrics, cancellation, listener, store.playlist(normalized.playlist().url()));
         ImportAction<ImportContracts.Request, ImportContracts.Prepared> importing = run.measured(
-                "import_playlist", new ImportPlaylistAction(store, importer, run));
+                "import_playlist", new ImportPlaylistAction(store, importer, library, run));
         ImportAction<ImportContracts.Prepared, ImportContracts.Downloaded> downloading = run.measured(
                 "download_songs", new DownloadSongsAction(store, downloaders, parallelism, library, retry, run));
         ImportAction<ImportContracts.PublicationRequest, ImportContracts.Published> publishing = run.measured(

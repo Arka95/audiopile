@@ -4,9 +4,9 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.media.MediaMetadataRetriever;
-import android.media.ThumbnailUtils;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.LruCache;
 import android.widget.ImageView;
 
@@ -39,11 +39,12 @@ import java.util.concurrent.TimeUnit;
 /** Shares bounded, single-flight embedded thumbnails across local song screens. */
 public final class LocalArtworkLoader {
     private record Key(String root, String path, int pixels, long revision, String fileVersion) {}
-    private record Cover(Bitmap bitmap) {}
+    private record Cover(Bitmap bitmap, long retryAfter) {}
     private static final int MEMORY_KIB = 8 * 1024;
     private static final long DISK_BYTES = 32L * 1024 * 1024;
     private static final int DISK_FILES = 512;
     private static final int MAX_EMBEDDED_BYTES = 4 * 1024 * 1024;
+    private static final long TRANSIENT_RETRY_MILLIS = 30_000;
     private final Context context;
     private final PlaylistRepository repository;
     private final LibraryPreferences preferences;
@@ -69,7 +70,16 @@ public final class LocalArtworkLoader {
         this.context = context.getApplicationContext();
         this.repository = repository;
         this.preferences = preferences;
-        this.diskDirectory = new File(this.context.getCacheDir(), "song-artwork");
+        this.diskDirectory = new File(this.context.getCacheDir(), "song-artwork-v2");
+        // v1 could hold "no artwork" markers written by cancelled decodes; drop it once in the background.
+        File legacy = new File(this.context.getCacheDir(), "song-artwork");
+        if (legacy.exists()) executor.execute(() -> deleteTree(legacy));
+    }
+
+    private static void deleteTree(File file) {
+        File[] children = file.listFiles();
+        if (children != null) for (File child : children) deleteTree(child);
+        file.delete();
     }
 
     private final File diskDirectory;
@@ -92,10 +102,18 @@ public final class LocalArtworkLoader {
     private void load(ImageView view, String path, String fileVersion, int sizeDp) {
         var root = preferences.getLibraryRoot();
         int pixels = Math.max(1, Math.min(768, Math.round(sizeDp * view.getResources().getDisplayMetrics().density)));
-        Key key = root == null ? null : new Key(root.toString(), path, pixels, revision, fileVersion);
-        if (key != null && key.equals(view.getTag())) return;
+        Key key = root == null || path == null || path.isBlank()
+                ? null : new Key(root.toString(), path, pixels, revision, fileVersion);
+        if (key != null && key.equals(view.getTag())) {
+            if (pending.containsKey(key)) return;
+            Cover previous = cache.get(key);
+            if (previous != null && (previous.retryAfter == 0
+                    || SystemClock.uptimeMillis() < previous.retryAfter)) return;
+            if (previous != null) cache.remove(key);
+            view.setTag(null);
+        }
         cancel(view);
-        view.setImageResource(R.mipmap.ic_launcher);
+        view.setImageResource(R.drawable.ic_album_placeholder);
         if (key == null) return;
         view.setTag(key);
         Cover hit = cache.get(key);
@@ -115,6 +133,8 @@ public final class LocalArtworkLoader {
         try {
             request.future = executor.submit(() -> {
                 Bitmap bitmap = null;
+                boolean definitive = false;
+                boolean transientFailure = false;
                 try {
                     if (key.root.equals(String.valueOf(preferences.getLibraryRoot()))) {
                         File disk = diskFile(key);
@@ -127,12 +147,23 @@ public final class LocalArtworkLoader {
                             bitmap = decode(key);
                             cacheOnDisk(key, bitmap);
                         }
+                        definitive = true;
                     }
-                } catch (IOException | com.audiopile.app.data.storage.StorageException | RuntimeException ignored) {
-                    // Unsupported, absent or inaccessible artwork keeps the application icon.
+                } catch (java.io.InterruptedIOException cancelled) {
+                    // A cancelled decode must not create a negative cache entry.
+                } catch (IOException | com.audiopile.app.data.storage.StorageException | SecurityException unavailable) {
+                    transientFailure = !Thread.currentThread().isInterrupted();
+                } catch (RuntimeException invalidMedia) {
+                    definitive = !Thread.currentThread().isInterrupted();
+                }
+                if (Thread.currentThread().isInterrupted()) {
+                    definitive = false;
+                    transientFailure = false;
                 }
                 Bitmap result = bitmap;
-                main.post(() -> complete(key, owned, result));
+                boolean cacheable = definitive;
+                boolean retryable = transientFailure;
+                main.post(() -> complete(key, owned, result, cacheable, retryable));
             });
         } catch (java.util.concurrent.RejectedExecutionException busy) {
             pending.remove(key);
@@ -168,7 +199,10 @@ public final class LocalArtworkLoader {
         } finally {
             reader.release();
         }
-        if (Thread.currentThread().isInterrupted() || bytes == null || bytes.length > MAX_EMBEDDED_BYTES) return null;
+        if (Thread.currentThread().isInterrupted()) {
+            throw new java.io.InterruptedIOException("Artwork decode was cancelled.");
+        }
+        if (bytes == null || bytes.length > MAX_EMBEDDED_BYTES) return null;
         BitmapFactory.Options options = new BitmapFactory.Options();
         options.inJustDecodeBounds = true;
         BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
@@ -179,8 +213,20 @@ public final class LocalArtworkLoader {
         }
         options.inJustDecodeBounds = false;
         Bitmap decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
-        return decoded == null ? null : ThumbnailUtils.extractThumbnail(decoded, key.pixels, key.pixels,
-                ThumbnailUtils.OPTIONS_RECYCLE_INPUT);
+        return decoded == null ? null : fitThumbnail(decoded, key.pixels);
+    }
+
+    /** Bound thumbnail dimensions while preserving the complete embedded image.
+     * Only the replaced decoded bitmap is recycled; smaller images are left intact.
+     */
+    static Bitmap fitThumbnail(Bitmap decoded, int pixels) {
+        float scale = Math.min(1f, (float) pixels / Math.max(decoded.getWidth(), decoded.getHeight()));
+        if (scale == 1f) return decoded;
+        Bitmap thumbnail = Bitmap.createScaledBitmap(decoded,
+                Math.max(1, Math.round(decoded.getWidth() * scale)),
+                Math.max(1, Math.round(decoded.getHeight() * scale)), true);
+        if (thumbnail != decoded) decoded.recycle();
+        return thumbnail;
     }
 
     /** Adopt the library index generation so disk entries survive process restarts but expire on edits. */
@@ -200,7 +246,7 @@ public final class LocalArtworkLoader {
 
     private String diskKey(Key key) {
         String version = key.fileVersion.isBlank() ? Long.toString(libraryGeneration) : key.fileVersion;
-        String identity = key.root + "\n" + key.path + "\n" + key.pixels + "\n" + version;
+        String identity = "fit-v1\n" + key.root + "\n" + key.path + "\n" + key.pixels + "\n" + version;
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256")
                     .digest(identity.getBytes(StandardCharsets.UTF_8));
@@ -254,19 +300,24 @@ public final class LocalArtworkLoader {
         }
     }
 
-    private void complete(Key key, Request request, Bitmap bitmap) {
+    private void complete(Key key, Request request, Bitmap bitmap, boolean cacheable, boolean retryable) {
         if (pending.get(key) != request) return;
         pending.remove(key);
         if (key.revision != revision || !key.root.equals(String.valueOf(preferences.getLibraryRoot()))) return;
-        cache.put(key, new Cover(bitmap));
+        if (cacheable) cache.put(key, new Cover(bitmap, 0));
+        else if (retryable) cache.put(key, new Cover(bitmap,
+                SystemClock.uptimeMillis() + TRANSIENT_RETRY_MILLIS));
         for (WeakReference<ImageView> target : request.targets) {
             ImageView view = target.get();
-            if (view != null && key.equals(view.getTag())) show(view, bitmap);
+            if (view != null && key.equals(view.getTag())) {
+                show(view, bitmap);
+                if (!cacheable && !retryable) view.setTag(null);
+            }
         }
     }
 
     private static void show(ImageView view, Bitmap bitmap) {
-        if (bitmap == null) view.setImageResource(R.mipmap.ic_launcher);
+        if (bitmap == null) view.setImageResource(R.drawable.ic_album_placeholder);
         else view.setImageBitmap(bitmap);
     }
 
