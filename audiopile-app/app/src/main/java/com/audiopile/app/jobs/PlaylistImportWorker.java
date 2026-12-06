@@ -19,6 +19,7 @@ import com.audiopile.app.R;
 import com.audiopile.app.data.catalog.CatalogStore;
 import com.audiopile.app.data.catalog.CatalogStores;
 import com.audiopile.app.data.storage.ImportLibrary;
+import com.audiopile.app.data.storage.ImportMetricReports;
 import com.audiopile.app.data.storage.LibraryFiles;
 import com.audiopile.app.data.storage.LibraryPreferences;
 import com.audiopile.app.importing.Playlist;
@@ -66,7 +67,8 @@ public final class PlaylistImportWorker extends Worker {
         if (preferences.getLibraryRoot() == null) return Result.retry();
         String url = getInputData().getString("url");
         if (url == null || url.isBlank()) return Result.failure();
-        ImportMetrics metrics = new ImportMetrics(getId().toString());
+        ImportMetrics metrics = new ImportMetrics(getId().toString(),
+                event -> android.util.Log.d("AudiopileMetrics", event.toString()));
         try {
             Playlist playlist = new Playlist(url);
             String savedType = getInputData().getString("playlist_type");
@@ -76,17 +78,26 @@ public final class PlaylistImportWorker extends Worker {
             progress = new ImportWorkflow.Progress("reading_playlist", "", 0, 0, 0, 0, 0, "", 0, 0);
             setForegroundAsync(foreground()).get();
             LibraryFiles files = new LibraryFiles(context, preferences.getLibraryRoot());
+            if (preferences.getBackend() == CatalogStores.Backend.SQLITE) {
+                var refreshed = metrics.measure("catalog_reconcile",
+                        () -> com.audiopile.app.data.catalog.DriveCatalogRefresh.refresh(
+                                context, preferences.getLibraryRoot(), preferences.getBackend()));
+                if (refreshed == com.audiopile.app.data.catalog.DriveCatalogRefresh.Outcome.INVALID_DRIVE_CATALOG) {
+                    return Result.failure(data("failed").putString(
+                            "error_code", ImportFailure.Code.DRIVE_CATALOG_INVALID.value()).build());
+                }
+            }
             SongRetryHandler.Cancellation cancellation = () -> {
                 if (isStopped() || Thread.currentThread().isInterrupted()) throw new InterruptedException();
             };
-            try (CatalogStore store = CatalogStores.open(
-                    context, preferences.getLibraryRoot(), preferences.getBackend(), files);
+            try (CatalogStore store = metrics.measure("catalog_open", () -> CatalogStores.open(
+                    context, preferences.getLibraryRoot(), preferences.getBackend(), files));
                  NewPipeDownloader.Group audio = new NewPipeDownloader.Group(
                          new java.io.File(context.getCacheDir(), "audiopile-import"),
-                         metrics.runId(), audioSettings, cancellation)) {
+                         metrics.runId(), audioSettings, cancellation, metrics)) {
                 downloader = audio;
-                ImportLibrary library = new ImportLibrary(files,
-                        ((AudiopileApplication) context).getPlaylistRepository());
+                ImportLibrary library = metrics.measure("library_open", () -> new ImportLibrary(files,
+                        ((AudiopileApplication) context).getPlaylistRepository(), metrics));
                 ImportWorkflow workflow = new ImportWorkflow(store,
                         ((AudiopileApplication) context).createPlaylistImporters(audio::readPlaylist), audio,
                         parallelLimit, library, new SongRetryHandler(), cancellation, this::update, metrics);
@@ -100,6 +111,13 @@ public final class PlaylistImportWorker extends Worker {
             } finally {
                 downloader = null;
             }
+        } catch (CatalogStores.PortableCatalogConflictException conflict) {
+            ImportFailure.Code code = switch (conflict.conflict()) {
+                case INVALID_CSV -> ImportFailure.Code.DRIVE_CATALOG_INVALID;
+                case EXTERNAL_CHANGE -> ImportFailure.Code.DRIVE_CATALOG_CHANGED;
+                case DIVERGED -> ImportFailure.Code.DRIVE_CATALOG_CONFLICT;
+            };
+            return Result.failure(data("failed").putString("error_code", code.value()).build());
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
             return Result.failure(data("cancelled").build());
@@ -114,6 +132,15 @@ public final class PlaylistImportWorker extends Worker {
                     + ", cause=" + cause.getClass().getSimpleName());
             return Result.failure(data("failed")
                     .putString("error_code", failure.code().value()).build());
+        } finally {
+            ImportMetrics.Snapshot snapshot = metrics.snapshot();
+            try {
+                android.util.Log.i("AudiopileMetrics", ImportMetricReports.render(snapshot));
+                ImportMetricReports.save(new java.io.File(context.getCacheDir(), "import-metrics"), snapshot);
+            } catch (java.io.IOException | RuntimeException diagnosticFailure) {
+                android.util.Log.w("AudiopileMetrics", "Report unavailable: "
+                        + diagnosticFailure.getClass().getSimpleName());
+            }
         }
     }
 

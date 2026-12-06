@@ -26,15 +26,19 @@
                     android:layout_weight="1" android:clipToPadding="false" android:paddingBottom="88dp" />
             </LinearLayout>
             <com.google.android.material.floatingactionbutton.FloatingActionButton android:id="@+id/add_download_button"
+                android:stateListAnimator="@animator/interaction_press"
                 android:layout_width="wrap_content" android:layout_height="wrap_content"
                 android:layout_gravity="bottom|end" android:layout_margin="20dp"
                 android:contentDescription="@string/add_download" app:srcCompat="@drawable/ic_add"
                 app:backgroundTint="@color/audiopile_primary" app:tint="@color/audiopile_on_primary"
                 app:shapeAppearanceOverlay="@style/ShapeAppearanceOverlay.Audiopile.Circle" />
         </androidx.coordinatorlayout.widget.CoordinatorLayout>
-        <androidx.core.widget.NestedScrollView android:id="@+id/playlists_content"
+        <androidx.swiperefreshlayout.widget.SwipeRefreshLayout android:id="@+id/playlists_content"
             android:layout_width="match_parent" android:layout_height="0dp"
-            android:layout_weight="1" android:fillViewport="true">
+            android:layout_weight="1">
+        <androidx.core.widget.NestedScrollView android:id="@+id/playlist_scroll"
+            android:layout_width="match_parent" android:layout_height="match_parent"
+            android:fillViewport="true">
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingBottom="24dp">
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/playlist_source_bar"
@@ -50,12 +54,14 @@
                             android:text="@string/local_playlists"
                             app:icon="@drawable/ic_arrow_drop_down" app:iconGravity="textEnd" />
                         <Space android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
+                        <androidx.appcompat.widget.AppCompatImageButton android:id="@+id/new_playlist_button"
+                            style="@style/Widget.Audiopile.IconButton"
+                            android:contentDescription="@string/new_playlist"
+                            app:srcCompat="@drawable/ic_add" />
                         <androidx.appcompat.widget.AppCompatImageButton android:id="@+id/sync_playlists_button"
-                            android:layout_width="48dp" android:layout_height="48dp" android:layout_marginStart="12dp"
-                            android:background="@drawable/bg_icon_button"
-                            android:foreground="?attr/selectableItemBackgroundBorderless" android:padding="12dp"
+                            style="@style/Widget.Audiopile.IconButton" android:layout_marginStart="12dp"
                             android:contentDescription="@string/sync_remote_playlists"
-                            app:srcCompat="@drawable/ic_sync" app:tint="@color/audiopile_on_surface" />
+                            app:srcCompat="@drawable/ic_sync" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
@@ -77,9 +83,29 @@
                 <androidx.recyclerview.widget.RecyclerView android:id="@+id/playlist_list" android:layout_width="match_parent" android:layout_height="wrap_content" android:clipToPadding="false" android:nestedScrollingEnabled="false" android:paddingHorizontal="16dp" android:paddingBottom="24dp" />
             </LinearLayout>
         </androidx.core.widget.NestedScrollView>
+        </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
         <LinearLayout android:id="@+id/all_songs_content"
             android:layout_width="match_parent" android:layout_height="0dp"
             android:layout_weight="1" android:orientation="vertical" android:visibility="gone">
+            <HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:scrollbars="none" android:fillViewport="true" android:clipToPadding="false"
+                android:paddingHorizontal="20dp" android:layout_marginTop="8dp">
+                <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:orientation="horizontal" android:gravity="center_vertical">
+                    <com.google.android.material.button.MaterialButton android:id="@+id/artists_button"
+                        style="@style/Widget.Audiopile.Button.Outlined"
+                        android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:text="@string/artists" />
+                    <com.google.android.material.button.MaterialButton android:id="@+id/albums_button"
+                        style="@style/Widget.Audiopile.Button.Outlined"
+                        android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp" android:text="@string/albums" />
+                    <com.google.android.material.button.MaterialButton android:id="@+id/genres_button"
+                        style="@style/Widget.Audiopile.Button.Outlined"
+                        android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp" android:text="@string/genres" />
+                </LinearLayout>
+            </HorizontalScrollView>
             <include android:id="@+id/all_songs_library" layout="@layout/content_library_songs"
                 android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
         </LinearLayout>

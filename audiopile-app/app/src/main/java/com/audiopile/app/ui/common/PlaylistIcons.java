@@ -6,7 +6,7 @@ import androidx.annotation.StringRes;
 import com.audiopile.app.R;
 import com.audiopile.app.importing.PlaylistType;
 
-/** Maps persisted provider types to the same circular badges in playlist lists and headers. */
+/** Maps persisted provider types to the same logos in playlist lists and headers. */
 public final class PlaylistIcons {
     private PlaylistIcons() {}
 

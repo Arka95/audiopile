@@ -139,6 +139,69 @@ public class CsvCatalogStoreTest {
         }
     }
 
+    @Test public void songDeletionIsDurableAndFailedWritesKeepTheCheckpoint() throws Exception {
+        Map<String, String> disk = new HashMap<>();
+        try (CsvCatalogStore store = new CsvCatalogStore(files(disk, false))) {
+            store.putPlaylist(new CatalogPlaylist("source", "Name", "", true, 1, 0));
+            store.putSong(CatalogSong.pending("one", "source",
+                    new RemoteTrack("ID", "Title", "Artist", "", 1, 120, "")));
+        }
+        try (CsvCatalogStore store = new CsvCatalogStore(files(disk, true))) {
+            assertThrows(IOException.class, () -> store.deleteSong("one"));
+            assertEquals(1, store.songs("source").size());
+        }
+        try (CsvCatalogStore store = new CsvCatalogStore(files(disk, false))) {
+            store.deleteSong("one");
+        }
+        try (CsvCatalogStore store = new CsvCatalogStore(files(disk, false))) {
+            assertTrue(store.songs("source").isEmpty());
+            assertNotNull(store.playlist("source"));
+        }
+    }
+
+    @Test public void failedSnapshotReplacementRestoresPortableMembershipAndKeepsMemoryUnchanged() throws Exception {
+        Map<String, String> disk = new HashMap<>();
+        CatalogPlaylist original = new CatalogPlaylist("source", "Original", "", true, 1, 0);
+        CatalogSong originalSong = CatalogSong.pending("one", "source",
+                new RemoteTrack("ID", "Title", "Artist", "", 1, 120, ""));
+        try (CatalogStore store = new CsvCatalogStore(files(disk, false))) {
+            store.putPlaylist(original);
+            store.putSong(originalSong);
+        }
+        CsvCatalogStore.Files failing = new CsvCatalogStore.Files() {
+            @Override public String read(String name) { return disk.getOrDefault(name, ""); }
+            @Override public void write(String name, String text) throws IOException {
+                if (name.equals(CsvCatalogStore.PLAYLIST_FILE)) throw new IOException("Full disk");
+                disk.put(name, text);
+            }
+        };
+        try (CatalogStore store = new CsvCatalogStore(failing)) {
+            assertThrows(IOException.class, () -> store.replacePlaylist(
+                    new CatalogPlaylist("source", "Changed", "", true, 0, 0), List.of()));
+            assertEquals(original, store.playlist("source"));
+            assertEquals(List.of(originalSong), store.songs("source"));
+        }
+        try (CatalogStore reopened = new CsvCatalogStore(files(disk, false))) {
+            assertEquals(original, reopened.playlist("source"));
+            assertEquals(List.of(originalSong), reopened.songs("source"));
+        }
+    }
+
+    @Test public void invalidReplacementAttributionCannotOverwriteAnotherPlaylistsRows() throws Exception {
+        Map<String, String> disk = new HashMap<>();
+        try (CatalogStore store = new CsvCatalogStore(files(disk, false))) {
+            var source = new CatalogPlaylist("source", "Source", "", true, 0, 0);
+            store.putPlaylist(source);
+            store.putPlaylist(new CatalogPlaylist("other", "Other", "", true, 1, 0));
+            CatalogSong other = CatalogSong.pending("shared-key", "other",
+                    new RemoteTrack("ID", "Title", "Artist", "", 1, 120, ""));
+            store.putSong(other);
+            assertThrows(IOException.class, () -> store.replacePlaylist(source, List.of(other)));
+            assertEquals(List.of(other), store.songs("other"));
+            assertTrue(store.songs("source").isEmpty());
+        }
+    }
+
     private static CsvCatalogStore.Files files(Map<String, String> content, boolean failWrites) {
         return new CsvCatalogStore.Files() {
             public String read(String name) { return content.getOrDefault(name, ""); }

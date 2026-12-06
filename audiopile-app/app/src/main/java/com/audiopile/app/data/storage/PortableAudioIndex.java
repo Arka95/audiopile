@@ -105,6 +105,7 @@ public final class PortableAudioIndex {
         if (!playlistPath.regionMatches(true, 0, "../Music/", 0, "../Music/".length())) {
             throw new IOException("The deleted song is outside Music.");
         }
+
         String path = playlistPath.substring("../Music/".length());
         validate(path);
         try {
@@ -119,6 +120,31 @@ public final class PortableAudioIndex {
             return retained.toString(2);
         } catch (JSONException exception) {
             throw new IOException("The download tracker cannot be updated.", exception);
+        }
+    }
+
+    /** Recover all source identities attributed to a file before its tracker records are removed.
+     * Both current and legacy tracker snapshots can supply IDs when catalog membership is gone.
+     */
+    static List<RemoteTrack> tracksAtPath(String text, String playlistPath) throws IOException {
+        if (!playlistPath.regionMatches(true, 0, "../Music/", 0, "../Music/".length())) {
+            throw new IOException("The deleted song is outside Music.");
+        }
+        String path = playlistPath.substring("../Music/".length());
+        validate(path);
+        List<RemoteTrack> tracks = new ArrayList<>();
+        try {
+            JSONArray records = new JSONArray(text);
+            for (int index = 0; index < records.length(); index++) {
+                JSONObject record = records.getJSONObject(index);
+                if (!SongDeletion.pathKey(record.getString("path")).equals(SongDeletion.pathKey(path))) continue;
+                JSONObject song = record.getJSONObject("song");
+                tracks.add(new RemoteTrack(song.optString("song_id"), song.optString("title"),
+                        song.optString("artist"), song.optString("album"), 0, -1, ""));
+            }
+            return tracks;
+        } catch (JSONException exception) {
+            throw new IOException("The download tracker cannot be read.", exception);
         }
     }
 

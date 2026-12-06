@@ -5,6 +5,7 @@ import com.audiopile.app.importing.AudioCandidate;
 import com.audiopile.app.importing.AudioMatching;
 import com.audiopile.app.importing.ImportFailure;
 import com.audiopile.app.importing.ImportIds;
+import com.audiopile.app.importing.ImportMetrics;
 import com.audiopile.app.importing.ImportWorkflow;
 import com.audiopile.app.importing.Playlist;
 import com.audiopile.app.importing.RemotePlaylist;
@@ -78,11 +79,23 @@ public final class NewPipeDownloader implements ImportWorkflow.Downloader {
         private final AtomicBoolean cancelled = new AtomicBoolean();
         private final AtomicInteger active = new AtomicInteger();
         private final AtomicInteger peak = new AtomicInteger();
+        private final ImportMetrics metrics;
 
         public Group(File parent, String runId, AudioSettings settings, SongRetryHandler.Cancellation stop) {
             this(parent, runId, settings, stop, new NewPipeClient(),
                     url -> (java.net.HttpURLConnection) java.net.URI.create(url).toURL().openConnection(),
                     M4aAudioContainer::prepare);
+        }
+
+        public Group(File parent, String runId, AudioSettings settings, SongRetryHandler.Cancellation stop,
+                     ImportMetrics metrics) {
+            this(parent, runId, settings, stop, new NewPipeClient(),
+                    url -> (java.net.HttpURLConnection) java.net.URI.create(url).toURL().openConnection(),
+                    M4aAudioContainer::prepare, BitmapArtwork::normalize, metrics);
+        }
+
+        private <T> T measure(String stage, ImportMetrics.Operation<T> operation) throws Exception {
+            return metrics == null ? operation.run() : metrics.measure(stage, operation);
         }
 
         Group(File parent, String runId, AudioSettings settings, SongRetryHandler.Cancellation stop,
@@ -93,6 +106,12 @@ public final class NewPipeDownloader implements ImportWorkflow.Downloader {
         Group(File parent, String runId, AudioSettings settings, SongRetryHandler.Cancellation stop,
                 Extractor extractor, HttpAudioTransfer.Connections connections, ContainerPreparer containers,
                 ArtworkLoader.Normalizer images) {
+            this(parent, runId, settings, stop, extractor, connections, containers, images, null);
+        }
+
+        Group(File parent, String runId, AudioSettings settings, SongRetryHandler.Cancellation stop,
+                Extractor extractor, HttpAudioTransfer.Connections connections, ContainerPreparer containers,
+                ArtworkLoader.Normalizer images, ImportMetrics metrics) {
             this.parent = parent;
             this.runId = runId;
             this.settings = settings;
@@ -102,6 +121,7 @@ public final class NewPipeDownloader implements ImportWorkflow.Downloader {
             this.containers = containers;
             this.images = images;
             this.artworkCache = new ArtworkLoader.Cache(parent);
+            this.metrics = metrics;
         }
 
         private NewPipeDownloader child(SongRetryHandler.Cancellation stop, IntConsumer progress)
@@ -172,7 +192,8 @@ public final class NewPipeDownloader implements ImportWorkflow.Downloader {
                     // Other providers' song pages require metadata-based YouTube matching.
                 }
             }
-            List<AudioCandidate> candidates = group.extractor.search(AudioMatching.query(track, variant), this::check);
+            List<AudioCandidate> candidates = group.measure("source_search",
+                    () -> group.extractor.search(AudioMatching.query(track, variant), this::check));
             if (variant == 0 && candidates.size() > 1) candidates = candidates.subList(0, 1);
             AudioCandidate found = AudioMatching.choose(track, candidates, variant, normalized);
             if (found == null) throw new ImportFailure(ImportFailure.Code.NO_MATCH, -1, "No matching recording was found.");
@@ -195,7 +216,8 @@ public final class NewPipeDownloader implements ImportWorkflow.Downloader {
             completed = false;
             invalid = null;
             if (selected == null) {
-                List<AudioFormat.Stream> streams = group.extractor.streams(canonical, this::check);
+                List<AudioFormat.Stream> streams = group.measure("source_streams",
+                        () -> group.extractor.streams(canonical, this::check));
                 try { selected = group.settings.format().select(streams, group.settings.bitrateKbps()); }
                 catch (IllegalArgumentException missing) {
                     throw ImportFailure.sourceUnavailable("The selected source audio format is unavailable.");
@@ -204,13 +226,22 @@ public final class NewPipeDownloader implements ImportWorkflow.Downloader {
             Files.createDirectories(root.toPath());
             if (output == null) output = new File(root, filename(track, canonical, selected.format()));
             try {
-                transfer.download(selected.url(), output, !fresh, progress);
+                group.measure("audio_transfer", () -> {
+                    transfer.download(selected.url(), output, !fresh, progress);
+                    return null;
+                });
                 check();
                 try {
-                    group.containers.prepare(output, selected.format(), this::check);
+                    group.measure("container_prepare", () -> {
+                        group.containers.prepare(output, selected.format(), this::check);
+                        return null;
+                    });
                     byte[] cover = artworkEnabled() && selected.format() == AudioFormat.M4A
-                            ? artwork.load(track) : null;
-                    AudioMetadata.write(output, track, canonical, cover);
+                            ? group.measure("artwork_load", () -> artwork.load(track)) : null;
+                    group.measure("audio_tag", () -> {
+                        AudioMetadata.write(output, track, canonical, cover);
+                        return null;
+                    });
                 }
                 catch (AudioMetadata.InvalidAudioException malformed) {
                     throw new ImportFailure(ImportFailure.Code.INVALID_SOURCE, -1, "The source audio could not be verified.");
@@ -229,7 +260,7 @@ public final class NewPipeDownloader implements ImportWorkflow.Downloader {
      * Existing recordings use this same owned loader for metadata-only enrichment.
      */
     @Override public synchronized byte[] artwork(RemoteTrack track) throws Exception {
-        return artworkEnabled() ? run(() -> artwork.load(track)) : null;
+        return artworkEnabled() ? run(() -> group.measure("artwork_load", () -> artwork.load(track))) : null;
     }
 
     @Override public boolean artworkEnabled() { return group.settings.downloadArtwork(); }

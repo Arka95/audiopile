@@ -10,6 +10,7 @@ import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
 
 import com.audiopile.app.AudiopileApplication;
+import com.audiopile.app.R;
 import com.audiopile.app.data.model.PlaylistSummary;
 import com.audiopile.app.data.storage.PlaylistRepository;
 import com.audiopile.app.data.storage.StorageException;
@@ -114,21 +115,42 @@ public final class MainViewModel extends AndroidViewModel {
      * The one-shot result prevents screen recreation from submitting the same refresh again.
      */
     public void refreshRemotePlaylists() {
-        if (preparingSync) return;
+        if (preparingSync || !showingRemotePlaylists) return;
         preparingSync = true;
         syncRequests.setValue(new Event<>(UiState.loading(List.of())));
         executor.execute(() -> {
             UiState<List<Playlist>> result;
+            boolean reloadList = false;
             try {
+                AudiopileApplication app = getApplication();
+                var driveOutcome = app.refreshDriveCatalog();
+                if (driveOutcome
+                        == com.audiopile.app.data.catalog.DriveCatalogRefresh.Outcome.SKIPPED_ACTIVE_IMPORTS) {
+                    throw new StorageException(getApplication().getString(R.string.drive_catalog_skipped));
+                }
+                if (driveOutcome
+                        == com.audiopile.app.data.catalog.DriveCatalogRefresh.Outcome.INVALID_DRIVE_CATALOG) {
+                    throw new StorageException(getApplication().getString(R.string.drive_catalog_invalid));
+                }
+                if (driveOutcome
+                        == com.audiopile.app.data.catalog.DriveCatalogRefresh.Outcome.CONFLICTING_CATALOGS) {
+                    throw new StorageException(getApplication().getString(R.string.drive_catalog_conflict));
+                }
+                reloadList = driveOutcome
+                        == com.audiopile.app.data.catalog.DriveCatalogRefresh.Outcome.LOADED_DRIVE_CATALOG;
                 List<String> urls = remoteRepository.loadPlaylistSummaries().stream()
                         .map(summary -> summary.getRemotePlaylist().url()).toList();
                 result = UiState.success(importers.fromText(urls));
             } catch (StorageException exception) {
                 result = UiState.error(List.of(), exception.getMessage());
+            } catch (java.io.IOException exception) {
+                result = UiState.error(List.of(), exception.getMessage());
             }
             UiState<List<Playlist>> completed = result;
+            boolean reload = reloadList;
             mainExecutor.execute(() -> {
                 preparingSync = false;
+                if (reload) refresh();
                 syncRequests.setValue(new Event<>(completed));
             });
         });

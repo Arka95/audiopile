@@ -110,6 +110,40 @@ public final class CsvCatalogStore implements CatalogStore {
         songs.putAll(updatedSongs);
     }
 
+    /** Persist one replacement snapshot with two bulk writes instead of rewriting per song.
+     * Failed metadata writes restore the previous song file before advancing in-memory state.
+     */
+    @Override public synchronized void replacePlaylist(CatalogPlaylist playlist, List<CatalogSong> replacement)
+            throws IOException {
+        Map<String, CatalogPlaylist> updatedPlaylists = new LinkedHashMap<>(playlists);
+        Map<String, CatalogSong> updatedSongs = new LinkedHashMap<>(songs);
+        updatedPlaylists.put(playlist.url(), playlist);
+        updatedSongs.values().removeIf(song -> song.playlistUrl().equals(playlist.url()));
+        for (CatalogSong song : replacement) {
+            if (!song.playlistUrl().equals(playlist.url())
+                    || updatedSongs.putIfAbsent(song.key(), song) != null) {
+                throw new IOException("Invalid replacement song attribution or duplicate identity.");
+            }
+        }
+        writeSongs(updatedSongs, updatedPlaylists);
+        try {
+            List<Map<String, String>> rows = new ArrayList<>();
+            for (CatalogPlaylist item : updatedPlaylists.values()) rows.add(CatalogColumns.row(item));
+            files.write(PLAYLIST_FILE, CsvCodec.write(CatalogColumns.PLAYLISTS, rows));
+        } catch (IOException | RuntimeException failure) {
+            try {
+                writeSongs(songs, playlists);
+            } catch (IOException | RuntimeException recovery) {
+                failure.addSuppressed(recovery);
+            }
+            throw failure;
+        }
+        playlists.clear();
+        playlists.putAll(updatedPlaylists);
+        songs.clear();
+        songs.putAll(updatedSongs);
+    }
+
     @Override public synchronized Map<String, Integer> songCounts() {
         Map<String, Integer> counts = new LinkedHashMap<>();
         for (CatalogSong song : songs.values()) counts.merge(song.playlistUrl(), 1, Integer::sum);
@@ -135,6 +169,15 @@ public final class CsvCatalogStore implements CatalogStore {
             }
         }
         return null;
+    }
+
+    @Override public synchronized void deleteSong(String key) throws IOException {
+        if (!songs.containsKey(key)) return;
+        Map<String, CatalogSong> updated = new LinkedHashMap<>(songs);
+        updated.remove(key);
+        writeSongs(updated, playlists);
+        songs.clear();
+        songs.putAll(updated);
     }
 
     /** Copy a complete catalog into the portable two-file representation.

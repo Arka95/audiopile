@@ -6,5 +6,5 @@
     <color name="player_foreground">#FFFFFF</color>
     <color name="player_secondary">#B3B3B3</color>
     <color name="player_track">#535353</color>
-    <color name="player_accent">#1ED760</color>
+    <color name="player_accent">@color/audiopile_accent</color>
 </resources>

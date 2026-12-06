@@ -43,9 +43,11 @@ internet access; notification permission enables visible background progress.
 
 **Local Playlists** displays editable M3U/M3U8 files. **Remote Playlists**
 displays imported catalog entries, including songs that have not downloaded.
-Sync refreshes the source and appends additions while retaining local playlist
-edits. Finish or cancel active downloads before editing playlists or changing
-the library location.
+Remote Sync first unions the library CSVs with the database, then refreshes the
+sources and downloads new songs. Import creates an independent local copy once;
+later syncs leave local playlists untouched. Deleted audio can be excluded from
+future downloads in `data\blacklisted.csv`. Finish or cancel active downloads
+before editing playlists or changing the library location.
 
 ```text
 Audiopile/

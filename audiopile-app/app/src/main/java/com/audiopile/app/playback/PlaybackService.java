@@ -1,6 +1,7 @@
 package com.audiopile.app.playback;
 
 import android.app.PendingIntent;
+import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
@@ -9,16 +10,22 @@ import androidx.annotation.Nullable;
 import androidx.annotation.OptIn;
 import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.C;
+import androidx.media3.common.audio.AudioProcessor;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.DefaultDataSource;
 import androidx.media3.datasource.ResolvingDataSource;
+import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.audio.AudioSink;
+import androidx.media3.exoplayer.audio.DefaultAudioSink;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.session.MediaSession;
 import androidx.media3.session.MediaSessionService;
 import androidx.media3.session.MediaConstants;
 
 import com.audiopile.app.AudiopileApplication;
+import com.audiopile.app.audio.eq.EqualizerAudioProcessor;
+import com.audiopile.app.audio.eq.EqualizerController;
 import com.audiopile.app.data.storage.LibraryPreferences;
 import com.audiopile.app.data.storage.StorageException;
 import com.audiopile.app.ui.playback.NowPlayingActivity;
@@ -53,7 +60,7 @@ public final class PlaybackService extends MediaSessionService {
                 throw new IOException("The local audio file is unavailable.", unavailable);
             }
         });
-        ExoPlayer player = new ExoPlayer.Builder(this)
+        ExoPlayer player = new ExoPlayer.Builder(this, equalizedRenderers(application.getEqualizer()))
                 .setMediaSourceFactory(new DefaultMediaSourceFactory(sources))
                 .setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
                         .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
@@ -67,6 +74,22 @@ public final class PlaybackService extends MediaSessionService {
         controls.putBoolean(MediaConstants.EXTRAS_KEY_SLOT_RESERVATION_SEEK_TO_NEXT, true);
         session = new MediaSession.Builder(this, player).setSessionActivity(openPlayer)
                 .setSessionExtras(controls).build();
+    }
+
+    /** Renderers whose audio sink runs the Audiopile equalizer chain before PCM reaches AudioTrack.
+     * The processor reads the controller's active snapshot, so EQ edits apply without rebuilding the player.
+     */
+    private DefaultRenderersFactory equalizedRenderers(EqualizerController equalizer) {
+        return new DefaultRenderersFactory(this) {
+            @Override protected AudioSink buildAudioSink(Context context, boolean enableFloatOutput,
+                                                         boolean enableAudioTrackPlaybackParams) {
+                return new DefaultAudioSink.Builder(context)
+                        .setEnableFloatOutput(enableFloatOutput)
+                        .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                        .setAudioProcessors(new AudioProcessor[] {new EqualizerAudioProcessor(equalizer::active)})
+                        .build();
+            }
+        };
     }
 
     @Nullable @Override public MediaSession onGetSession(MediaSession.ControllerInfo controller) {

@@ -53,14 +53,6 @@ public record CatalogSong(
                 returnCode, attemptRunId, attempts, true, sourceProfile);
     }
 
-    /** Retain source membership while clearing a deliberately deleted local download.
-     * A later explicit sync can download and publish this occurrence again.
-     */
-    public CatalogSong withoutAudio() {
-        return new CatalogSong(key, playlistUrl, track, youtubeUrl, "", PENDING, "", -1,
-                "", 0, false, sourceProfile);
-    }
-
     /** Refresh artwork references without resetting the saved audio or recovery checkpoint.
      * Empty source fields retain previously discovered artwork for this same occurrence.
      */

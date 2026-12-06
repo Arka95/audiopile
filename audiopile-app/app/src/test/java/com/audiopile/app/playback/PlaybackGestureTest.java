@@ -18,6 +18,17 @@ public class PlaybackGestureTest {
         assertEquals(-1, gesture().volumeAt(230, 155));
     }
 
+    @Test public void artworkFollowsOnlyHorizontalDragsAndArmsAtTheSwipeThreshold() {
+        var drag = gesture();
+        assertEquals(0f, drag.horizontalOffset(155, 152), 0f);
+        assertEquals(-40f, drag.horizontalOffset(110, 150), 0f);
+        assertFalse(drag.pastSwipeThreshold(110, 150));
+        assertTrue(drag.pastSwipeThreshold(80, 150));
+        var vertical = gesture();
+        vertical.volumeAt(150, 100);
+        assertEquals(0f, vertical.horizontalOffset(250, 100), 0f);
+    }
+
     @Test public void verticalDistanceControlsPreciseVolumeStepsAndSupportsReversing() {
         var drag = gesture();
         assertEquals(6, drag.volumeAt(150, 130));

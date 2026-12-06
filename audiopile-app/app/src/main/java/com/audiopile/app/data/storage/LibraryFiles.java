@@ -41,9 +41,19 @@ public final class LibraryFiles {
         cacheDirectory = context.getCacheDir();
         root = DocumentFile.fromTreeUri(context, rootUri);
         if (root == null || !root.exists() || !root.isDirectory() || !root.canWrite()) {
+            if (LibraryLocation.resolve(this.context, rootUri) == LibraryLocation.Kind.DISCONNECTED) {
+                throw new IOException(DISCONNECTED_MESSAGE);
+            }
             throw new IOException("Choose a writable Audiopile directory.");
         }
     }
+
+    public static final String DISCONNECTED_MESSAGE =
+            "The drive holding the Audiopile folder is not connected.";
+
+    public Context context() { return context; }
+
+    public Uri rootUri() { return rootUri; }
 
     /** Reuse case-insensitive existing folder names to keep desktop and Android roots interchangeable.
      * New libraries use the same Music/Playlists names already understood by the app.
@@ -110,6 +120,54 @@ public final class LibraryFiles {
         return readText(directory("Playlists"), name);
     }
 
+    /** Allocate a distinct filename for an initial local snapshot without modifying existing M3Us.
+     * Later remote syncs keep their saved snapshot marker and never call this boundary again.
+     */
+    public String unusedPlaylistName(String preferred) throws IOException {
+        DocumentFile playlists = directory("Playlists");
+        String candidate = preferred;
+        int suffix = 2;
+        while (child(playlists, candidate) != null || child(playlists, ".audiopile-previous-" + candidate) != null) {
+            candidate = preferred.substring(0, preferred.length() - 4) + " (" + suffix++ + ").m3u";
+        }
+        return candidate;
+    }
+
+    /** Resolve a prior publication by its saved URI or expected filename without rewriting it.
+     * A missing mapped document or an unreadable drive aborts publication rather than allocating a duplicate.
+     */
+    public String existingPlaylist(String documentUri, String name) throws IOException {
+        DocumentFile playlists = directory("Playlists");
+        if (!playlists.exists() || !playlists.canRead()) throw new IOException(DISCONNECTED_MESSAGE);
+        recoverPrevious(playlists, name);
+        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(
+                playlists.getUri(), DocumentsContract.getDocumentId(playlists.getUri()));
+        Uri candidate = null;
+        try (Cursor cursor = resolver.query(children, new String[]{
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME}, null, null, null)) {
+            if (cursor == null) throw new IOException("Unable to list library playlists.");
+            while (cursor.moveToNext()) {
+                Uri uri = DocumentsContract.buildDocumentUriUsingTree(
+                        playlists.getUri(), cursor.getString(0));
+                if (uri.toString().equals(documentUri)) {
+                    candidate = uri;
+                    break;
+                }
+                if (name.equalsIgnoreCase(cursor.getString(1))) candidate = uri;
+            }
+        }
+        if (candidate == null) {
+            if (!playlists.exists() || !playlists.canRead()) throw new IOException(DISCONNECTED_MESSAGE);
+            if (!documentUri.isBlank()) throw new IOException("The previously published playlist is unavailable.");
+            return "";
+        }
+        try (InputStream input = resolver.openInputStream(candidate)) {
+            if (input == null || input.read() < 0) throw new IOException("The published playlist is unreadable or empty.");
+        }
+        return candidate.toString();
+    }
+
     public String writePlaylist(String name, String text) throws IOException {
         DocumentFile directory = directory("Playlists");
         recoverPrevious(directory, name);
@@ -122,11 +180,37 @@ public final class LibraryFiles {
     }
 
     private String rememberPlaylistReplacement(String uri, String name) throws IOException {
+        return rememberPlaylistReplacement(uri, name, "");
+    }
+
+    /** Rename the document itself, retaining its bytes and recoverable URI aliases.
+     * A rejected provider rename restores the previous journal entry without removing files.
+     */
+    String renamePlaylist(DocumentFile document, String name) throws IOException {
+        String oldUri = document.getUri().toString();
+        String key = com.audiopile.app.importing.ImportIds.hash(rootUri + "\n" + oldUri);
+        String previous = replacementJournal().getString(key, null);
+        rememberPlaylistReplacement(oldUri, name, oldUri);
+        try {
+            if (!document.renameTo(name)) throw new IOException("The storage provider could not rename this playlist.");
+        } catch (IOException | RuntimeException exception) {
+            var edit = replacementJournal().edit();
+            if (previous == null) edit.remove(key); else edit.putString(key, previous);
+            if (!edit.commit()) exception.addSuppressed(new IOException("Unable to restore the rename journal."));
+            throw exception;
+        }
+        String updated = document.getUri().toString();
+        recordPlaylistReplacement(key, oldUri, updated);
+        return updated;
+    }
+
+    private String rememberPlaylistReplacement(String uri, String name, String updated) throws IOException {
         try {
             String key = com.audiopile.app.importing.ImportIds.hash(rootUri + "\n" + uri);
-            String value = new org.json.JSONObject().put("root", rootUri.toString())
-                    .put("uri", uri).put("name", name).toString();
-            if (!replacementJournal().edit().putString(key, value).commit()) {
+            var record = new org.json.JSONObject().put("root", rootUri.toString())
+                    .put("uri", uri).put("name", name);
+            if (!updated.isEmpty()) record.put("updated", updated);
+            if (!replacementJournal().edit().putString(key, record.toString()).commit()) {
                 throw new IOException("Unable to record playlist recovery.");
             }
             return key;
@@ -415,7 +499,40 @@ public final class LibraryFiles {
                 return file;
             }
         }
+        throw new IOException("The library document disappeared during lookup.");
+    }
+
+    static DocumentFile[] safeListFiles(DocumentFile directory) {
+        try {
+            return directory.listFiles();
+        } catch (SecurityException exception) {
+            return new DocumentFile[0];
+        }
+    }
+
+    static DocumentFile findChildIgnoreCase(ContentResolver resolver, DocumentFile parent, String name) {
+        try {
+            return findChild(resolver, parent, name);
+        } catch (IOException | IllegalArgumentException | UnsupportedOperationException unsupported) {
+            // Providers without child projections retain name-based lookup.
+        }
+        for (DocumentFile child : safeListFiles(parent)) {
+            if (child.getName() != null && child.getName().equalsIgnoreCase(name)) return child;
+        }
         return null;
+    }
+
+    static DocumentFile playlistChild(DocumentFile directory, String uri) {
+        for (DocumentFile file : safeListFiles(directory)) {
+            if (file.isFile() && isPlaylistFile(file.getName()) && file.getUri().toString().equals(uri)) return file;
+        }
+        return null;
+    }
+
+    static boolean isPlaylistFile(String name) {
+        if (name == null) return false;
+        String lower = name.toLowerCase(java.util.Locale.ROOT);
+        return lower.endsWith(".m3u") || lower.endsWith(".m3u8");
     }
 
     private static long copy(InputStream input, OutputStream output) throws IOException {

@@ -3,6 +3,7 @@ package com.audiopile.app;
 import android.app.Application;
 
 import com.audiopile.app.data.storage.LibraryPreferences;
+import com.audiopile.app.data.storage.LibraryAccess;
 import com.audiopile.app.data.storage.PlaylistRepository;
 import com.audiopile.app.data.storage.RemotePlaylistRepository;
 import com.audiopile.app.data.storage.LibraryFiles;
@@ -24,11 +25,13 @@ import com.audiopile.app.importing.providers.youtube.YouTubePlaylistImporter;
 
 public final class AudiopileApplication extends Application implements androidx.work.Configuration.Provider {
     private PlaylistRepository playlistRepository;
+    private LibraryAccess libraryAccess;
     private RemotePlaylistRepository remotePlaylistRepository;
     private PlaylistImporterRegistry playlistImporters;
     private PlaylistActions playlistActions;
     private com.audiopile.app.ui.common.LocalArtworkLoader songArtwork;
     private com.audiopile.app.playback.PlaybackConnection playback;
+    private com.audiopile.app.audio.eq.EqualizerController equalizer;
     private final java.util.concurrent.locks.ReentrantLock libraryConfigurationLock =
             new java.util.concurrent.locks.ReentrantLock();
 
@@ -36,11 +39,39 @@ public final class AudiopileApplication extends Application implements androidx.
         return libraryConfigurationLock;
     }
 
+    /** Union the phone catalog with the selected library's data folder before sync or after a root change.
+     * Skipped while imports are unfinished, because workers write the same SQLite catalog.
+     */
+    public com.audiopile.app.data.catalog.DriveCatalogRefresh.Outcome refreshDriveCatalog()
+            throws java.io.IOException {
+        LibraryPreferences preferences = new LibraryPreferences(this);
+        android.net.Uri root = preferences.getLibraryRoot();
+        if (root == null) return com.audiopile.app.data.catalog.DriveCatalogRefresh.Outcome.NOT_APPLICABLE;
+        boolean acquired;
+        try {
+            acquired = libraryConfigurationLock.tryLock(5, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new java.io.IOException("The drive catalog refresh was interrupted.", exception);
+        }
+        if (!acquired) return com.audiopile.app.data.catalog.DriveCatalogRefresh.Outcome.SKIPPED_ACTIVE_IMPORTS;
+        try {
+            if (!ImportJobs.pendingSources(this).isEmpty()) {
+                return com.audiopile.app.data.catalog.DriveCatalogRefresh.Outcome.SKIPPED_ACTIVE_IMPORTS;
+            }
+            return com.audiopile.app.data.catalog.DriveCatalogRefresh.refresh(this, root, preferences.getBackend());
+        } finally {
+            libraryConfigurationLock.unlock();
+        }
+    }
+
     @Override
     public void onCreate() {
         super.onCreate();
         LibraryPreferences preferences = new LibraryPreferences(this);
-        playlistRepository = new PlaylistRepository(this, preferences);
+        libraryAccess = new LibraryAccess(this, preferences, libraryConfigurationLock);
+        playlistRepository = new PlaylistRepository(
+                this, preferences, libraryConfigurationLock, this::refreshDriveCatalog);
         remotePlaylistRepository = new RemotePlaylistRepository(() -> {
             android.net.Uri root = preferences.getLibraryRoot();
             if (root == null) throw new java.io.IOException("Choose a library folder first.");
@@ -60,7 +91,21 @@ public final class AudiopileApplication extends Application implements androidx.
                             new LibraryFiles(AudiopileApplication.this, preferences.getLibraryRoot()));
                 }
             }
-        }, playlistRepository::deletePlaylist, new PlaylistActions.Jobs() {
+        }, new PlaylistActions.LocalFiles() {
+            @Override public com.audiopile.app.data.model.PlaylistDocument rename(String uri, String name)
+                    throws com.audiopile.app.data.storage.StorageException {
+                return playlistRepository.renamePlaylist(uri, name);
+            }
+
+            @Override public void delete(String uri) throws com.audiopile.app.data.storage.StorageException {
+                playlistRepository.deletePlaylist(uri);
+            }
+
+            @Override public void merge(String source, String target)
+                    throws com.audiopile.app.data.storage.StorageException {
+                playlistRepository.mergePlaylists(source, target);
+            }
+        }, new PlaylistActions.Jobs() {
             @Override public java.util.Set<String> activeSources() throws java.io.IOException {
                 return ImportJobs.pendingSources(AudiopileApplication.this);
             }
@@ -93,6 +138,8 @@ public final class AudiopileApplication extends Application implements androidx.
         return playlistRepository;
     }
 
+    public LibraryAccess getLibraryAccess() { return libraryAccess; }
+
     public PlaylistImporterRegistry getPlaylistImporters() {
         return playlistImporters;
     }
@@ -109,6 +156,12 @@ public final class AudiopileApplication extends Application implements androidx.
     public synchronized com.audiopile.app.playback.PlaybackConnection getPlayback() {
         if (playback == null) playback = new com.audiopile.app.playback.PlaybackConnection(this);
         return playback;
+    }
+
+    /** Lazily create the process-wide equalizer; must first be called on the main thread. */
+    public synchronized com.audiopile.app.audio.eq.EqualizerController getEqualizer() {
+        if (equalizer == null) equalizer = new com.audiopile.app.audio.eq.EqualizerController(this);
+        return equalizer;
     }
 
     @Override public void onTrimMemory(int level) {

@@ -52,8 +52,7 @@ public final class PlaylistPublication {
             if (matches != null && !matches.isEmpty()) {
                 int index = matches.removeFirst();
                 PlaylistEntry entry = result.get(index);
-                result.set(index, new PlaylistEntry(entry.getPath(), entry.getTitle(), entry.getArtist(),
-                        entry.getDurationSeconds(), song.key()));
+                result.set(index, entry.withImportKey(song.key()));
             } else {
                 RemoteTrack track = song.track();
                 result.add(new PlaylistEntry(song.localPath(), track.title(), track.artist(),
