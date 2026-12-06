@@ -143,7 +143,7 @@ public final class PlaylistActivity extends NavigationActivity implements SongAd
                 (com.google.android.material.appbar.AppBarLayout.OnOffsetChangedListener)
                         (bar, offset) -> headerExpanded = offset == 0);
         binding.playlistRefresh.setOnChildScrollUpCallback(
-                (parent, child) -> !headerExpanded || binding.songList.canScrollVertically(-1));
+                (parent, child) -> draggingSong || !headerExpanded || binding.songList.canScrollVertically(-1));
         playlistRefresh = new PlaylistRefreshControl(this, binding.playlistRefresh,
                 () -> remotePlaylistUrl != null, () -> {
                     if (remotePlaylistUrl != null) viewModel.loadRemote(remotePlaylistUrl);
@@ -234,7 +234,8 @@ public final class PlaylistActivity extends NavigationActivity implements SongAd
                 super.onSelectedChanged(holder, actionState);
                 if (holder != null && actionState == ItemTouchHelper.ACTION_STATE_DRAG) {
                     draggingSong = true;
-                    binding.songList.requestDisallowInterceptTouchEvent(true);
+                    // Calling this on RecyclerView itself cancels ItemTouchHelper's drag.
+                    binding.songList.getParent().requestDisallowInterceptTouchEvent(true);
                     TapFeedback.heavy(holder.itemView);
                     InteractionMotion.drag(holder.itemView, true);
                 }
@@ -246,7 +247,7 @@ public final class PlaylistActivity extends NavigationActivity implements SongAd
                     @androidx.annotation.NonNull RecyclerView.ViewHolder viewHolder) {
                 super.clearView(recyclerView, viewHolder);
                 draggingSong = false;
-                binding.songList.requestDisallowInterceptTouchEvent(false);
+                binding.songList.getParent().requestDisallowInterceptTouchEvent(false);
                 InteractionMotion.drag(viewHolder.itemView, false);
                 if (dragChangedOrder) {
                     dragChangedOrder = false;

@@ -159,7 +159,7 @@ public final class SongAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
             binding.albumArt.setVisibility(editable ? View.VISIBLE : View.GONE);
             if (editable) {
                 artwork.cancel(binding.albumArt);
-                binding.albumArt.setImageResource(R.mipmap.ic_launcher);
+                binding.albumArt.setImageResource(R.drawable.ic_album_placeholder);
                 if (itemView.isAttachedToWindow()) loadArtwork();
             }
         }

@@ -7,6 +7,8 @@ import android.view.View;
 import androidx.annotation.Nullable;
 import androidx.lifecycle.LifecycleOwner;
 import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.ConcatAdapter;
+import androidx.recyclerview.widget.RecyclerView;
 
 import com.audiopile.app.R;
 import com.audiopile.app.data.model.LibraryTrack;
@@ -58,15 +60,28 @@ public final class LibrarySongsContent {
                 });
         LinearLayoutManager layout = new LinearLayoutManager(binding.getRoot().getContext());
         binding.songList.setLayoutManager(layout);
-        binding.songList.setAdapter(adapter);
+        LibraryFolderAdapter folders = model.isFolderBrowsing()
+                ? new LibraryFolderAdapter(path -> {
+                    model.openFolder(path);
+                    binding.songList.scrollToPosition(0);
+                }) : null;
         var application = (com.audiopile.app.AudiopileApplication) binding.getRoot().getContext().getApplicationContext();
+        LibraryGroupAdapter groups = model.getGroupKind() == null ? null
+                : new LibraryGroupAdapter(model.getGroupKind(), application.getSongArtwork(), group -> {
+                    model.browseGroups(model.getGroupKind(), group.key());
+                    binding.songList.scrollToPosition(0);
+                });
+        RecyclerView.Adapter<?> prefix = folders != null ? folders : groups;
+        binding.songList.setAdapter(prefix == null ? adapter : new ConcatAdapter(prefix, adapter));
         application.getSongArtwork().observe(owner, adapter);
+        if (groups != null) application.getSongArtwork().observe(owner, groups);
         String[] playing = {null};
         Runnable mark = () -> {
             if (binding.songList.isShown()) adapter.setPlayingPath(playing[0]);
         };
         binding.songList.setTag(R.id.song_list, (Runnable) () -> {
             int index = adapter.indexOf(playing[0]);
+            if (index >= 0 && prefix != null) index += prefix.getItemCount();
             PlayingSongRows.focus(binding.songList, index);
         });
         new PlaybackObserver(owner, application.getPlayback(), player -> {
@@ -85,6 +100,11 @@ public final class LibrarySongsContent {
         model.getSelectedPaths().observe(owner, adapter::submitSelection);
         model.getTracks().observe(owner, state -> {
             List<LibraryTrack> tracks = state.getData() == null ? List.of() : state.getData();
+            if (!model.getQuery().equals(String.valueOf(binding.searchInput.getText()))) {
+                binding.searchInput.setText(model.getQuery());
+            }
+            if (folders != null) folders.submitList(model.getFolders());
+            if (groups != null) groups.submitList(model.getGroups());
             adapter.submitTracks(tracks);
             mark.run();
             renderState(binding, model, state, tracks.size());
@@ -95,16 +115,31 @@ public final class LibrarySongsContent {
                                     UiState<List<LibraryTrack>> state, int count) {
         boolean loading = state.getStatus() == UiState.Status.LOADING;
         boolean error = state.getStatus() == UiState.Status.ERROR;
-        boolean empty = count == 0 && !loading && state.getStatus() != UiState.Status.IDLE;
+        int folderCount = model.getFolders().size();
+        int groupCount = model.getGroups().size();
+        boolean groupIndex = model.getGroupKind() != null && model.getSelectedGroup() == null;
+        int rowCount = count + folderCount + groupCount;
+        boolean empty = rowCount == 0 && !loading && state.getStatus() != UiState.Status.IDLE;
         binding.progress.setVisibility(loading ? View.VISIBLE : View.INVISIBLE);
         binding.emptyState.setVisibility(empty ? View.VISIBLE : View.GONE);
-        binding.songList.setVisibility(count == 0 ? View.GONE : View.VISIBLE);
+        binding.songList.setVisibility(rowCount == 0 ? View.GONE : View.VISIBLE);
         binding.songCount.setVisibility(empty ? View.GONE : View.VISIBLE);
         var resources = binding.getRoot().getResources();
         binding.songCount.setText(error ? state.getMessage() : model.getQuery().isBlank()
                 ? resources.getQuantityString(R.plurals.songs, model.getTotalCount(), model.getTotalCount())
                 : resources.getString(R.string.filtered_song_count, count, model.getTotalCount()));
+        if (model.isFolderBrowsing() && !error) {
+            binding.songCount.setText(resources.getString(R.string.folder_contents_count,
+                    resources.getQuantityString(R.plurals.folders, folderCount, folderCount),
+                    binding.songCount.getText()));
+        }
+        if (groupIndex && !error) {
+            binding.songCount.setText(resources.getQuantityString(
+                    LibraryGroupAdapter.count(model.getGroupKind()), groupCount, groupCount));
+        }
         binding.emptyState.setText(error ? state.getMessage() : resources.getString(
-                model.getQuery().isBlank() ? R.string.no_library_songs : R.string.no_search_results));
+                !model.getQuery().isBlank() ? groupIndex ? R.string.no_matching_groups : R.string.no_search_results
+                        : model.isFolderBrowsing() ? R.string.no_folder_songs
+                        : model.getSelectedGroup() != null ? R.string.no_group_songs : R.string.no_library_songs));
     }
 }

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical">
+    <FrameLayout android:id="@+id/browse_header"
+        android:layout_width="match_parent" android:layout_height="wrap_content">
+        <com.audiopile.app.ui.common.MarqueeTextView android:id="@+id/browse_title"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:minHeight="48dp" android:gravity="center_vertical"
+            android:paddingStart="56dp" android:paddingEnd="20dp"
+            android:textAppearance="?attr/textAppearanceTitleLarge"
+            android:textColor="@color/audiopile_on_surface" />
+        <androidx.appcompat.widget.AppCompatImageButton android:id="@+id/back_button"
+            style="@style/Widget.Audiopile.BackOverlay" />
+    </FrameLayout>
+    <include android:id="@+id/library_songs" layout="@layout/content_library_songs"
+        android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
+</LinearLayout>

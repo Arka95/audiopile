@@ -4,7 +4,6 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.media.MediaMetadataRetriever;
-import android.media.ThumbnailUtils;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -103,7 +102,8 @@ public final class LocalArtworkLoader {
     private void load(ImageView view, String path, String fileVersion, int sizeDp) {
         var root = preferences.getLibraryRoot();
         int pixels = Math.max(1, Math.min(768, Math.round(sizeDp * view.getResources().getDisplayMetrics().density)));
-        Key key = root == null ? null : new Key(root.toString(), path, pixels, revision, fileVersion);
+        Key key = root == null || path == null || path.isBlank()
+                ? null : new Key(root.toString(), path, pixels, revision, fileVersion);
         if (key != null && key.equals(view.getTag())) {
             if (pending.containsKey(key)) return;
             Cover previous = cache.get(key);
@@ -113,7 +113,7 @@ public final class LocalArtworkLoader {
             view.setTag(null);
         }
         cancel(view);
-        view.setImageResource(R.mipmap.ic_launcher);
+        view.setImageResource(R.drawable.ic_album_placeholder);
         if (key == null) return;
         view.setTag(key);
         Cover hit = cache.get(key);
@@ -213,8 +213,20 @@ public final class LocalArtworkLoader {
         }
         options.inJustDecodeBounds = false;
         Bitmap decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
-        return decoded == null ? null : ThumbnailUtils.extractThumbnail(decoded, key.pixels, key.pixels,
-                ThumbnailUtils.OPTIONS_RECYCLE_INPUT);
+        return decoded == null ? null : fitThumbnail(decoded, key.pixels);
+    }
+
+    /** Bound thumbnail dimensions while preserving the complete embedded image.
+     * Only the replaced decoded bitmap is recycled; smaller images are left intact.
+     */
+    static Bitmap fitThumbnail(Bitmap decoded, int pixels) {
+        float scale = Math.min(1f, (float) pixels / Math.max(decoded.getWidth(), decoded.getHeight()));
+        if (scale == 1f) return decoded;
+        Bitmap thumbnail = Bitmap.createScaledBitmap(decoded,
+                Math.max(1, Math.round(decoded.getWidth() * scale)),
+                Math.max(1, Math.round(decoded.getHeight() * scale)), true);
+        if (thumbnail != decoded) decoded.recycle();
+        return thumbnail;
     }
 
     /** Adopt the library index generation so disk entries survive process restarts but expire on edits. */
@@ -234,7 +246,7 @@ public final class LocalArtworkLoader {
 
     private String diskKey(Key key) {
         String version = key.fileVersion.isBlank() ? Long.toString(libraryGeneration) : key.fileVersion;
-        String identity = key.root + "\n" + key.path + "\n" + key.pixels + "\n" + version;
+        String identity = "fit-v1\n" + key.root + "\n" + key.path + "\n" + key.pixels + "\n" + version;
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256")
                     .digest(identity.getBytes(StandardCharsets.UTF_8));
@@ -305,7 +317,7 @@ public final class LocalArtworkLoader {
     }
 
     private static void show(ImageView view, Bitmap bitmap) {
-        if (bitmap == null) view.setImageResource(R.mipmap.ic_launcher);
+        if (bitmap == null) view.setImageResource(R.drawable.ic_album_placeholder);
         else view.setImageBitmap(bitmap);
     }
 

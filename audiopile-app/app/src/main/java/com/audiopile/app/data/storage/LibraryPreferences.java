@@ -56,10 +56,6 @@ public final class LibraryPreferences {
                 "com.android.externalstorage.documents", "primary:Audiopile");
     }
 
-    public void clearLibraryRoot() {
-        preferences.edit().remove(KEY_LIBRARY_ROOT).apply();
-    }
-
     public CatalogStores.Backend getBackend() {
         return CatalogStores.Backend.parse(preferences.getString("catalog_backend", "sqlite"));
     }

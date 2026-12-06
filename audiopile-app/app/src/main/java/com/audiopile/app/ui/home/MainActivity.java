@@ -109,6 +109,7 @@ public final class MainActivity extends NavigationActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        selectNavigationDestination(selectedDestination);
         if (viewModel != null && viewModel.isConfigured()) {
             viewModel.refresh();
             if (adapter != null) adapter.notifyItemRangeChanged(0, adapter.getItemCount());
@@ -413,6 +414,12 @@ public final class MainActivity extends NavigationActivity {
      * Song taps start the native service with the displayed results as its queue.
      */
     private void setupLibrarySongs() {
+        binding.artistsButton.setOnClickListener(view -> openLibraryBrowser(
+                com.audiopile.app.ui.common.LibraryGroups.Kind.ARTISTS, view));
+        binding.albumsButton.setOnClickListener(view -> openLibraryBrowser(
+                com.audiopile.app.ui.common.LibraryGroups.Kind.ALBUMS, view));
+        binding.genresButton.setOnClickListener(view -> openLibraryBrowser(
+                com.audiopile.app.ui.common.LibraryGroups.Kind.GENRES, view));
         addToPlaylist = new ViewModelProvider(this).get(AddToPlaylistViewModel.class);
         playlistSheet = AddToPlaylistSheet.bind(this, binding.getRoot(), addToPlaylist,
                 created -> viewModel.refresh(), added -> viewModel.refresh());
@@ -425,6 +432,11 @@ public final class MainActivity extends NavigationActivity {
             librarySongs.load();
             viewModel.refresh();
         });
+    }
+
+    private void openLibraryBrowser(com.audiopile.app.ui.common.LibraryGroups.Kind kind, View source) {
+        com.audiopile.app.ui.common.TapFeedback.click(source);
+        startActivity(com.audiopile.app.ui.library.LibraryBrowseActivity.createIntent(this, kind));
     }
 
     private void showDownloads(boolean downloads) {
@@ -440,6 +452,10 @@ public final class MainActivity extends NavigationActivity {
      * Hidden song search state is retained; visible library rows refresh on entry.
      */
     private void showDestination(int destination) {
+        if (destination == R.id.nav_folders) {
+            startActivity(new Intent(this, com.audiopile.app.ui.folders.LibraryFoldersActivity.class));
+            return;
+        }
         if (destination != R.id.nav_all_songs && destination != R.id.nav_downloads) destination = R.id.nav_home;
         if (selectedDestination == R.id.nav_all_songs && destination != selectedDestination) {
             binding.allSongsLibrary.searchInput.clearFocus();

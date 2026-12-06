@@ -12,6 +12,7 @@ import com.audiopile.app.databinding.ViewMiniPlayerBinding;
 import com.audiopile.app.playback.PlaybackConnection;
 import com.audiopile.app.playback.PlaybackObserver;
 import com.audiopile.app.ui.common.LocalArtworkLoader;
+import com.audiopile.app.ui.common.PlayingSongRows;
 import com.google.android.material.snackbar.Snackbar;
 
 /** Binds the persistent navigation-shell player without owning audio or queue state. */
@@ -48,7 +49,7 @@ public final class MiniPlayer {
         if (!android.text.TextUtils.equals(view.title.getText(), metadata.title)) view.title.setText(metadata.title);
         view.artist.setText(player.getPlayerError() == null ? metadata.artist
                 : view.getRoot().getContext().getString(R.string.playback_file_error));
-        artwork.load(view.artwork, PlaybackConnection.path(player.getCurrentMediaItem()));
+        artwork.load(view.artwork, PlayingSongRows.libraryPath(view.getRoot().getContext(), player));
         PlayerViews.playButton(view.playPause, player);
         view.next.setEnabled(player.hasNextMediaItem());
         long duration = PlaybackConnection.duration(player);

@@ -36,9 +36,13 @@ final class PublishPlaylistsAction
             List<CatalogSong> pending = songs.stream()
                     .filter(song -> CatalogSong.DOWNLOADED.equals(song.status()) && !song.published()).toList();
             int published = 0;
+            String existing = pending.isEmpty() ? "" : library.existingPlaylist(playlist);
             if (!pending.isEmpty() && playlist.documentUri().isBlank()) {
                 CatalogPlaylist source = playlist;
-                String document = run.metrics.measure("playlist_publish", () -> library.publish(source, songs));
+                String document = existing;
+                if (document.isBlank()) {
+                    document = run.metrics.measure("playlist_publish", () -> library.publish(source, songs));
+                }
                 playlist = playlist.withDocument(document);
                 store.putPlaylist(playlist);
                 for (CatalogSong song : pending) store.putSong(song.markPublished());

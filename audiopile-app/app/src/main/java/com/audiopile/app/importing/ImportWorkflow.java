@@ -39,6 +39,9 @@ public final class ImportWorkflow {
         ExistingAudio existing(RemoteTrack track) throws IOException;
         String save(File file, RemoteTrack track, String youtubeUrl) throws IOException;
         String publish(CatalogPlaylist playlist, List<CatalogSong> songs) throws IOException;
+        default String existingPlaylist(CatalogPlaylist playlist) throws IOException {
+            return playlist.documentUri();
+        }
         void exportMetadata(CatalogStore store) throws IOException;
         default void enrichArtwork(ExistingAudio audio, RemoteTrack track, Downloader downloader,
                 SongRetryHandler.Cancellation stop) throws Exception {}
