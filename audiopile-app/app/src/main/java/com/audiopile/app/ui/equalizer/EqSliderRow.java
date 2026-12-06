@@ -16,14 +16,13 @@ import java.util.function.DoubleUnaryOperator;
  */
 final class EqSliderRow {
     private final ItemEqSliderBinding view;
-    private final DoubleUnaryOperator toValue, toPosition;
+    private final DoubleUnaryOperator toPosition;
     private final DoubleFunction<String> format;
     private boolean dragging;
 
     private EqSliderRow(ItemEqSliderBinding view, DoubleUnaryOperator toValue, DoubleUnaryOperator toPosition,
                         DoubleFunction<String> format, DoubleConsumer onUserChange) {
         this.view = view;
-        this.toValue = toValue;
         this.toPosition = toPosition;
         this.format = format;
         view.slider.addOnChangeListener((slider, position, fromUser) -> {

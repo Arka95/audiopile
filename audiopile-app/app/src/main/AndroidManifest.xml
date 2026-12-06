@@ -40,6 +40,13 @@
             android:name=".ui.songpicker.SongPickerActivity"
             android:exported="false" />
         <activity
+            android:name=".ui.folders.LibraryFoldersActivity"
+            android:label="@string/folders_tab"
+            android:exported="false" />
+        <activity
+            android:name=".ui.library.LibraryBrowseActivity"
+            android:exported="false" />
+        <activity
             android:name=".ui.playlist.PlaylistActivity"
             android:exported="false" />
         <activity

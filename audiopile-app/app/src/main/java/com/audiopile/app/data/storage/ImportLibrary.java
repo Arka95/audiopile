@@ -78,9 +78,20 @@ public final class ImportLibrary implements ImportWorkflow.Library {
         }
     }
 
+    /** Recover the saved document or same-name snapshot before publishing.
+     * Storage errors propagate rather than being treated as an absent playlist.
+     */
+    @Override public String existingPlaylist(CatalogPlaylist playlist) throws IOException {
+        synchronized (playlistLock) {
+            return files.existingPlaylist(playlist.documentUri(), PlaylistPublication.filename(playlist.name()));
+        }
+    }
+
     @Override public String publish(CatalogPlaylist playlist, List<CatalogSong> songs) throws IOException {
         synchronized (playlistLock) {
-            String name = files.unusedPlaylistName(PlaylistPublication.filename(playlist.name()));
+            String existing = existingPlaylist(playlist);
+            if (!existing.isBlank()) return existing;
+            String name = PlaylistPublication.filename(playlist.name());
             M3uCodec codec = new M3uCodec();
             List<PlaylistEntry> updated = PlaylistPublication.appendMissing(List.of(), songs);
             StringWriter output = new StringWriter();

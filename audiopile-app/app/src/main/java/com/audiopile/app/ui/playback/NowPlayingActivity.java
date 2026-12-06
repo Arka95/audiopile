@@ -5,7 +5,6 @@ import android.view.View;
 import android.widget.SeekBar;
 
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.widget.PopupMenu;
 import androidx.core.view.WindowCompat;
 import androidx.media3.common.Player;
@@ -18,13 +17,13 @@ import com.audiopile.app.playback.PlaybackObserver;
 import com.audiopile.app.playback.PlaybackGesture;
 import com.audiopile.app.playback.PlaybackQueue;
 import com.audiopile.app.ui.common.LocalArtworkLoader;
+import com.audiopile.app.ui.common.PlayingSongRows;
 import com.audiopile.app.ui.common.ScreenInsets;
 import com.audiopile.app.ui.common.LibrarySongsViewModel;
 import com.audiopile.app.ui.common.LocalSongMenu;
 import com.audiopile.app.ui.common.SongFileActions;
 import com.audiopile.app.ui.common.AddToPlaylistViewModel;
 import com.audiopile.app.ui.common.AddToPlaylistSheet;
-import com.audiopile.app.ui.common.UiState;
 import com.audiopile.app.data.storage.LibraryPreferences;
 import androidx.lifecycle.ViewModelProvider;
 import com.audiopile.app.ui.common.UiPrompts;
@@ -208,13 +207,13 @@ public final class NowPlayingActivity extends AppCompatActivity {
             view.elapsed.setText("");
             view.duration.setText("");
             artwork.cancel(view.artwork);
-            view.artwork.setImageResource(R.mipmap.ic_launcher);
+            view.artwork.setImageResource(R.drawable.ic_album_placeholder);
             return;
         }
         var metadata = player.getMediaMetadata();
         if (!android.text.TextUtils.equals(view.title.getText(), metadata.title)) view.title.setText(metadata.title);
         view.artist.setText(metadata.artist);
-        artwork.loadLarge(view.artwork, PlaybackConnection.path(player.getCurrentMediaItem()));
+        artwork.loadLarge(view.artwork, PlayingSongRows.libraryPath(this, player));
         boolean failed = player.getPlayerError() != null;
         boolean buffering = player.getPlaybackState() == Player.STATE_BUFFERING;
         view.status.setVisibility(failed ? View.VISIBLE : View.GONE);

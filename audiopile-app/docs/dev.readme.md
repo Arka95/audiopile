@@ -47,15 +47,17 @@ metadata, identity, partial results and failure behavior. See
 
 | Area | Responsibility and behavior |
 |---|---|
-| Navigation | `NavigationActivity` owns the pinned shell and IME insets. Bottom navigation switches between Playlists, All Songs and Downloads. The global header appears only on Playlists home; its drawer contains Settings and About. |
+| Navigation | `NavigationActivity` owns the pinned shell and IME insets. Bottom navigation switches between Playlists, All Songs, Folders and Downloads. The global header appears only on Playlists home; its drawer contains Settings and About. |
 | Song browsing | `LibrarySongsContent` and `LibrarySongsViewModel` share an SQLite-indexed SAF library and case-insensitive search. `LibraryScanner` reconciles the tree, reuses unchanged tags and prunes removed paths; cached rows display immediately. |
+| Folder browsing | `LibraryFoldersActivity` scopes the same indexed snapshot to a saved Music path. `LibrarySongList` derives immediate child directories and direct songs with exact path boundaries; folder counts include descendants. `LibraryFolderAdapter` prefixes shared song rows through `ConcatAdapter`, preserving song actions and playing-row offsets. Search applies to the current level and clears on directory changes. No extra storage scan or permission is introduced. Unit tests cover grouping, nested paths, search, refresh and confinement; synthetic layout checks cover row spacing and portrait/landscape docking. |
+| Artists, albums and genres | All Songs shortcuts open `LibraryBrowseActivity`. `LibraryGroups` derives case-insensitive identities and preserves song order; albums use album artist, falling back to track artist. Shared rows, song actions, scoped playback queues and landscape docking remain consistent. Search and selected group survive recreation. Index schema v2 adds album/album-artist/genre fields and a tag-version marker; the next background scan backfills older rows once, then reuses unchanged metadata. Android reads these tags alongside portable attribution, including supported local formats beyond the download containers. Pure tests cover grouping/search/restoration; an in-memory SQLite test covers migration and same-path backfill. |
 | Song rows and reordering | Both local adapters bind `item_song`; selection, numbering and membership controls vary by screen. A playlist-only `ItemTouchHelper` handles long-press dragging, animated elevation and `TapFeedback` vibration (heavy on pickup, tick per move); footer rows cannot drag. |
-| Artwork | `LocalArtworkLoader` uses an 8 MiB bitmap/miss LRU, a 32 MiB/512-file disk-thumbnail cache, two workers and a bounded queue. Cache keys follow the persistent library generation; recycled rows cancel obsolete requests. |
+| Artwork | `LocalArtworkLoader` uses an 8 MiB bitmap/miss LRU, a 32 MiB/512-file disk-thumbnail cache, two workers and a bounded queue. Thumbnails preserve the complete image and aspect ratio; their format identity prevents reuse of older cropped thumbnails. Cache keys follow the persistent library generation; recycled rows cancel obsolete requests. |
 | File actions | `SongFileActions` coordinates sharing, folder access and deletion. Song taps use native playback; external share intents grant temporary read access. |
 | Playlist actions | `PlaylistActionsViewModel` and `PlaylistActions` coordinate remote-only sync and view-scoped deletion. Local M3U edits and URI recovery never mutate the remote catalog; unfinished jobs prevent deletion. |
 | Playlist renaming | Local-only rename uses the same import/configuration guard, validates names and rejects sibling-name collisions. SAF renames retain file bytes and extension; the replacement journal follows changed URIs. The view model migrates artwork preferences and the detail screen reloads the returned identity. |
 | Playlist merging | Native local-row drag/drop confirms the drop target. `PlaylistActions` guards merges with the import/configuration lock and pending-job check; `PlaylistMerge` saves deduplicated membership through recoverable M3U writes before deleting the source. A failed deletion retains both playlists and permits an idempotent retry. |
-| Playlist presentation | `PlaylistArtwork` assigns one of ten `<name>_art.png` covers, saved by library root/name. Resource and label slots remain stable across replacements to preserve saved selections; see [artwork direction](default-album-art-prompt.md). Its black, green-outlined dialog uses a three-column, full-tile image gallery with accessible cover labels and a green selection border. Cover-prefixed preference keys migrate former icon assignments to actual artwork. Remote provider drawables are square tiles rendered directly. Shared headers stack title, count and right-aligned actions beside artwork, without a separate action row below it. Back is an unfilled arrow overlay that does not affect measurement. `Widget.Audiopile.IconButton.Compact` keeps 36dp faces inside 48dp touch targets. Local overflow offers Rename/Delete; remote playlist-screen overflow offers Delete. Portrait app-bar `scroll` without `enterAlways` restores the header after song scrolling reaches the top. |
+| Playlist presentation | `PlaylistArtwork` assigns one of ten 256px lossless `<name>_art.webp` covers, saved by library root/name. Resource and label slots remain stable across replacements to preserve saved selections; see [artwork direction](default-album-art-prompt.md). Its black, green-outlined dialog uses a three-column, full-tile image gallery with accessible cover labels and a green selection border. Cover-prefixed preference keys migrate former icon assignments to actual artwork. Remote provider drawables are square tiles rendered directly. Shared headers stack title, count and right-aligned actions beside artwork, without a separate action row below it. Back is an unfilled arrow overlay that does not affect measurement. `Widget.Audiopile.IconButton.Compact` keeps 36dp faces inside 48dp touch targets. Local overflow offers Rename/Delete; remote playlist-screen overflow offers Delete. Portrait app-bar `scroll` without `enterAlways` restores the header after song scrolling reaches the top. |
 | Landscape navigation | `layout-land/activity_shell.xml` and `LandscapeNavigation` dock the existing playlist app bar, mini-player and bottom navigation left of the full-height song list. All Songs uses the same split with search/list on the right. Other destinations restore the original full-width shell. Header controls remain reachable on short screens through the left pane's overflow scrolling. `NavigationLayoutTest` checks independent list scrolling, larger text, portrait preservation and destination changes with synthetic rows. |
 | Overlay navigation | Activity content fills its frame beneath `Widget.Audiopile.BackOverlay`; 48dp unfilled controls keep shared press motion and haptics. Now Playing and Equalizer retain their menus in 48dp overflow overlays. Select Songs insets only its search field beside Back. Layout checks verify full-height content, unchanged geometry when overlays hide and unobstructed controls in portrait/landscape with larger text. |
 | Pull-to-refresh | `PlaylistRefreshControl` confirms each new user request before enqueueing work and restores the actual job indicator after cancellation. Playlist-screen pulls begin only when the header is expanded and the song list is at its start. Unique, root/mode-scoped requests survive navigation and remain separate from download jobs. All user-facing Sync entry points also confirm before preparing or queuing downloads. |
@@ -66,9 +68,17 @@ metadata, identity, partial results and failure behavior. See
 | Settings | `ui/settings` owns library, backend, parallelism and audio preferences. Catalog migration and root changes use the import lock and active-job guards. |
 
 `NavigationActivity` and the shared song rows keep their existing layout and
-accessibility behavior. Amazon Music uses the square 512px app icon from its
+accessibility behavior. Amazon Music uses a square 384px WebP of the app icon from its
 [official Google Play listing](https://play.google.com/store/apps/details?id=com.amazon.mp3),
 bundled locally and displayed with fit-center scaling.
+This covers the 96dp header through xxxhdpi; the other provider logos remain vectors.
+Launcher foreground and monochrome layers retain their standard density sizes.
+With a minimum API of 26, the adaptive launcher replaces obsolete pre-26 bitmap variants.
+The colored launcher uses a green background rim around edge-filling artwork inside the
+adaptive safe area; Android controls themed-icon colors. Missing album art uses
+the separate square `ic_album_placeholder.webp` in song rows and both players,
+with artwork extending directly to its green border. This lossless 384px resource preserves
+square geometry independently of the launcher's mask.
 The other provider badges use
 [Simple Icons 14.0.0](https://github.com/simple-icons/simple-icons/tree/14.0.0/icons)
 under [CC0](https://github.com/simple-icons/simple-icons/blob/14.0.0/LICENSE.md).
@@ -168,6 +178,12 @@ The equalizer is in-app DSP installed as a Media3 `AudioProcessor` in the
 | Plan | `audio.eq.EqFilterPlan` | Bands + tone/loudness shelves → biquad sections and auto preamp; also drives the UI curve |
 | Render | `audio.eq.EqualizerAudioProcessor` | PCM16/float: ramped preamp → 64-bit biquad cascade → stereo imager → peak limiter |
 | UI | `ui.equalizer.EqualizerActivity`, `FrequencyResponseView` | Curve with draggable nodes, band editor, presets, AutoEQ import |
+| Help | `ui.equalizer.EqualizerHelpActivity` | Actual control references with short usage notes; read-only example images leave saved profiles unchanged |
+
+Help references are lossless `eq_help_*.webp` images, captured from the equalizer
+views with a flat demonstration snapshot. Update the matching image when changing
+a control layout. `NavigationLayoutTest` checks Help navigation, scrolling, overlay
+geometry and dark-theme navigation-icon contrast.
 
 The audio thread reads `EqualizerController.active()` lock-free and re-plans only
 when the settings reference changes. Unit tests check RBJ filter responses, AutoEQ

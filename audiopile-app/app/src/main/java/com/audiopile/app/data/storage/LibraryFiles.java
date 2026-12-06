@@ -133,6 +133,41 @@ public final class LibraryFiles {
         return candidate;
     }
 
+    /** Resolve a prior publication by its saved URI or expected filename without rewriting it.
+     * A missing mapped document or an unreadable drive aborts publication rather than allocating a duplicate.
+     */
+    public String existingPlaylist(String documentUri, String name) throws IOException {
+        DocumentFile playlists = directory("Playlists");
+        if (!playlists.exists() || !playlists.canRead()) throw new IOException(DISCONNECTED_MESSAGE);
+        recoverPrevious(playlists, name);
+        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(
+                playlists.getUri(), DocumentsContract.getDocumentId(playlists.getUri()));
+        Uri candidate = null;
+        try (Cursor cursor = resolver.query(children, new String[]{
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME}, null, null, null)) {
+            if (cursor == null) throw new IOException("Unable to list library playlists.");
+            while (cursor.moveToNext()) {
+                Uri uri = DocumentsContract.buildDocumentUriUsingTree(
+                        playlists.getUri(), cursor.getString(0));
+                if (uri.toString().equals(documentUri)) {
+                    candidate = uri;
+                    break;
+                }
+                if (name.equalsIgnoreCase(cursor.getString(1))) candidate = uri;
+            }
+        }
+        if (candidate == null) {
+            if (!playlists.exists() || !playlists.canRead()) throw new IOException(DISCONNECTED_MESSAGE);
+            if (!documentUri.isBlank()) throw new IOException("The previously published playlist is unavailable.");
+            return "";
+        }
+        try (InputStream input = resolver.openInputStream(candidate)) {
+            if (input == null || input.read() < 0) throw new IOException("The published playlist is unreadable or empty.");
+        }
+        return candidate.toString();
+    }
+
     public String writePlaylist(String name, String text) throws IOException {
         DocumentFile directory = directory("Playlists");
         recoverPrevious(directory, name);
@@ -464,7 +499,7 @@ public final class LibraryFiles {
                 return file;
             }
         }
-        return null;
+        throw new IOException("The library document disappeared during lookup.");
     }
 
     static DocumentFile[] safeListFiles(DocumentFile directory) {

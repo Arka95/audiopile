@@ -34,12 +34,24 @@ initially use the top search result. Check the recording if accuracy matters.
 Open **All Songs** to browse the Music folder. Search matches names and paths
 without regard to case. Tap a song to play it in Audiopile.
 
+Use the **Artists**, **Albums** and **Genres** buttons above All Songs search to
+open a dedicated browser. Choose a group to play or manage its songs; Back
+returns to the group list, then All Songs. Search filters group names or the
+selected group's songs. Albums with matching names remain separate by album
+artist. Missing tags appear under Unknown artist, Unknown album or Unknown genre.
+
+Open **Folders** to browse the selected library's indexed Music directories.
+Each level shows child folders followed by its songs. Search filters this level;
+Back moves to the parent, then leaves Folders at the Music root. Song menus offer
+the same queue, playlist and file actions as All Songs. In landscape, the folder
+path, mini-player and navigation stay left while results scroll on the right.
+
 Song rows show embedded artwork or the Audiopile icon. Bottom navigation stays
-pinned on playlist, song-picker and Settings screens.
-The Audiopile header and drawer button appear on the Playlists home screen;
-All Songs and Downloads use that space for their content.
-The drawer contains Settings and About; bottom navigation switches between
-Playlists, All Songs and Downloads.
+pinned on playlist, folder and song-picker screens.
+The Audiopile header and menu appear on the Playlists home screen;
+All Songs, Folders and Downloads use that space for their content.
+The menu contains Settings and About; bottom navigation switches between
+Playlists, All Songs, Folders and Downloads.
 
 ## Play music
 
@@ -63,7 +75,8 @@ Expanded Now Playing uses a dedicated activity without the app's bottom navigati
 in landscape, album art stays fixed on the left while controls and shortcuts
 occupy an independently scrollable right pane. Portrait keeps its stacked layout.
 Android's system navigation bar remains visible. Its
-bottom shortcuts are **Share**, **Queue**, **Options** and **Equalizer**.
+bottom shortcuts are **Share**, **Queue**, **Options** and **Equalizer**, with
+spacing between groups and below the playback controls.
 Song and playlist names stay on one line and scroll horizontally when they
 exceed the available width, including list rows, headers and the mini-player.
 Options offers **Add to queue**, **Add to playlist** and **Delete**. Queue additions append
@@ -114,8 +127,8 @@ targets and 12dp visual gaps. Back uses a plain, unfilled arrow.
 The artwork button opens a black, green-outlined popup with a scrollable
 three-column photo grid. Artwork fills each square tile; the selected cover has
 a green border. Choose from the ten generated covers:
-Carnival, Dance, Depression, EDM, Explosion, Gym, Heavy metal, Royal opera,
-Trance hippie and Underwater. The current choice is highlighted. Remote rows and
+Carnival, Dance, Depression, EDM, Explosion, Gym, Underwater, Vinyl,
+Trance hippie and Royal opera. The current choice is highlighted. Remote rows and
 headers display square provider icons directly. Local playlist menus contain
 **Rename playlist** immediately above **Delete playlist**. Renaming retains
 artwork, song order and audio files; existing playlist names cannot be overwritten.
@@ -195,6 +208,11 @@ membership and order are independent of later remote syncs. Editing or deleting
 a local playlist leaves the remote catalog unchanged. Finish or cancel downloads
 before editing or deleting playlists.
 
+After an interrupted import, retry reuses an existing same-name local playlist
+and restores its catalog reference without changing its contents. An unreadable
+drive or unavailable previously linked playlist stops publication instead of
+creating a numbered duplicate.
+
 Blacklisted songs are excluded across remote playlists, including songs
 rediscovered from edited CSVs or retried jobs. IDs identify recordings; entries
 without an ID use title and artist. To allow downloading a song again, remove
@@ -224,8 +242,8 @@ to playback and are saved automatically.
 
 Menu actions: save the current curve as a preset, delete a saved preset, import an
 AutoEQ `ParametricEQ.txt` headphone correction, reset to flat, or open **Help**.
-**Equalizer > menu > Help** opens a scrollable guide covering every section,
-filter shape and menu action.
+**Equalizer > menu > Help** pairs reference images of the actual controls with
+short usage notes for every section, filter shape and menu action.
 
 ## Settings and formats
 

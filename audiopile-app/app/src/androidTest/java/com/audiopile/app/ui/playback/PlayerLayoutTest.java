@@ -62,6 +62,19 @@ public class PlayerLayoutTest {
                 view.artist.setText("Artist");
                 layout(view, Math.round(size[0] * density), Math.round(size[1] * density));
                 var baseline = anchors(view);
+                View previousOption = null;
+                for (View option : List.of(view.share, view.queue, view.options, view.equalizer)) {
+                    View group = (View) option.getParent();
+                    if (previousOption != null) {
+                        assertTrue("Shortcut groups need visible horizontal spacing.",
+                                bounds(view, group).left - bounds(view, previousOption).right
+                                        >= Math.round(8 * density));
+                    }
+                    previousOption = group;
+                }
+                assertTrue("Shortcuts need separation from transport controls.",
+                        bounds(view, (View) view.share.getParent().getParent()).top
+                                - bounds(view, view.playPause).bottom >= Math.round(16 * density));
 
                 view.title.setText("A much longer song title that wraps onto the second line of its reserved metadata slot");
                 view.artist.setText("A long artist credit that stays within its own single-line slot");

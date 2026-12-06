@@ -13,7 +13,7 @@
                 android:id="@+id/artwork" android:layout_width="match_parent"
                 android:layout_height="wrap_content" android:layout_gravity="center"
                 android:scaleType="centerCrop" android:background="@color/player_surface"
-                android:src="@drawable/ic_music_note" android:importantForAccessibility="no" />
+                android:src="@drawable/ic_album_placeholder" android:importantForAccessibility="no" />
             <ProgressBar android:id="@+id/buffering" android:layout_width="32dp"
                 android:layout_height="32dp" android:layout_gravity="center"
                 android:indeterminateTint="@color/player_foreground"
@@ -96,9 +96,9 @@
                         android:src="@drawable/ic_repeat" android:contentDescription="@string/repeat_off" />
                 </LinearLayout>
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-                    android:gravity="center" android:baselineAligned="false">
+                    android:layout_marginTop="16dp" android:gravity="center" android:baselineAligned="false">
                     <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
-                        android:layout_weight="1" android:orientation="vertical" android:gravity="center">
+                        android:layout_weight="1" android:layout_marginHorizontal="4dp" android:orientation="vertical" android:gravity="center">
                         <ImageButton android:id="@+id/share" style="@style/Widget.Audiopile.PlayerButton.Dark"
                             android:src="@drawable/ic_share" android:contentDescription="@string/share_song" />
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
@@ -106,7 +106,7 @@
                             android:textColor="@color/player_secondary" android:importantForAccessibility="no" />
                     </LinearLayout>
                     <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
-                        android:layout_weight="1" android:orientation="vertical" android:gravity="center">
+                        android:layout_weight="1" android:layout_marginHorizontal="4dp" android:orientation="vertical" android:gravity="center">
                         <ImageButton android:id="@+id/queue" style="@style/Widget.Audiopile.PlayerButton.Dark"
                             android:src="@drawable/ic_queue" android:contentDescription="@string/playback_queue" />
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
@@ -114,7 +114,7 @@
                             android:textColor="@color/player_secondary" android:importantForAccessibility="no" />
                     </LinearLayout>
                     <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
-                        android:layout_weight="1" android:orientation="vertical" android:gravity="center">
+                        android:layout_weight="1" android:layout_marginHorizontal="4dp" android:orientation="vertical" android:gravity="center">
                         <ImageButton android:id="@+id/options" style="@style/Widget.Audiopile.PlayerButton.Dark"
                             android:src="@drawable/ic_more_vert" android:contentDescription="@string/song_options" />
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
@@ -122,7 +122,7 @@
                             android:textColor="@color/player_secondary" android:importantForAccessibility="no" />
                     </LinearLayout>
                     <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
-                        android:layout_weight="1" android:orientation="vertical" android:gravity="center">
+                        android:layout_weight="1" android:layout_marginHorizontal="4dp" android:orientation="vertical" android:gravity="center">
                         <ImageButton android:id="@+id/equalizer" style="@style/Widget.Audiopile.PlayerButton.Dark"
                             android:src="@drawable/ic_equalizer" android:contentDescription="@string/equalizer" />
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"

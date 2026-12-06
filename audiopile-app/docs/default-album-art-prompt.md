@@ -20,9 +20,9 @@ Use this reusable prompt for future playlist-theme artwork. Replace the brackete
 
 ## App resources
 
-Bundled covers are 256×256 PNGs in `app/src/main/res/drawable-nodpi`,
-named `<name>_art.png`. `PlaylistArtwork` and `playlist_artwork_choices`
+Bundled covers are 256×256 lossless WebP images in `app/src/main/res/drawable-nodpi`,
+named `<name>_art.webp`. `PlaylistArtwork` and `playlist_artwork_choices`
 share the same ordering; retain existing slots when replacing or renaming covers
 so saved playlist selections continue to resolve to their corresponding artwork.
-The jellyfish cover is `underwater_art.png`, the record is `vinyl_art.png`,
-and the crowned theatrical mask is `royal_opera_art.png`.
+The jellyfish cover is `underwater_art.webp`, the record is `vinyl_art.webp`,
+and the crowned theatrical mask is `royal_opera_art.webp`.

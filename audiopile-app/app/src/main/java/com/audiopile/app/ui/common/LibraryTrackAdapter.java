@@ -144,7 +144,7 @@ public final class LibraryTrackAdapter extends RecyclerView.Adapter<LibraryTrack
                 }
             }));
             artwork.cancel(binding.albumArt);
-            binding.albumArt.setImageResource(com.audiopile.app.R.mipmap.ic_launcher);
+            binding.albumArt.setImageResource(com.audiopile.app.R.drawable.ic_album_placeholder);
             if (itemView.isAttachedToWindow()) loadArtwork();
         }
 

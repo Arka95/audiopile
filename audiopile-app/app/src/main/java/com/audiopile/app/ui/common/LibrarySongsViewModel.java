@@ -51,6 +51,14 @@ public final class LibrarySongsViewModel extends AndroidViewModel {
         selectedPaths = savedState.getLiveData("selected_paths", new ArrayList<>());
         songList = new LibrarySongList(savedState.get("query") == null ? "" : savedState.get("query"),
                 selectedPaths.getValue());
+        String folder = savedState.get("folder_path");
+        if (folder != null) songList.setFolder(folder);
+        String kind = savedState.get("group_kind");
+        if (kind != null) {
+            String name = savedState.get("group_name");
+            songList.setGrouping(LibraryGroups.Kind.valueOf(kind), name == null ? null
+                    : new LibraryGroups.Key(name, savedState.get("group_artist")));
+        }
     }
 
     public LiveData<UiState<List<LibraryTrack>>> getTracks() {
@@ -62,6 +70,47 @@ public final class LibrarySongsViewModel extends AndroidViewModel {
     public String getQuery() { return songList.getQuery(); }
     public int getTotalCount() { return songList.getTotalCount(); }
     public ArrayList<String> selectedPaths() { return songList.getSelectedPaths(); }
+    public boolean isFolderBrowsing() { return songList.getFolderPath() != null; }
+    public String getFolderPath() { return songList.getFolderPath(); }
+    public List<LibrarySongList.Folder> getFolders() { return songList.getFolders(); }
+    public LibraryGroups.Kind getGroupKind() { return songList.getGroupKind(); }
+    public LibraryGroups.Key getSelectedGroup() { return songList.getSelectedGroup(); }
+    public List<LibraryGroups.Group> getGroups() { return songList.getGroups(); }
+    public String getGroupName() { return songList.getGroupName(); }
+
+    /** Switch between the metadata index and a selected group's songs.
+     * Persist identity rather than row positions and clear the previous level's search.
+     */
+    public void browseGroups(LibraryGroups.Kind kind, LibraryGroups.Key selected) {
+        songList.setGrouping(kind, selected);
+        songList.setQuery("");
+        savedState.set("group_kind", kind.name());
+        savedState.set("group_name", selected == null ? null : selected.name());
+        savedState.set("group_artist", selected == null ? null : selected.albumArtist());
+        savedState.set("query", "");
+        publishTracks();
+    }
+
+    /** Enter a music directory and reset its local search.
+     * The saved path restores the same directory after recreation.
+     */
+    public void openFolder(String path) {
+        songList.setFolder(path);
+        songList.setQuery("");
+        savedState.set("folder_path", path);
+        savedState.set("query", "");
+        publishTracks();
+    }
+
+    /** Move to the parent directory without leaving Music.
+     * Returning false lets the activity handle Back at the browser root.
+     */
+    public boolean goUpFolder() {
+        String path = getFolderPath();
+        if (path == null || path.equals("Music")) return false;
+        openFolder(path.substring(0, path.lastIndexOf('/')));
+        return true;
+    }
 
     public void setQuery(String query) {
         songList.setQuery(query);

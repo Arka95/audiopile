@@ -1,6 +1,38 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Audiopile</string>
+    <string name="artists">Artists</string>
+    <string name="albums">Albums</string>
+    <string name="genres">Genres</string>
+    <string name="unknown_artist">Unknown artist</string>
+    <string name="unknown_album">Unknown album</string>
+    <string name="unknown_genre">Unknown genre</string>
+    <string name="search_artists">Search artists</string>
+    <string name="search_albums">Search albums</string>
+    <string name="search_genres">Search genres</string>
+    <string name="no_matching_groups">No matches found</string>
+    <string name="no_group_songs">No songs in this group</string>
+    <string name="group_artist_count">%1$s, %2$s</string>
+    <plurals name="artists">
+        <item quantity="one">%d artist</item>
+        <item quantity="other">%d artists</item>
+    </plurals>
+    <plurals name="albums">
+        <item quantity="one">%d album</item>
+        <item quantity="other">%d albums</item>
+    </plurals>
+    <plurals name="genres">
+        <item quantity="one">%d genre</item>
+        <item quantity="other">%d genres</item>
+    </plurals>
+    <string name="folders_tab">Folders</string>
+    <string name="search_folders_and_songs">Search folders and songs</string>
+    <string name="folder_contents_count">%1$s, %2$s</string>
+    <string name="no_folder_songs">No music in this folder</string>
+    <plurals name="folders">
+        <item quantity="one">%d folder</item>
+        <item quantity="other">%d folders</item>
+    </plurals>
     <string name="playback_unavailable">Unable to start the audio player.</string>
     <string name="playback_file_error">Unable to play this file. Check file access and audio format.</string>
     <string name="now_playing">Now Playing</string>
@@ -38,11 +70,8 @@
     <string name="queue_shuffle_gestures">Turn shuffle off to rearrange. Swipe left to remove.</string>
     <string name="seek_position">Playback position</string>
     <string name="nothing_playing">No song selected</string>
-    <string name="playback_time">%1$s / %2$s</string>
     <string name="local_playlists">Local Playlists</string>
     <string name="remote_playlists">Remote Playlists</string>
-    <string name="playlist_label">Playlist</string>
-    <string name="your_downloads">Your downloads</string>
     <string name="sync_remote_playlists">Sync all remote playlists</string>
     <string name="remote_sync_queued">Remote playlist syncs queued</string>
     <string name="no_remote_sync">No supported remote playlists to sync. Add a link from Downloads.</string>
@@ -100,7 +129,7 @@
     <string name="provider_unknown">Unknown provider</string>
     <string name="home_subtitle">Portable M3U playlists, organized in one place</string>
     <string name="library_not_configured">Default: Internal storage/Audiopile. Android requires folder access once.</string>
-    <string name="library_configured">Synced with %1$s</string>
+    <string name="library_configured">Location: %1$s</string>
     <string name="usb_storage_note">This is a USB removable device</string>
     <string name="drive_catalog_loaded">Merged the library CSVs and playlist database</string>
     <string name="drive_catalog_saved">Saved the playlist database to the library CSVs</string>
@@ -120,7 +149,6 @@
     <string name="add_songs">Add songs</string>
     <string name="no_songs">This playlist is empty</string>
     <string name="no_songs_detail">Add songs from the Music folder in your configured Audiopile directory.</string>
-    <string name="reorder_song">Reorder song</string>
     <string name="remove_song">Remove song</string>
     <string name="remove_song_question">Remove “%1$s” from this playlist?</string>
     <string name="remove">Remove</string>
@@ -144,7 +172,7 @@
     <string name="menu_about">About Audiopile</string>
     <string name="menu_settings">Settings</string>
     <string name="library_location">Library location</string>
-    <string name="library_root_guidance">Keep Music, Playlists and data together to move your library. SQLite catalogs and song indexes are currently app-private.</string>
+    <string name="library_root_guidance">Choose an Audiopile folder on this device or a USB OTG drive. Keep Music, Playlists and data together when moving your library.</string>
     <string name="choose_folder">Choose</string>
     <string name="backend_sqlite_short">SQLite</string>
     <string name="backend_csv_short">CSV</string>
@@ -204,7 +232,7 @@
     <string name="audio_format_m4a">M4A (AAC)</string>
     <string name="audio_format_webm">WebM (Opus/Vorbis)</string>
     <string name="audio_formats_detail">Applies to new downloads.</string>
-    <string name="about_description">Audiopile manages portable M3U playlists and imports shared public Amazon Music, Apple Music, Spotify and YouTube Music playlists through queued background downloads. Imports identify partial playlists when only some source songs are available. Playlist edits remain in M3U files; SQLite or CSV stores import metadata and download checkpoints.</string>
+    <string name="about_description">A full-featured music player for local and USB OTG libraries.\n\nPlayer: folders, playlists, Favourites, editable queues, shuffle, repeat and background playback.\n\nEqualizer: parametric bands, presets, AutoEQ import, tone and stereo controls, limiter and per-output profiles.\n\nImports: public Amazon Music, Apple Music, Spotify and YouTube Music playlists with background downloads.</string>
     <plurals name="songs">
         <item quantity="one">%d song</item>
         <item quantity="other">%d songs</item>
@@ -246,18 +274,19 @@
     <string name="eq_help">Help</string>
     <string name="eq_help_title">Equalizer help</string>
     <string name="eq_help_overview_title">On and output</string>
-    <string name="eq_help_overview">The <b>On</b> switch enables the equalizer, tone, gain and stereo processing for Audiopile playback. Switch it off to hear the original sound while keeping your settings.\n\nThe <b>Profile</b> label shows which output profile you are editing. Changes apply live and are saved automatically.</string>
+    <string name="eq_help_reference_note">Reference images show example settings.</string>
+    <string name="eq_help_overview">Use <b>On</b> to compare processed and original sound. <b>Profile</b> identifies the settings being edited. Changes are saved automatically.</string>
     <string name="eq_help_curve_title">Response curve</string>
-    <string name="eq_help_curve">The graph shows the combined effect of enabled bands, bass, treble and loudness, before preamp adjustment. Low bass frequencies are on the left and high treble frequencies on the right. Above 0 dB means a boost; below means a cut.\n\nTap a point or a frequency chip to select a band. Drag a point horizontally to change frequency and vertically to change gain for peak and shelf filters.</string>
-    <string name="eq_help_presets"><b>Preset button:</b> Choose a built-in or saved curve. Applying one turns processing on and replaces bands and preamp settings, keeping your tone, stereo and limiter choices.\n\n<b>Save as preset:</b> Save the current bands and manual preamp setting. With automatic headroom enabled, the saved preset uses automatic headroom. Reusing a name replaces that preset.\n\n<b>Delete a saved preset:</b> Remove a custom preset from the list; the active sound settings stay as they are.\n\n<b>Import AutoEQ file:</b> Select a parametric EQ text file, such as AutoEQ ParametricEQ.txt, to apply and save headphone correction filters.\n\n<b>Reset to flat:</b> Load flat bands and automatic headroom. Tone, stereo and limiter choices are retained.</string>
+    <string name="eq_help_curve">Bass is on the left; treble is on the right. Above 0 dB boosts; below cuts. Tap a point to select it, then drag sideways for frequency or up/down for gain on peak and shelf filters.</string>
+    <string name="eq_help_presets">Tap the preset button to load a curve; <b>+ Band</b> adds a filter.\nUse the equalizer menu to save/delete presets, import AutoEQ or reset bands to flat. Presets replace bands and preamp settings while retaining tone, stereo and limiter choices.</string>
     <string name="eq_help_bands_title">Band editor</string>
-    <string name="eq_help_bands">Tap <b>+ Band</b> to add a filter, then select its frequency chip to edit it. The band switch lets you compare the sound with or without that filter; the bin removes it.\n\n<b>Frequency:</b> The pitch the filter acts around, in Hz or kHz. Lower values affect bass; higher values affect treble.\n\n<b>Gain:</b> How much to boost or cut, in dB. It is available for peak and shelf filters.\n\n<b>Q (bandwidth):</b> For a peak filter, lower Q makes a broad adjustment and higher Q targets a narrower range. On other filters, Q changes the transition or resonance. Small changes are a useful starting point.</string>
+    <string name="eq_help_bands">Tap a frequency chip to select a band. Its switch bypasses that band; the bin deletes it.\n<b>Frequency:</b> Pitch to adjust, in Hz or kHz.\n<b>Gain:</b> Boost or cut, in dB.\n<b>Q:</b> Lower is broader for peak filters; higher is narrower. Other shapes use Q for transition/resonance.</string>
     <string name="eq_help_filters_title">Filter shapes</string>
-    <string name="eq_help_filters"><b>Peak:</b> Boost or cut around one frequency.\n\n<b>Low shelf:</b> Boost or cut frequencies below the chosen frequency.\n\n<b>High shelf:</b> Boost or cut frequencies above the chosen frequency.\n\n<b>Low pass:</b> Keep lower frequencies and reduce higher ones.\n\n<b>High pass:</b> Keep higher frequencies and reduce lower ones.\n\n<b>Notch:</b> Remove a narrow region around a frequency.\n\n<b>Band pass:</b> Keep a region around a frequency and reduce sound on either side.</string>
-    <string name="eq_help_gain"><b>Automatic headroom:</b> Estimates the largest combined EQ boost and lowers the input level to make room for it. Manual Preamp is disabled while this is on.\n\n<b>Preamp:</b> Adjust the overall level before filtering. Negative values leave more room for boosts; positive values increase level and can cause distortion.\n\n<b>Peak limiter:</b> Reduces peaks that would exceed the output range. Keeping automatic headroom and the limiter enabled is a useful starting point when boosting frequencies.</string>
-    <string name="eq_help_tone"><b>Bass:</b> Broadly boost or cut low frequencies for more or less weight.\n\n<b>Treble:</b> Broadly boost or cut high frequencies for more or less brightness.\n\n<b>Low-volume loudness:</b> Add bass and a gentler treble boost for quieter listening. Set the amount yourself; 0 dB adds no loudness compensation.</string>
-    <string name="eq_help_stereo" formatted="false"><b>Balance:</b> Move sound toward the left or right channel. C means centered.\n\n<b>Stereo width:</b> 0% combines the channels into mono, 100% keeps the original width, and higher values widen the stereo image.\n\n<b>Headphone crossfeed:</b> Blend a filtered portion of each channel into the other to soften hard left/right separation on headphones. 0% is off.\n\nThese controls process stereo audio.</string>
-    <string name="eq_help_profiles">Enable <b>Separate profile for each output</b> to keep different settings for the phone speaker, wired headphones, Bluetooth and USB audio. Audiopile selects the matching profile when the detected output changes.\n\nProfiles are shared by devices of the same output type. With this option off, <b>All outputs</b> uses one shared profile.</string>
+    <string name="eq_help_filters">Tap the shape button, shown as <b>Peak</b>, to choose:\n<b>Peak:</b> Local boost/cut.\n<b>Low / High shelf:</b> Boost/cut below / above a frequency.\n<b>Low / High pass:</b> Keep low / high frequencies.\n<b>Notch:</b> Remove a narrow range.\n<b>Band pass:</b> Keep a selected range.\nGain applies only to peak and shelf filters.</string>
+    <string name="eq_help_gain"><b>Automatic headroom:</b> Lowers level to leave room for EQ boosts.\n<b>Preamp:</b> Manual overall level; unlock by turning automatic headroom off. Negative values reduce clipping risk.\n<b>Peak limiter:</b> Reduces peaks that exceed the output range.</string>
+    <string name="eq_help_tone"><b>Bass:</b> More or less low-frequency weight.\n<b>Treble:</b> More or less high-frequency brightness.\n<b>Low-volume loudness:</b> Manually add bass and gentler treble for quiet listening. 0 dB is off.</string>
+    <string name="eq_help_stereo" formatted="false"><b>Balance:</b> Shift left/right; C is centered.\n<b>Stereo width:</b> 0% mono, 100% original, above 100% wider.\n<b>Headphone crossfeed:</b> Blend filtered left/right sound to soften separation; 0% is off. These controls affect stereo audio.</string>
+    <string name="eq_help_profiles">Turn this on for separate speaker, wired, Bluetooth and USB settings. Audiopile switches profiles with the detected output type. Off uses one shared <b>All outputs</b> profile.</string>
     <string name="eq_preset_name">Preset name</string>
     <string name="eq_preset_saved">Preset saved</string>
     <string name="eq_no_saved_presets">No saved presets yet</string>

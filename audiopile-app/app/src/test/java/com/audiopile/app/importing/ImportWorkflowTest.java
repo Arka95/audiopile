@@ -257,6 +257,29 @@ public class ImportWorkflowTest {
         }
     }
 
+    @Test public void retryRecoversAnExistingFileWithoutPublishingAnotherPlaylist() throws Exception {
+        try (CatalogStore store = new CsvCatalogStore(new MemoryFiles())) {
+            FakeLibrary library = new FakeLibrary();
+            library.existingDocument = "recovered-document";
+            workflow(store, library, new FakeDownloader(), List.of(FIRST), () -> {}).run(URL, false);
+            assertEquals(0, library.publications);
+            assertEquals("recovered-document", store.playlist(URL).documentUri());
+            assertTrue(store.songs(URL).get(0).published());
+        }
+    }
+
+    @Test public void unavailablePlaylistLookupDoesNotCreateAnotherFile() throws Exception {
+        try (CatalogStore store = new CsvCatalogStore(new MemoryFiles())) {
+            FakeLibrary library = new FakeLibrary();
+            library.failLookup = true;
+            assertThrows(IOException.class, () -> workflow(store, library, new FakeDownloader(),
+                    List.of(FIRST), () -> {}).run(URL, false));
+            assertEquals(0, library.publications);
+            assertTrue(store.playlist(URL).documentUri().isBlank());
+            assertFalse(store.songs(URL).get(0).published());
+        }
+    }
+
     @Test public void failedExportRetainsLastSuccessfulSyncAndRetryAdvancesItWithoutRedownloading() throws Exception {
         MemoryFiles files = new MemoryFiles();
         try (CatalogStore store = new CsvCatalogStore(files)) {
@@ -553,6 +576,8 @@ public class ImportWorkflowTest {
         int exports;
         boolean failPublication;
         boolean failExport;
+        boolean failLookup;
+        String existingDocument = "";
         long lastExportedSync;
         Exception artworkFailure;
         int artworkChecks;
@@ -562,6 +587,10 @@ public class ImportWorkflowTest {
         public boolean blacklisted(RemoteTrack track) { return blacklist.contains(track.identity()); }
         public ImportWorkflow.ExistingAudio existing(RemoteTrack track) { return null; }
         public String save(File file, RemoteTrack track, String url) { return "../Music/" + file.getName(); }
+        public String existingPlaylist(CatalogPlaylist playlist) throws IOException {
+            if (failLookup) throw new IOException("Drive disconnected");
+            return playlist.documentUri().isBlank() ? existingDocument : playlist.documentUri();
+        }
         public String publish(CatalogPlaylist playlist, List<CatalogSong> songs) throws IOException {
             publications++;
             if (failPublication) throw new IOException("Provider unavailable");

@@ -3,6 +3,7 @@ package com.audiopile.app.data.storage;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.net.Uri;
+import android.media.MediaMetadataRetriever;
 
 import androidx.documentfile.provider.DocumentFile;
 
@@ -28,9 +29,11 @@ final class LibraryScanner {
             "mp3", "m4a", "webm", "aac", "flac", "wav", "ogg", "opus", "wma", "alac", "ape", "dsf");
 
     private final ContentResolver resolver;
+    private final Context context;
     private final LibraryIndexStore index;
 
     LibraryScanner(Context context) {
+        this.context = context.getApplicationContext();
         resolver = context.getContentResolver();
         index = new LibraryIndexStore(context);
     }
@@ -70,7 +73,8 @@ final class LibraryScanner {
                     long size = child.length();
                     long modified = child.lastModified();
                     LibraryIndexStore.Entry old = previous.get(playlistPath);
-                    boolean unchanged = old != null && old.size() == size && old.modified() == modified
+                    boolean unchanged = old != null && old.tagsVersion() == LibraryIndexStore.TAGS_VERSION
+                            && old.size() == size && old.modified() == modified
                             && (size > 0 || modified > 0);
                     current.put(playlistPath, unchanged ? old
                             : indexEntry(child, name, libraryPath, playlistPath, size, modified));
@@ -87,12 +91,48 @@ final class LibraryScanner {
     private LibraryIndexStore.Entry indexEntry(DocumentFile file, String name, String libraryPath,
                                                 String playlistPath, long size, long modified) {
         AudioMetadata.Tags tags = readTags(file);
-        String title = tags.title().isBlank() ? displayName(name) : tags.title();
-        String label = !tags.artist().isBlank() && !tags.title().isBlank()
-                ? tags.artist() + " - " + tags.title() : title;
+        MediaTags media = readMediaTags(file);
+        String title = prefer(tags.title(), media.title());
+        String artist = prefer(tags.artist(), media.artist());
+        String album = prefer(tags.album(), media.album());
+        if (title.isBlank()) title = displayName(name);
+        String label = artist.isBlank() ? title : artist + " - " + title;
         return new LibraryIndexStore.Entry(new LibraryTrack(
-                playlistPath, label, "Music/" + libraryPath, title, tags.artist(), size, modified),
+                playlistPath, label, "Music/" + libraryPath, title, artist, album,
+                media.albumArtist(), media.genre(), size, modified),
                 size, modified);
+    }
+
+    private record MediaTags(String title, String artist, String album, String albumArtist, String genre) {
+        private static final MediaTags EMPTY = new MediaTags("", "", "", "", "");
+    }
+
+    /** Read grouping tags through Android's container support on the scanner worker.
+     * Unsupported or unreadable media keeps the existing portable-tag/filename fallback.
+     */
+    private MediaTags readMediaTags(DocumentFile file) {
+        MediaMetadataRetriever reader = new MediaMetadataRetriever();
+        try {
+            reader.setDataSource(context, file.getUri());
+            return new MediaTags(text(reader, MediaMetadataRetriever.METADATA_KEY_TITLE),
+                    text(reader, MediaMetadataRetriever.METADATA_KEY_ARTIST),
+                    text(reader, MediaMetadataRetriever.METADATA_KEY_ALBUM),
+                    text(reader, MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST),
+                    text(reader, MediaMetadataRetriever.METADATA_KEY_GENRE));
+        } catch (RuntimeException unreadable) {
+            return MediaTags.EMPTY;
+        } finally {
+            try { reader.release(); } catch (IOException | RuntimeException ignored) {}
+        }
+    }
+
+    private static String text(MediaMetadataRetriever reader, int key) {
+        String value = reader.extractMetadata(key);
+        return value == null ? "" : value.strip();
+    }
+
+    private static String prefer(String primary, String fallback) {
+        return primary.isBlank() ? fallback : primary;
     }
 
     /** Read available audio tags, falling back to filename-based display for unreadable media. */
