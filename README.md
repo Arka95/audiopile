@@ -34,7 +34,7 @@ actions to add a song to the current or another playlist.
 |---|---|---|
 | ![Local playlist with artwork, numbered songs and editing actions](docs/screenshots/local-playlist.jpg) | ![Searchable music library with artist, album and genre browsers](docs/screenshots/music-library.jpg) | ![Playlist recommendations with preview and add-to-playlist actions](docs/screenshots/playlist-recommendations.jpg) |
 
-## Powerful equalizer
+## Own your playback with a powerful equalizer
 
 Shape playback with **up to 32 parametric bands**, an interactive response curve
 and built-in or saved presets. Tune frequency, gain and Q; import AutoEQ
@@ -42,18 +42,16 @@ headphone corrections; and control preamp, limiting, bass, treble, loudness,
 balance, stereo width and crossfeed. Separate speaker, wired, Bluetooth and USB
 profiles switch automatically with the output.
 
-![Equalizer with response curve, bass-boost preset and frequency, gain and Q controls](docs/screenshots/equalizer.jpg)
-
-[Equalizer controls and usage](audiopile-app/docs/README.md#equalizer)
-
-## Playback that stays with you
-
 A persistent mini-player, editable queue and Android media controls keep music
 playing while you browse. Expanded Now Playing provides seeking, shuffle and
-repeat. Landscape playlist browsing keeps the header and playback controls
-beside the independently scrolling song list.
+repeat. Enjoy **full landscape support**, with playlist artwork and playback
+controls beside the independently scrolling song list.
 
-![Landscape playlist with artwork and mini-player beside the song list](docs/screenshots/landscape-playlist.jpg)
+| Shape your sound | Listen in landscape |
+|---|---|
+| ![Equalizer with response curve, bass-boost preset and frequency, gain and Q controls](docs/screenshots/equalizer.jpg) | ![Landscape playlist with artwork and mini-player beside the song list](docs/screenshots/landscape-playlist.jpg) |
+
+[Equalizer controls and usage](audiopile-app/docs/README.md#equalizer)
 
 ## Get started on Android
 
