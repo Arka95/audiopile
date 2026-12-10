@@ -40,7 +40,7 @@ metadata, identity, partial results and failure behavior. See
 | `data/storage` | SAF lifecycle, `LibraryScanner` indexing, `PlaylistRecovery` journal repair, M3U mutations and playlist actions |
 | `jobs` | Independent WorkManager requests, foreground lifecycle, cancellation and safe progress/metrics |
 | `playback` | Immutable song queues, shared MediaController connection, lifecycle observation and MediaSessionService-owned audio |
-| `recommendations` | Online related-song ranking that excludes the library, and non-repeating batches of eight |
+| `recommendations` | Online ranking, persistent playlist-scoped ordered batches/dismissals, and retained temporary preview audio |
 | `ui/playback` | Navigation mini-player, Now Playing and live queue editing |
 | `ui` | Lifecycle-observed playlists/jobs, sharing intake and settings |
 
@@ -48,9 +48,9 @@ metadata, identity, partial results and failure behavior. See
 
 | Area | Responsibility and behavior |
 |---|---|
-| Navigation | `NavigationActivity` owns the pinned shell and IME insets. Bottom navigation switches between Playlists, All Songs, Folders and Downloads. The global header appears only on Playlists home; its drawer contains Settings and About. |
+| Navigation | `NavigationActivity` owns the pinned shell and IME insets. `MainActivity` switches Playlists, All Songs, Folders and Downloads within that same shell; reselecting a tab does not reopen it. The global header appears only on Playlists home; its drawer contains Settings and About. |
 | Song browsing | `LibrarySongsContent` and `LibrarySongsViewModel` share an SQLite-indexed SAF library and case-insensitive search. `LibraryScanner` reconciles the tree, reuses unchanged tags and prunes removed paths; cached rows display immediately. |
-| Folder browsing | `LibraryFoldersActivity` scopes the same indexed snapshot to a saved Music path. `LibrarySongList` derives immediate child directories and direct songs with exact path boundaries; folder counts include descendants. `LibraryFolderAdapter` prefixes shared song rows through `ConcatAdapter`, preserving song actions and playing-row offsets. Search applies to the current level and clears on directory changes. No extra storage scan or permission is introduced. Unit tests cover grouping, nested paths, search, refresh and confinement; synthetic layout checks cover row spacing and portrait/landscape docking. |
+| Folder browsing | `LibraryFoldersContent` scopes the same indexed snapshot to a saved Music path, embedded in Home or hosted by the legacy `LibraryFoldersActivity`. Its keyed models and separately saved widget hierarchy keep folder search independent of All Songs across tab switches and recreation. `LibrarySongList` derives immediate child directories and direct songs with exact path boundaries; folder counts include descendants. `LibraryFolderAdapter` prefixes shared song rows through `ConcatAdapter`, preserving song actions and playing-row offsets. Search applies to the current level and clears on directory changes. No extra storage scan or permission is introduced. Unit tests cover grouping, nested paths, search, refresh and confinement; synthetic layout checks cover row spacing and portrait/landscape docking. |
 | Artists, albums and genres | All Songs shortcuts open `LibraryBrowseActivity`. `LibraryGroups` derives case-insensitive identities and preserves song order; albums use album artist, falling back to track artist. Shared rows, song actions, scoped playback queues and landscape docking remain consistent. Search and selected group survive recreation. Index schema v2 adds album/album-artist/genre fields and a tag-version marker; the next background scan backfills older rows once, then reuses unchanged metadata. Android reads these tags alongside portable attribution, including supported local formats beyond the download containers. Pure tests cover grouping/search/restoration; an in-memory SQLite test covers migration and same-path backfill. |
 | Song rows and reordering | Both local adapters bind `item_song`; selection, numbering and membership controls vary by screen. A playlist-only `ItemTouchHelper` handles long-press dragging, animated elevation and `TapFeedback` vibration (heavy on pickup, tick per move); footer rows cannot drag. |
 | Artwork | `LocalArtworkLoader` uses an 8 MiB bitmap/miss LRU, a 32 MiB/512-file disk-thumbnail cache, two workers and a bounded queue. Thumbnails preserve the complete image and aspect ratio; their format identity prevents reuse of older cropped thumbnails. Cache keys follow the persistent library generation; recycled rows cancel obsolete requests. |
@@ -58,6 +58,7 @@ metadata, identity, partial results and failure behavior. See
 | Playlist actions | `PlaylistActionsViewModel` and `PlaylistActions` coordinate remote-only sync and view-scoped deletion. Local M3U edits and URI recovery never mutate the remote catalog; unfinished jobs prevent deletion. |
 | Playlist renaming | Local-only rename uses the same import/configuration guard, validates names and rejects sibling-name collisions. SAF renames retain file bytes and extension; the replacement journal follows changed URIs. The view model migrates artwork preferences and the detail screen reloads the returned identity. |
 | Playlist merging | Native local-row drag/drop confirms the drop target. `PlaylistActions` guards merges with the import/configuration lock and pending-job check; `PlaylistMerge` saves deduplicated membership through recoverable M3U writes before deleting the source. A failed deletion retains both playlists and permits an idempotent retry. |
+| Playlist choice rows | `PlaylistRows` binds `item_playlist` for Home and both `AddToPlaylistSheet` modes. It replaces artwork, labels and counts on every bind through `PlaylistArtwork`: saved local gallery cover/generated default or remote provider icon. Pickers use their captured library root, hide playlist menus and retain the same cover identity as Home without leaking recycled-row artwork. |
 | Playlist presentation | `PlaylistArtwork` assigns one of ten 256px lossless `<name>_art.webp` covers, saved by library root/name. Resource and label slots remain stable across replacements to preserve saved selections; see [artwork direction](default-album-art-prompt.md). Its black, green-outlined dialog uses a three-column, full-tile image gallery with accessible cover labels and a green selection border. Cover-prefixed preference keys migrate former icon assignments to actual artwork. Remote provider drawables are square tiles rendered directly. Shared headers stack title, count and right-aligned actions beside artwork, without a separate action row below it. Back is an unfilled arrow overlay that does not affect measurement. `Widget.Audiopile.IconButton.Compact` keeps 36dp faces inside 48dp touch targets. Local overflow offers Rename/Delete; remote playlist-screen overflow offers Delete. Portrait app-bar `scroll` without `enterAlways` restores the header after song scrolling reaches the top. |
 | Landscape navigation | `layout-land/activity_shell.xml` and `LandscapeNavigation` dock the existing playlist app bar, mini-player and bottom navigation left of the full-height song list. All Songs uses the same split with search/list on the right. Other destinations restore the original full-width shell. Header controls remain reachable on short screens through the left pane's overflow scrolling. `NavigationLayoutTest` checks independent list scrolling, larger text, portrait preservation and destination changes with synthetic rows. |
 | Overlay navigation | Activity content fills its frame beneath `Widget.Audiopile.BackOverlay`; 48dp unfilled controls keep shared press motion and haptics. Now Playing and Equalizer retain their menus in 48dp overflow overlays. Select Songs insets only its search field beside Back. Layout checks verify full-height content, unchanged geometry when overlays hide and unobstructed controls in portrait/landscape with larger text. |
@@ -66,7 +67,7 @@ metadata, identity, partial results and failure behavior. See
 | Playing rows | `PlayingSongRows` shares primary-green outlines, title tint, library ownership checks and one-third-viewport scroll focus. `PlaylistSongList` retains the playing occurrence across moves/reloads. The playlist screen observes the session, follows new songs and defers playback rebinds while dragging. |
 | Interaction feedback | Theme/widget styles share `interaction_press` scaling and themed ripples across buttons, cards, gallery tiles, mini-player and queue rows. `InteractionMotion` shares drag lift/settle timing and restores recycled playlist rows. Native press cancellation is preserved without consuming touch events. `TapFeedback` supplies click vibration, heavy pickup, and light drag-step/drop/refresh feedback through the vibrator service. |
 | Song deletion | `SongDeletion` stages removal from all local M3Us. `SongDownloadState` saves the optional blacklist exclusion, deletes catalog rows and tracker records, then deletes the audio. Failure compensates the blacklist, catalog, tracker and local playlists. |
-| Settings | `ui/settings` owns library, backend, parallelism and audio preferences. Catalog migration and root changes use the import lock and active-job guards. |
+| Settings | `ui/settings` owns library, backend, parallelism, audio and recommendation preferences. Catalog migration and root changes use the import lock and active-job guards. |
 
 `NavigationActivity` and the shared song rows keep their existing layout and
 accessibility behavior. Amazon Music uses a square 384px WebP of the app icon from its
@@ -89,20 +90,117 @@ under [CC0](https://github.com/simple-icons/simple-icons/blob/14.0.0/LICENSE.md)
 | Input | Processing | Output |
 |---|---|---|
 | Current M3U entries and refresh round | `OnlineRecommender.seeds` picks up to six evenly spread "artist title" queries, rotating on each exhausted refresh. | Seed queries |
-| Seed queries | `YouTubeRelatedSongs` (NewPipe) searches each seed, reads its related videos and, when sparse, its `RD` radio mix. Fetches run three at a time and are cached per playlist screen. | Raw uploads per seed |
-| Raw uploads, playlist and library index | `OnlineRecommender.rank` cleans "Artist - Title (Official …)" names, drops streams, non-songs and anything owned (video ID in file name, or title plus artist), merges duplicate uploads and scores seed support, related position, playlist artist match and library artist affinity. | Ranked online songs |
-| Ranked songs, refresh | `RecommendationBatches` shows eight unseen songs, at most two per artist when alternatives exist. | Visible batch |
-| Row tap | `PlaylistRecommendationsViewModel` resolves a progressive audio stream and plays it with `MediaPlayer`, pausing the main player. | Preview |
-| + | `RecommendedSongWorker` downloads the recording with `NewPipeDownloader`, saves it through `ImportLibrary`, then appends it to the playlist (resolved by name) under the library configuration lock. | Library file and playlist entry |
+| Seed queries | `YouTubeRelatedSongs` (NewPipe) uses the first search match, reads related videos and tries its `RD` mix when fewer than ten are returned or the related lookup fails. A failed mix preserves available related items. | Raw uploads per seed |
+| Raw uploads, playlist and library index | `OnlineRecommender.rank` cleans upload names, retains 60–900-second candidates, filters obvious non-songs and owned identities (filename video ID or title/artist), merges uploads and scores seed support, position and playlist/library artist affinity. | Ranked online songs; heuristic identity and relevance |
+| Ranked songs, refresh | `RecommendationBatches` shows the configured 3–8 recordings (default 5), preferring at most two per artist before filling remaining slots. Exhaustion rotates seeds; it does not clear seen identities. | Next batch, possibly short or empty |
+| Reopen/recreate | `RecommendationSnapshots` restores the exact root/document's ordered metadata and history; the ViewModel prunes against the existing local index without a provider request. | Restored batch; first-load failure markers require explicit Refresh |
+| Rendered list | `RecommendationPrefetch` warms only current displayed songs through the shared `RecommendedAudio` store, reusing cached or in-flight preparation. | Complete temporary recordings, without permanent publication |
+| Row tap | `RecommendedAudio` checks library audio, otherwise acquires prepared temporary audio or joins/starts its preparation. The ViewModel plays the local URI with `MediaPlayer` and transient audio focus, pausing main playback without automatic resume. | Up to 30 seconds from one-third of duration, capped at a 60-second start |
+| + | `RecommendedSongWorker` reuses library audio or acquires compatible temporary audio, downloading on a miss with current audio settings. It saves through `ImportLibrary`, then appends under the library configuration lock. | Library file and entry in the current captured playlist document |
+| Icon immediately after + | `RecommendationDestinations` captures the song, root, source screen and offered writable local documents. `AddToPlaylistSheet.chooseDestination` queues work only after selection; dismissal is a no-op. | The same worker targeting the selected different local playlist, never the source by fallback |
 
-`RelatedSongsSource` is the provider port; another source only needs `related`
-and `previewStream`. Add jobs use their own WorkManager tag, retry transient
-failures twice and show a data-sync notification. Read-only remote playlists do
-not show recommendation controls.
+`RelatedSongsSource` supplies related metadata; previews now use `RecommendedAudio`,
+not its legacy `previewStream` method. `PlaylistRecommendationLoader` fetches at most six seeds
+using three network threads and caches successful results, including empty ones.
+Each provider load rereads the library before ranking; an unreadable library fails closed.
+Partial failures retain available results and retry missing seeds on Refresh;
+total failure without cached results surfaces an error. Removed playlist seeds
+stop influencing ranking. Seed-fetch caches remain in memory; reopening uses the
+saved list rather than rebuilding that cache. Refresh advances unseen saved
+candidates or fetches another round, replacing the list only on success; failed
+requests retain the prior batch.
 
-Offline unit tests cover library exclusion, upload-name cleaning, duplicate
-merging, seed rotation, non-repeating batches and the artist cap. They do not
-access YouTube or devices.
+`RecommendationSettings` validates an app-wide enabled flag (default true) and
+3–8-song count (default 5), persisted/observed through `LibraryPreferences` and
+edited under Settings > Recommendations. Invalid saved counts restore to 5.
+Disable hides the section and stops screen-owned metadata/preview/prefetch work,
+not durable add jobs; saved lists and completed audio remain. Re-enable restores
+the list locally. Count changes resize from the retained ordered selection and
+known pool without a provider request; shrinking retains a hidden ordered tail
+for later expansion.
+
+Snapshots live under `filesDir/recommendation-lists`, partitioned by hashed
+library root and exact document URI. Only recorded replacement-journal aliases
+migrate identity, never a reused playlist name. Writes sync a complete staging
+file before atomic replacement where supported. Each snapshot retains at most
+8 selected songs at maximum (including any hidden count-change tail), 256 ranked
+candidates and 2,048 identities in each seen/dismissed
+history; files are limited to 4 MiB. There is no global expiry policy.
+Only recommendation metadata, round and result flags persist—not transient
+preview/progress/job state or extracted stream URLs. A saved first-load marker
+prevents automatic provider retry after reopening an interrupted/failed load.
+
+Left swipe and the accessibility dismiss action apply only to recommendation
+RecyclerView rows. Dismissal persists per playlist, merges removal history
+against stale screen writes and stops only the matching preview; it never
+deletes audio/cache files or cancels an add job. After a successful add, the
+worker prunes that recording from all snapshots in the same root even while
+screens are closed. Ordinary song rows retain reorder behavior; footer rows
+cannot swipe or drag. Recommendation rows share the song row's themed card,
+72dp minimum height and 48dp action targets. Progress occupies a fixed leading
+slot; progress rebinds retain action views rather than rebuilding row children.
+
+Preview preparation allows 120 seconds for full transfer and local preparation.
+Generation checks discard stale
+fetch/preview results; activity pause, refresh, add, focus loss and main-player
+playback stop previews. Remote playlists have no recommendation controls.
+Preview-preparation progress descriptions are distinct from permanent-add progress.
+
+`RecommendedAudio` owns `cacheDir/recommendation-audio` through
+`TemporaryRecommendationAudio`, separate from library ownership/exclusion.
+Cache identity includes URL, metadata signature, format, bitrate and artwork
+preference. Acquisition reuses a complete artifact or joins an in-flight fetch.
+NewPipe validates/prepares and tags the full recording
+before the ready marker admits it for reuse. Incomplete staging is discarded on
+recovery; failed/invalid temporary downloads are discarded, and subsequent
+attempts start fresh rather than resuming partial bytes across attempts.
+Replay reuses a complete compatible artifact while it remains valid and retained.
+
+After adapter rendering, an active enabled screen admits only its displayed
+list to `RecommendationPrefetch`, not the saved ranked pool. Two shared background
+workers use `RecommendationTransferSlots`: at most three recommendation transfers,
+at most two background, with admission priority/reserved capacity for explicit
+preview/add actions. Cached/coalesced consumers need no transfer slot. List
+changes, screen exit and disable retire obsolete warming; another consumer
+protects a shared producer, and surviving explicit consumers can reacquire after
+producer cancellation. Prefetch failures do not retry-loop or prevent rendering;
+an explicit preview/add can retry. Warming only prepares temporary audio, never
+mutates playlists or makes songs library-owned. Other displayed songs may still
+transfer while a cached preview is playing.
+
+The store admits at most 20 recordings and persists last-actually-played
+timestamps for eviction, not acquisition order. Leases protect playback,
+downloads and publication; only unleased complete temporary entries can be
+evicted. A full, entirely leased store reports an error instead of deleting
+in-use or permanent audio. Android may clear private cache files. Either add
+action promotes acquired bytes only after both library publication and playlist
+append succeed; temporary deletion waits for remaining leases to close.
+
+Add jobs require connectivity and use unique root/playlist-name/URL work with
+`KEEP`. The captured root must still match. Destination resolution follows the
+captured document URI through recovery aliases, never a same-name replacement;
+missing destinations fail before downloading. Existing membership is not
+duplicated. WorkManager retains queued adds across process restart; legacy jobs
+without captured root/URI fail safely and must be requeued.
+Transport/rate-limit failures permit two WorkManager retries with
+linear backoff starting at ten seconds; storage and invalid destinations are
+terminal. These are separate from playlist-import retries.
+NewPipe percentage callbacks flow through `RecommendedSongProgress`, which bounds
+values to -1–100 and coalesces unchanged values while allowing retry resets.
+`RecommendedSongWorker` publishes them to WorkManager and the cancellable
+data-sync notification. The ViewModel's per-URL progress map drives
+`SongAdapter`'s circular row indicator and accessible percentage description.
+Preparation uses indeterminate progress; known percentages use determinate
+progress. Transfer completion is not playlist-append confirmation: audio
+publication and append are separate, so append failure can leave saved audio.
+
+Offline tests cover ranking/exclusion, seed rotation, recording-level unseen
+batches, diversity, loader caching/partial recovery/concurrency, related-to-mix
+fallback, retry classification, progress coalescing/resets and URI-alias chains.
+They do not establish live YouTube availability, useful recommendations,
+audible previews or end-to-end
+download/append success. Those device acceptance checks and independent review
+remain unverified for this recommendation change.
 
 ### Jobs and synchronization
 

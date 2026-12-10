@@ -5,9 +5,13 @@ from pathlib import Path
 import tempfile
 import unittest
 
+import numpy as np
+
 from src.recommender import ItemSimilarityRecommender, ScoringWeights, load_library
 from src.recommender.evaluation import evaluate
+from src.recommender.library import Playlist
 from src.recommender.personalization import EmbeddingIndex, FeedbackProfile, TasteProfile
+from src.recommender.projection import fit_projection
 
 
 SONGS = {
@@ -47,6 +51,34 @@ class RecommenderTests(unittest.TestCase):
         self.assertEqual(self.library.playlist("TARGET").track_keys, ("A1",))
         self.assertIn("unknown.mp3", self.library.tracks)
 
+    def test_loader_preserves_metadata_and_unplaylist_tracks_after_android_migration(self):
+        canonical = self.root / "data" / "downloaded.json"
+        canonical.parent.mkdir()
+        (self.root / "Music" / "downloaded.json").rename(canonical)
+
+        library = load_library(self.root)
+
+        self.assertEqual(library.playlist("target").track_keys, ("A1",))
+        self.assertEqual(library.tracks["F1"].label, "Band Five - Phi")
+        self.assertEqual(library.tracks["F1"].file_name, "f.mp3")
+
+    def test_canonical_tracker_wins_over_stale_legacy_even_when_empty(self):
+        canonical = self.root / "data" / "downloaded.json"
+        canonical.parent.mkdir()
+        canonical.write_text(json.dumps([{
+            "path": "a.mp3",
+            "song": {"song_id": "current-id", "title": "Current title", "artist": "Current artist"},
+        }]), encoding="utf-8")
+
+        library = load_library(self.root)
+
+        self.assertEqual(library.playlist("target").track_keys, ("current-id",))
+        self.assertEqual(library.tracks["current-id"].label, "Current artist - Current title")
+        self.assertNotIn("A1", library.tracks)
+        self.assertNotIn("F1", library.tracks)
+        canonical.write_text("[]", encoding="utf-8")
+        self.assertNotIn("A1", load_library(self.root).tracks)
+
     def test_co_occurrence_and_artist_rank_candidates_outside_seeds(self):
         model = ItemSimilarityRecommender(self.library, ScoringWeights(1, 0.5, 0, 0)).fit()
         ranked = [r.track.key for r in model.recommend(["A1"], limit=4)]
@@ -74,6 +106,32 @@ class RecommenderTests(unittest.TestCase):
         self.assertEqual(loaded.weights.artist, 1.5)
         report = evaluate(self.library, k=3, min_tracks=3)
         self.assertEqual(report.playlists, 2)
+
+
+class ProjectionTests(unittest.TestCase):
+    """Exercise projection fitting on tiny synthetic vectors without audio/model execution."""
+
+    def test_unanalyzed_and_singleton_playlists_do_not_break_valid_training_groups(self):
+        vectors = {
+            "a": np.array([1.0, 0.0, 0.0]), "b": np.array([0.9, 0.1, 0.0]),
+            "c": np.array([0.0, 1.0, 0.0]), "d": np.array([0.1, 0.9, 0.0]),
+        }
+        valid = [Playlist("one", ("a", "b")), Playlist("two", ("c", "d"))]
+        baseline = fit_projection(vectors, valid)
+        projection = fit_projection(vectors, [
+            Playlist("unanalyzed", ("missing",)), *valid, Playlist("singleton", ("a", "missing")),
+        ])
+
+        embeddings = np.stack(list(vectors.values()))
+        np.testing.assert_allclose(projection.transform(embeddings), baseline.transform(embeddings))
+        self.assertTrue(np.isfinite(projection.transform(embeddings)).all())
+
+    def test_insufficient_analyzed_groups_raise_the_domain_error(self):
+        vectors = {"a": np.array([1.0, 0.0]), "b": np.array([0.0, 1.0])}
+        with self.assertRaisesRegex(ValueError, "at least two playlists"):
+            fit_projection(vectors, [
+                Playlist("unanalyzed", ("missing",)), Playlist("only valid", ("a", "b")),
+            ])
 
 
 if __name__ == "__main__":

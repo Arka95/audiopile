@@ -8,6 +8,9 @@
 
 The items below distinguish observed failures from unimplemented improvements.
 
+Android feature plans and recovery work are tracked in the
+[Android follow-up](docs/todo/android-recovery.md).
+
 ## Observed issues
 
 | Symptom | Evidence / interpretation | Current handling |

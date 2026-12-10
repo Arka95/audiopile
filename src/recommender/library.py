@@ -1,8 +1,9 @@
 """Local library loader for the recommender.
 
-DESCRIPTION: Reads the portable Audiopile library (``Playlists/*.m3u`` plus ``Music/downloaded.json``)
+DESCRIPTION: Reads the portable Audiopile library (``Playlists/*.m3u`` plus ``data/downloaded.json``)
 and turns it into immutable Track and Playlist objects. It owns track identity: the Amazon song id when
-metadata knows the file, otherwise the normalized file name.
+metadata knows the file, otherwise the normalized file name. Legacy ``Music/downloaded.json`` is
+used only when the canonical tracker is absent.
 """
 
 from dataclasses import dataclass
@@ -68,10 +69,13 @@ class Library:
 
 
 def load_library(data_dir: Path) -> Library:
-    """DESCRIPTION: Loads downloaded.json metadata, then parses every top-level M3U playlist.
+    """DESCRIPTION: Loads canonical tracker metadata (legacy only if absent), then top-level M3Us.
     Files missing from metadata fall back to the M3U ``#EXTINF`` "artist - title" text."""
     data_dir = Path(data_dir)
-    metadata = _load_metadata(data_dir / "Music" / "downloaded.json")
+    tracker = data_dir / "data" / "downloaded.json"
+    if not tracker.exists():
+        tracker = data_dir / "Music" / "downloaded.json"
+    metadata = _load_metadata(tracker)
     tracks: dict[str, Track] = {track.key: track for track in metadata.values()}
     playlists = []
     for path in sorted((data_dir / "Playlists").glob("*.m3u")):

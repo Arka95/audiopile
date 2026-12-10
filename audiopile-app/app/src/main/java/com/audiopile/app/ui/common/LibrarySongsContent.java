@@ -85,7 +85,6 @@ public final class LibrarySongsContent {
             PlayingSongRows.focus(binding.songList, index);
         });
         new PlaybackObserver(owner, application.getPlayback(), player -> {
-            if (!binding.songList.isShown()) return;
             playing[0] = PlayingSongRows.libraryPath(binding.getRoot().getContext(), player);
             mark.run();
         });

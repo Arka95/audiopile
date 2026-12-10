@@ -21,7 +21,7 @@ import androidx.work.WorkerParameters;
 
 import com.audiopile.app.AudiopileApplication;
 import com.audiopile.app.R;
-import com.audiopile.app.data.model.PlaylistSummary;
+import com.audiopile.app.data.model.PlaylistDocument;
 import com.audiopile.app.data.storage.ImportLibrary;
 import com.audiopile.app.data.storage.LibraryFiles;
 import com.audiopile.app.data.storage.LibraryPreferences;
@@ -29,11 +29,15 @@ import com.audiopile.app.data.storage.PlaylistRepository;
 import com.audiopile.app.data.storage.StorageException;
 import com.audiopile.app.importing.ImportIds;
 import com.audiopile.app.importing.ImportWorkflow;
+import com.audiopile.app.importing.ImportFailure;
+import com.audiopile.app.importing.ImportMetrics;
+import com.audiopile.app.importing.providers.youtube.YouTubeLinks;
 import com.audiopile.app.importing.PlaylistType;
 import com.audiopile.app.importing.RemoteTrack;
 import com.audiopile.app.importing.SongRetryHandler;
 import com.audiopile.app.importing.audio.NewPipeDownloader;
 import com.audiopile.app.recommendations.OnlineSong;
+import com.audiopile.app.recommendations.TemporaryRecommendationAudio;
 
 import java.io.File;
 import java.util.List;
@@ -47,32 +51,53 @@ public final class RecommendedSongWorker extends Worker {
     public static final String KEY_URL = "url";
     public static final String KEY_TITLE = "title";
     public static final String KEY_PLAYLIST = "playlist";
+    public static final String KEY_PROGRESS = "download_progress";
+    private static final String KEY_ROOT = "library_root";
+    private static final String KEY_PLAYLIST_URI = "playlist_uri";
     private static final String CHANNEL = "playlist-downloads";
     private static final String SONG_TAG = "song:";
     private static final String TARGET_TAG = "target:";
+    private static final String ROOT_TAG = "root:";
+    private static final String ORIGIN_TAG = "origin:";
     private volatile NewPipeDownloader.Group downloader;
+    private volatile int downloadPercent = -1;
 
     public RecommendedSongWorker(@NonNull Context context, @NonNull WorkerParameters parameters) {
         super(context, parameters);
     }
 
     /** Queue a unique download per playlist/song pair; repeated taps keep the pending job. */
-    public static void enqueue(Context context, OnlineSong song, String playlistName) {
+    public static void enqueue(Context context, OnlineSong song, PlaylistDocument playlist, String libraryRoot) {
+        enqueue(context, song, playlist, libraryRoot, playlist.getName());
+    }
+
+    /** Use the chosen document as destination and retain source attribution solely for screen progress/results. */
+    public static void enqueue(Context context, OnlineSong song, PlaylistDocument playlist,
+                               String libraryRoot, String originName) {
         Data input = new Data.Builder().putString(KEY_URL, song.url()).putString(KEY_TITLE, song.title())
                 .putString("artist", song.artist()).putLong("duration", song.durationSeconds())
-                .putString(KEY_PLAYLIST, playlistName).build();
+                .putString(KEY_PLAYLIST, playlist.getName()).putString(KEY_PLAYLIST_URI, playlist.getDocumentUri())
+                .putString(KEY_ROOT, libraryRoot).build();
         OneTimeWorkRequest request = new OneTimeWorkRequest.Builder(RecommendedSongWorker.class)
-                .setInputData(input).addTag(TAG).addTag(SONG_TAG + song.url()).addTag(TARGET_TAG + playlistName)
+                .setInputData(input).addTag(TAG).addTag(SONG_TAG + song.url())
+                .addTag(TARGET_TAG + playlist.getName()).addTag(ROOT_TAG + libraryRoot)
+                .addTag(ORIGIN_TAG + originName)
                 .setConstraints(new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .setBackoffCriteria(androidx.work.BackoffPolicy.LINEAR, 10, TimeUnit.SECONDS).build();
         WorkManager.getInstance(context).enqueueUniqueWork(
-                "audiopile-recommended:" + ImportIds.hash(playlistName + "\n" + song.url()),
+                "audiopile-recommended:" + ImportIds.hash(libraryRoot + "\n"
+                        + playlist.getName() + "\n" + song.url()),
                 ExistingWorkPolicy.KEEP, request);
     }
 
     /** Read the song URL / target playlist a job was queued with, from its tags (available in every state). */
     public static String songUrl(WorkInfo job) { return tag(job, SONG_TAG); }
     public static String playlist(WorkInfo job) { return tag(job, TARGET_TAG); }
+    public static String libraryRoot(WorkInfo job) { return tag(job, ROOT_TAG); }
+    public static String origin(WorkInfo job) {
+        String origin = tag(job, ORIGIN_TAG);
+        return origin.isEmpty() ? playlist(job) : origin;
+    }
 
     private static String tag(WorkInfo job, String prefix) {
         for (String tag : job.getTags()) if (tag.startsWith(prefix)) return tag.substring(prefix.length());
@@ -99,54 +124,91 @@ public final class RecommendedSongWorker extends Worker {
         Context context = getApplicationContext();
         LibraryPreferences preferences = new LibraryPreferences(context);
         String url = getInputData().getString(KEY_URL);
-        String playlistName = getInputData().getString(KEY_PLAYLIST);
-        if (preferences.getLibraryRoot() == null || url == null || playlistName == null) return Result.failure(output());
+        String playlistUri = getInputData().getString(KEY_PLAYLIST_URI);
+        String capturedRoot = getInputData().getString(KEY_ROOT);
+        if (preferences.getLibraryRoot() == null || url == null || playlistUri == null
+                || !preferences.getLibraryRoot().toString().equals(capturedRoot)) return Result.failure(output());
         setProgressAsync(output());
-        RemoteTrack track = new RemoteTrack(ImportIds.providerSongId(PlaylistType.YOUTUBE, url.substring(url.length() - 11)),
-                getInputData().getString(KEY_TITLE), getInputData().getString("artist"), "", 0,
-                getInputData().getLong("duration", 0), url);
         SongRetryHandler.Cancellation cancellation = () -> {
             if (isStopped() || Thread.currentThread().isInterrupted()) throw new InterruptedException();
         };
         try {
-            setForegroundAsync(foreground(track.title())).get();
+            url = YouTubeLinks.canonicalVideo(url);
+            RemoteTrack track = new RemoteTrack(
+                    ImportIds.providerSongId(PlaylistType.YOUTUBE, url.substring(url.length() - 11)),
+                    getInputData().getString(KEY_TITLE), getInputData().getString("artist"), "", 0,
+                    getInputData().getLong("duration", 0), url);
+            cancellation.check();
             PlaylistRepository repository = ((AudiopileApplication) context).getPlaylistRepository();
+            // Validate the captured document before downloading; never fall back to a same-name replacement.
+            PlaylistDocument target = repository.loadPlaylist(playlistUri);
+            setForegroundAsync(foreground(track.title(), -1)).get();
+            RecommendedSongProgress progress = new RecommendedSongProgress(percent -> {
+                if (isStopped()) return;
+                downloadPercent = percent;
+                setProgressAsync(output());
+                setForegroundAsync(foreground(track.title(), percent));
+            });
             LibraryFiles files = new LibraryFiles(context, preferences.getLibraryRoot());
-            ImportLibrary library = new ImportLibrary(files, repository);
-            ImportWorkflow.ExistingAudio existing = library.existing(track);
-            String path;
-            if (existing != null) {
-                path = existing.path();
-            } else {
-                try (NewPipeDownloader.Group group = new NewPipeDownloader.Group(
-                        new File(context.getCacheDir(), "audiopile-import"), getId().toString(),
-                        preferences.getAudioSettings(), cancellation);
-                     ImportWorkflow.Downloader song = group.open(track, ignored -> {})) {
-                    downloader = group;
-                    path = library.save(song.download(track, url, true), track, url);
-                } finally {
-                    downloader = null;
+            ImportLibrary library = new ImportLibrary(files, repository, new ImportMetrics(getId().toString()));
+            TemporaryRecommendationAudio.Lease cached = null;
+            try {
+                ImportWorkflow.ExistingAudio existing = library.existing(track);
+                if (existing != null) {
+                    cancellation.check();
+                    repository.addTracks(target.getDocumentUri(), List.of(existing.path()));
+                } else {
+                    cached = ((AudiopileApplication) context).getRecommendedAudio().acquire(
+                            new OnlineSong(url, track.title(), track.artist(), track.durationSeconds()),
+                            cancellation, progress, group -> downloader = group);
+                    String sourceUrl = url;
+                    cached.publish(audio -> {
+                        cancellation.check();
+                        String path = library.save(audio, track, sourceUrl);
+                        cancellation.check();
+                        repository.addTracks(target.getDocumentUri(), List.of(path));
+                    });
+                }
+                try {
+                    new com.audiopile.app.recommendations.RecommendationSnapshots(
+                            new java.io.File(context.getFilesDir(), "recommendation-lists"))
+                            .added(capturedRoot, new OnlineSong(url, track.title(), track.artist(), track.durationSeconds()));
+                } catch (java.io.IOException persistence) {
+                    android.util.Log.w("AudiopileRecommend",
+                            "Recommendation pruning: " + persistence.getClass().getSimpleName());
+                }
+                downloadPercent = 100;
+                return Result.success(output());
+            } finally {
+                downloader = null;
+                if (cached != null) {
+                    try { cached.close(); }
+                    catch (java.io.IOException cleanup) {
+                        android.util.Log.w("AudiopileRecommend", "Temporary cleanup: "
+                                + cleanup.getClass().getSimpleName());
+                    }
                 }
             }
-            cancellation.check();
-            repository.addTracks(playlistUri(repository, playlistName), List.of(path));
-            return Result.success(output());
         } catch (InterruptedException exception) {
             throw exception;
         } catch (Exception exception) {
             android.util.Log.e("AudiopileRecommend", "Recommended song failed: type="
                     + exception.getClass().getSimpleName());
-            return getRunAttemptCount() < 2 && !(exception instanceof StorageException)
-                    ? Result.retry() : Result.failure(output());
+            return shouldRetry(exception, getRunAttemptCount()) ? Result.retry() : Result.failure(output());
         }
     }
 
-    /** Resolve the playlist by name because SAF rewrites may replace its document URI. */
-    private static String playlistUri(PlaylistRepository repository, String name) throws StorageException {
-        for (PlaylistSummary summary : repository.loadPlaylistSummaries()) {
-            if (summary.getName().equals(name)) return summary.getDocumentUri();
+    /** Retry only transport/rate-limit failures, at most twice; storage and invalid destinations are terminal. */
+    static boolean shouldRetry(Throwable failure, int attempt) {
+        if (attempt >= 2 || failure instanceof StorageException) return false;
+        for (int depth = 0; failure != null && depth < 16; depth++, failure = failure.getCause()) {
+            ImportFailure.Code code = ImportFailure.classify(failure).code();
+            if (code == ImportFailure.Code.TRANSIENT || code == ImportFailure.Code.RATE_LIMITED) return true;
+            if (failure instanceof ImportFailure) return false;
+            if (failure instanceof java.net.UnknownHostException
+                    || failure instanceof java.net.SocketException) return true;
         }
-        throw new StorageException("The playlist is no longer available.");
+        return false;
     }
 
     @Override public void onStopped() {
@@ -158,17 +220,19 @@ public final class RecommendedSongWorker extends Worker {
     private Data output() {
         return new Data.Builder().putString(KEY_URL, getInputData().getString(KEY_URL))
                 .putString(KEY_TITLE, getInputData().getString(KEY_TITLE))
-                .putString(KEY_PLAYLIST, getInputData().getString(KEY_PLAYLIST)).build();
+                .putString(KEY_PLAYLIST, getInputData().getString(KEY_PLAYLIST))
+                .putInt(KEY_PROGRESS, downloadPercent).build();
     }
 
-    private ForegroundInfo foreground(String title) {
+    private ForegroundInfo foreground(String title, int percent) {
         Context context = getApplicationContext();
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         manager.createNotificationChannel(new NotificationChannel(
                 CHANNEL, context.getString(R.string.downloads_tab), NotificationManager.IMPORTANCE_LOW));
         android.app.Notification notification = new NotificationCompat.Builder(context, CHANNEL)
                 .setSmallIcon(R.drawable.ic_sync).setContentTitle(context.getString(R.string.recommendation_downloading))
-                .setContentText(title).setProgress(0, 0, true).setOnlyAlertOnce(true).setOngoing(true)
+                .setContentText(title).setProgress(100, Math.max(0, percent), percent < 0)
+                .setOnlyAlertOnce(true).setOngoing(true)
                 .addAction(0, context.getString(R.string.cancel),
                         WorkManager.getInstance(context).createCancelPendingIntent(getId()))
                 .build();

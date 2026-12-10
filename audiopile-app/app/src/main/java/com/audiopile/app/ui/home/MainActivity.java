@@ -29,6 +29,7 @@ import com.audiopile.app.data.model.PlaylistSummary;
 import com.audiopile.app.data.storage.LibraryPreferences;
 import com.audiopile.app.data.storage.PlaylistActions;
 import com.audiopile.app.databinding.ActivityMainBinding;
+import com.audiopile.app.databinding.ActivityLibraryFoldersBinding;
 import com.audiopile.app.databinding.DialogAddDownloadBinding;
 import com.audiopile.app.importing.Playlist;
 import com.audiopile.app.jobs.ImportJobs;
@@ -41,6 +42,7 @@ import com.audiopile.app.ui.common.AddToPlaylistViewModel;
 import com.audiopile.app.ui.common.LibrarySongsViewModel;
 import com.audiopile.app.ui.common.NavigationActivity;
 import com.audiopile.app.ui.common.SongFileActions;
+import com.audiopile.app.ui.folders.LibraryFoldersContent;
 import com.audiopile.app.ui.playlist.PlaylistActivity;
 import com.audiopile.app.ui.settings.SettingsActivity;
 import com.google.android.material.snackbar.Snackbar;
@@ -63,6 +65,8 @@ public final class MainActivity extends NavigationActivity {
     private boolean jobsLoaded;
     private boolean unfinishedJobs;
     private int selectedDestination = R.id.nav_home;
+    private boolean destinationShown;
+    private LibraryFoldersContent folders;
     private final ActivityResultLauncher<String> notificationPermission = registerForActivityResult(
             new ActivityResultContracts.RequestPermission(), granted -> {});
 
@@ -115,6 +119,7 @@ public final class MainActivity extends NavigationActivity {
             if (adapter != null) adapter.notifyItemRangeChanged(0, adapter.getItemCount());
         }
         if (librarySongs != null && selectedDestination == R.id.nav_all_songs) librarySongs.load();
+        if (folders != null && selectedDestination == R.id.nav_folders) folders.load();
     }
 
     private void setupToolbarActions() {
@@ -124,6 +129,8 @@ public final class MainActivity extends NavigationActivity {
     @Override protected void onMiniPlayerPlayPause() {
         if (selectedDestination == R.id.nav_all_songs) {
             LibrarySongsContent.focusPlayingSong(binding.allSongsLibrary);
+        } else if (selectedDestination == R.id.nav_folders && folders != null) {
+            folders.focusPlayingSong();
         }
     }
 
@@ -173,12 +180,17 @@ public final class MainActivity extends NavigationActivity {
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
-                finish();
+                if (selectedDestination == R.id.nav_folders) {
+                    if (!folders.goUp()) showDestination(R.id.nav_home);
+                } else {
+                    finish();
+                }
             }
         });
     }
 
     private void setupActions() {
+        bottomNavigation().setOnItemReselectedListener(item -> {});
         bottomNavigation().setOnItemSelectedListener(item -> {
             com.audiopile.app.ui.common.TapFeedback.click(bottomNavigation());
             showDestination(item.getItemId());
@@ -452,26 +464,34 @@ public final class MainActivity extends NavigationActivity {
      * Hidden song search state is retained; visible library rows refresh on entry.
      */
     private void showDestination(int destination) {
-        if (destination == R.id.nav_folders) {
-            startActivity(new Intent(this, com.audiopile.app.ui.folders.LibraryFoldersActivity.class));
-            return;
-        }
-        if (destination != R.id.nav_all_songs && destination != R.id.nav_downloads) destination = R.id.nav_home;
-        if (selectedDestination == R.id.nav_all_songs && destination != selectedDestination) {
+        if (destination != R.id.nav_all_songs && destination != R.id.nav_downloads
+                && destination != R.id.nav_folders) destination = R.id.nav_home;
+        if (destinationShown && destination == selectedDestination) return;
+        if (destination != selectedDestination && (selectedDestination == R.id.nav_all_songs
+                || selectedDestination == R.id.nav_folders)) {
             binding.allSongsLibrary.searchInput.clearFocus();
+            if (folders != null) folders.clearSearchFocus();
             ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE))
                     .hideSoftInputFromWindow(binding.getRoot().getWindowToken(), 0);
         }
+        if (destination == R.id.nav_folders && folders == null) {
+            var content = ActivityLibraryFoldersBinding.inflate(
+                    getLayoutInflater(), binding.foldersContent, true);
+            folders = new LibraryFoldersContent(this, content, () -> showDestination(R.id.nav_home));
+        }
         selectedDestination = destination;
-        setLandscapeContent(destination == R.id.nav_all_songs, null);
+        destinationShown = true;
+        setLandscapeContent(destination == R.id.nav_all_songs || destination == R.id.nav_folders,
+                destination == R.id.nav_folders ? folders.header() : null);
         binding.toolbar.setVisibility(destination == R.id.nav_home ? View.VISIBLE : View.GONE);
         binding.playlistsContent.setVisibility(destination == R.id.nav_home ? View.VISIBLE : View.GONE);
         binding.downloadsContent.setVisibility(destination == R.id.nav_downloads ? View.VISIBLE : View.GONE);
         binding.allSongsContent.setVisibility(destination == R.id.nav_all_songs ? View.VISIBLE : View.GONE);
+        binding.foldersContent.setVisibility(destination == R.id.nav_folders ? View.VISIBLE : View.GONE);
         selectNavigationDestination(destination);
-        if (destination == R.id.nav_all_songs
-                && getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED)) {
-            librarySongs.load();
+        if (getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED)) {
+            if (destination == R.id.nav_all_songs) librarySongs.load();
+            if (destination == R.id.nav_folders) folders.load();
         }
     }
 

@@ -26,6 +26,32 @@ import static org.junit.Assert.*;
 /** Checks shared playlist geometry and nested-scroll behavior without audio or library access. */
 @RunWith(AndroidJUnit4.class)
 public class PlaylistLayoutTest {
+    @Test public void songRowsHaveBalancedHorizontalInsetsInBothLayoutDirections() {
+        var instrumentation = InstrumentationRegistry.getInstrumentation();
+        instrumentation.runOnMainSync(() -> {
+            var context = new ContextThemeWrapper(instrumentation.getTargetContext(), R.style.Theme_Audiopile);
+            for (int direction : new int[] {View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL}) {
+                var binding = ActivityPlaylistBinding.inflate(LayoutInflater.from(context));
+                binding.getRoot().setLayoutDirection(direction);
+                var adapter = new SongAdapter(null, false);
+                adapter.submitEntries(java.util.List.of(
+                        com.audiopile.app.data.model.PlaylistEntry.fromPath("Music/Example.m4a")));
+                binding.songList.setLayoutManager(new androidx.recyclerview.widget.LinearLayoutManager(context));
+                binding.songList.setAdapter(adapter);
+                for (int width : new int[] {320, 360, 600}) {
+                    layout(binding, width);
+                    var holder = binding.songList.findViewHolderForAdapterPosition(0);
+                    assertNotNull(holder);
+                    Rect row = bounds(binding, holder.itemView);
+                    Rect list = bounds(binding, binding.songList);
+                    assertTrue("Song outlines need clearance from both screen edges.", row.left > list.left);
+                    assertEquals("Playlist rows must be centered rather than shifted toward one edge.",
+                            row.left - list.left, list.right - row.right);
+                }
+            }
+        });
+    }
+
     @Test public void headerStacksTitleAndCountBesideArtworkWithOverlayBackAndSpacedActions() {
         var instrumentation = InstrumentationRegistry.getInstrumentation();
         instrumentation.runOnMainSync(() -> {

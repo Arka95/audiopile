@@ -15,7 +15,7 @@ import androidx.appcompat.widget.PopupMenu;
 import com.audiopile.app.R;
 import com.audiopile.app.data.model.PlaylistSummary;
 import com.audiopile.app.databinding.ItemPlaylistBinding;
-import com.audiopile.app.ui.common.PlaylistArtwork;
+import com.audiopile.app.ui.common.PlaylistRows;
 import com.audiopile.app.ui.common.TapFeedback;
 import com.audiopile.app.ui.common.InteractionMotion;
 
@@ -85,16 +85,7 @@ public final class PlaylistAdapter extends ListAdapter<PlaylistSummary, Playlist
         }
 
         void bind(PlaylistSummary playlist) {
-            if (playlist.isRemote()) {
-                PlaylistArtwork.bindRemote(binding.providerIcon, playlist.getRemotePlaylist().type());
-            } else {
-                PlaylistArtwork.bindLocal(binding.providerIcon, playlist.getName());
-            }
-            binding.name.setText(playlist.getName());
-            binding.details.setText(binding.getRoot().getResources().getQuantityString(
-                    R.plurals.songs,
-                    playlist.getSongCount(),
-                    playlist.getSongCount()));
+            PlaylistRows.bind(binding, playlist);
             binding.card.setOnClickListener(view -> {
                 TapFeedback.click(view);
                 listener.onPlaylistSelected(playlist);

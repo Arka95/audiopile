@@ -1,19 +1,15 @@
 package com.audiopile.app.ui.playback;
 
 import android.graphics.Canvas;
-import android.graphics.Paint;
-import android.graphics.drawable.Drawable;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.appcompat.content.res.AppCompatResources;
 import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.recyclerview.widget.RecyclerView;
 
-import com.audiopile.app.R;
 import com.audiopile.app.ui.common.TapFeedback;
 import com.audiopile.app.ui.common.InteractionMotion;
-import com.google.android.material.color.MaterialColors;
+import com.audiopile.app.ui.common.SwipeRemovalDecoration;
 
 import java.util.HashSet;
 import java.util.Set;
@@ -28,14 +24,13 @@ final class PlaybackQueueGestures extends ItemTouchHelper.SimpleCallback {
     }
 
     private final Actions actions;
-    private final Paint background = new Paint();
-    private final Drawable removeIcon;
+    private final SwipeRemovalDecoration removal;
     private final Set<RecyclerView.ViewHolder> activeRows = new HashSet<>();
 
     PlaybackQueueGestures(RecyclerView list, Actions actions) {
         super(ItemTouchHelper.UP | ItemTouchHelper.DOWN, ItemTouchHelper.LEFT);
         this.actions = actions;
-        removeIcon = AppCompatResources.getDrawable(list.getContext(), R.drawable.ic_delete);
+        removal = new SwipeRemovalDecoration(list.getContext());
         new ItemTouchHelper(this).attachToRecyclerView(list);
     }
 
@@ -84,22 +79,7 @@ final class PlaybackQueueGestures extends ItemTouchHelper.SimpleCallback {
      */
     @Override public void onChildDraw(@NonNull Canvas canvas, @NonNull RecyclerView list,
             @NonNull RecyclerView.ViewHolder holder, float dx, float dy, int state, boolean active) {
-        if (state == ItemTouchHelper.ACTION_STATE_SWIPE && dx < 0) {
-            var row = holder.itemView;
-            background.setColor(MaterialColors.getColor(list, com.google.android.material.R.attr.colorError));
-            int saved = canvas.save();
-            canvas.clipRect(row.getRight() + dx, row.getTop(), row.getRight(), row.getBottom());
-            canvas.drawRect(row.getLeft(), row.getTop(), row.getRight(), row.getBottom(), background);
-            if (removeIcon != null) {
-                int size = Math.round(24 * list.getResources().getDisplayMetrics().density);
-                int left = row.getRight() - 2 * size;
-                int top = row.getTop() + (row.getHeight() - size) / 2;
-                removeIcon.setTint(MaterialColors.getColor(list, com.google.android.material.R.attr.colorOnError));
-                removeIcon.setBounds(left, top, left + size, top + size);
-                removeIcon.draw(canvas);
-            }
-            canvas.restoreToCount(saved);
-        }
+        if (state == ItemTouchHelper.ACTION_STATE_SWIPE) removal.draw(canvas, list, holder, dx);
         super.onChildDraw(canvas, list, holder, dx, dy, state, active);
     }
 }

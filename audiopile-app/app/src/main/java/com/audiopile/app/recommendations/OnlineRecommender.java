@@ -3,7 +3,6 @@ package com.audiopile.app.recommendations;
 import com.audiopile.app.data.model.LibraryTrack;
 import com.audiopile.app.data.model.PlaylistEntry;
 
-import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -26,9 +25,17 @@ public final class OnlineRecommender {
     private static final Pattern VIDEO_ID = Pattern.compile("\\[([A-Za-z0-9_-]{11})]");
     private static final Pattern NOT_A_SONG = Pattern.compile(
             "\\b(full album|playlist|mix|mixtape|compilation|non[- ]?stop|jukebox|hours?|reaction|podcast"
-                    + "|interview|trailer|tutorial|karaoke)\\b");
+                    + "|interview|trailer|tutorial|karaoke|nobody expected .+ to be this funny"
+                    + "|(?:race|match|game) highlights|press conference)\\b");
+    private static final Pattern NARRATIVE_UPLOAD = Pattern.compile(
+            "\\b(vlogs?|vlogging|pranks?|unboxing|daily routine|day in (?:my|our) life|shopping haul)\\b");
+    private static final Pattern NARRATIVE_CHANNEL = Pattern.compile("\\b(vlogs?|vlogging|pranks?)\\b");
+    private static final Pattern MUSIC_PRESENTATION = Pattern.compile(
+            "\\b(lyrics?|lyrical|covers?|remix(?:es)?|acoustic|instrumental|concert|performance"
+                    + "|live|visuali[sz]er|(?:official\\s+)?music\\s+video|official\\s+(?:audio|video))\\b");
     private static final Pattern DECORATION = Pattern.compile(
-            "[(\\[][^)\\]]*\\b(official|video|audio|lyrics?|lyrical|visuali[sz]er|hd|4k|mv|m/v)\\b[^)\\]]*[)\\]]");
+            "[(\\[][^)\\]]*\\b(official|video|audio|lyrics?|lyrical|visuali[sz]er|hd|4k|mv|m/v)\\b[^)\\]]*[)\\]]",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     private static final double[] WEIGHTS = {1.0, 0.5, 0.6, 0.4};
 
     private OnlineRecommender() {}
@@ -37,16 +44,16 @@ public final class OnlineRecommender {
      * Returns "artist title" queries; songs without titles are skipped.
      */
     public static List<String> seeds(List<PlaylistEntry> playlist, int round) {
-        List<String> queries = new ArrayList<>();
+        Set<String> unique = new java.util.LinkedHashSet<>();
         for (PlaylistEntry entry : playlist) {
-            if (!entry.getTitle().isBlank()) queries.add((entry.getArtist() + " " + entry.getTitle()).strip());
+            if (!entry.getTitle().isBlank()) unique.add((entry.getArtist() + " " + entry.getTitle()).strip());
         }
+        List<String> queries = List.copyOf(unique);
         if (queries.isEmpty()) return List.of();
         int count = Math.min(SEEDS_PER_ROUND, queries.size());
-        int stride = Math.max(1, queries.size() / count);
         Set<String> result = new java.util.LinkedHashSet<>();
         for (int index = 0; index < count; index++) {
-            result.add(queries.get((round * count + index * stride) % queries.size()));
+            result.add(queries.get(Math.floorMod(index * queries.size() / count + round, queries.size())));
         }
         return List.copyOf(result);
     }
@@ -68,15 +75,29 @@ public final class OnlineRecommender {
             for (String artist : artists(track.getArtist())) libraryArtists.merge(artist, 1, Integer::sum);
         }
         Map<String, Scored> candidates = new LinkedHashMap<>();
+        Set<String> excludedRecordings = new HashSet<>();
         for (List<OnlineSong> related : relatedBySeed.values()) {
+            for (OnlineSong raw : related) {
+                OnlineSong song = normalize(raw);
+                if (song != null && excludedUrls.contains(song.url())) excludedRecordings.add(recordingKey(song));
+            }
+        }
+        Map<String, Scored> byUrl = new HashMap<>();
+        for (String seed : new java.util.TreeSet<>(relatedBySeed.keySet())) {
+            List<OnlineSong> related = relatedBySeed.get(seed);
             Set<String> countedForSeed = new HashSet<>();
             for (int position = 0; position < related.size(); position++) {
                 OnlineSong song = normalize(related.get(position));
-                if (song == null || excludedUrls.contains(song.url()) || owned.contains(song)) continue;
-                String key = titleKey(song.title()) + "\n" + String.join(",", new java.util.TreeSet<>(artists(song.artist())));
-                Scored scored = candidates.computeIfAbsent(key, ignored -> new Scored(song));
-                if (countedForSeed.add(key)) scored.signals[0] += 1;
-                scored.signals[1] += 1.0 / (1 + position);
+                if (song == null || excludedUrls.contains(song.url()) || owned.contains(song)
+                        || excludedRecordings.contains(recordingKey(song))) continue;
+                String key = recordingKey(song);
+                Scored scored = byUrl.get(song.url());
+                if (scored == null) scored = candidates.computeIfAbsent(key, ignored -> new Scored(song));
+                byUrl.put(song.url(), scored);
+                if (countedForSeed.add(scored.song.url())) {
+                    scored.signals[0] += 1;
+                    scored.signals[1] += 1.0 / (1 + position);
+                }
             }
         }
         double[] maxima = new double[WEIGHTS.length];
@@ -106,6 +127,10 @@ public final class OnlineRecommender {
         }
         String name = raw.title();
         if (NOT_A_SONG.matcher(fold(name)).find()) return null;
+        boolean musicPresentation = raw.musicPresentation() || MUSIC_PRESENTATION.matcher(fold(name)).find();
+        if ((NARRATIVE_UPLOAD.matcher(fold(name)).find()
+                || NARRATIVE_CHANNEL.matcher(fold(raw.artist())).find())
+                && !musicPresentation) return null;
         String artist = raw.artist().replaceAll("(?i)\\s*-\\s*topic$|vevo$|\\s+official$", "").strip();
         String title = name;
         int dash = name.indexOf(" - ");
@@ -113,9 +138,11 @@ public final class OnlineRecommender {
             artist = name.substring(0, dash).strip();
             title = name.substring(dash + 3);
         }
-        title = DECORATION.matcher(title).replaceAll("").replaceAll("\\s{2,}", " ").strip();
+        title = cleanTitle(title);
         if (title.isBlank()) return null;
-        return new OnlineSong(raw.url(), title, artist, raw.durationSeconds());
+        return new OnlineSong(raw.url(), title, artist, raw.durationSeconds(),
+                musicPresentation && (NARRATIVE_CHANNEL.matcher(fold(artist)).find()
+                        || NARRATIVE_UPLOAD.matcher(fold(title)).find()));
     }
 
     public static Set<String> artists(String value) {
@@ -127,12 +154,44 @@ public final class OnlineRecommender {
     }
 
     static String titleKey(String title) {
-        String cleaned = DECORATION.matcher(fold(title)).replaceAll("");
+        String cleaned = cleanTitle(fold(title));
         cleaned = cleaned.replaceAll("\\((?:feat|ft)\\.?[^)]*\\)", "");
         return cleaned.replaceAll("[^\\p{L}\\p{N}]+", "");
     }
 
     private static String fold(String value) { return value.strip().toLowerCase(Locale.ROOT); }
+
+    /** Identify alternate uploads by their cleaned recording metadata, independent of channel decoration. */
+    public static String recordingKey(OnlineSong song) {
+        return titleKey(song.title()) + "\n" + String.join(",", new java.util.TreeSet<>(artists(song.artist())));
+    }
+
+    /** Match a suggested recording to permanent library audio by the same identity rules as exclusion. */
+    public static LibraryTrack findOwned(OnlineSong song, List<LibraryTrack> library) {
+        Owned owned = new Owned();
+        for (LibraryTrack track : library) {
+            owned.add(track.getRelativePlaylistPath(), track.getTitle(), track.getArtist());
+            if (owned.contains(song)) return track;
+        }
+
+        return null;
+    }
+
+    /** Prune a restored ranking against local ownership without provider requests or changing its order. */
+    public static List<OnlineSong> unowned(List<OnlineSong> songs, List<PlaylistEntry> playlist,
+            List<LibraryTrack> library, Set<String> excluded) {
+        Owned owned = new Owned();
+        for (PlaylistEntry entry : playlist) owned.add(entry.getPath(), entry.getTitle(), entry.getArtist());
+        for (LibraryTrack track : library) owned.add(track.getRelativePlaylistPath(), track.getTitle(), track.getArtist());
+        return songs.stream().filter(song -> normalize(song) != null)
+                .filter(song -> !excluded.contains(song.url()) && !owned.contains(song)).toList();
+    }
+
+    private static String cleanTitle(String title) {
+        return DECORATION.matcher(title).replaceAll("")
+                .replaceAll("(?i)\\s*[-|:]?\\s*\\bofficial\\s+(?:music\\s+)?(?:video|audio|lyric video)\\s*$", "")
+                .replaceAll("\\s{2,}", " ").strip();
+    }
 
     /** Library and playlist identities: downloaded file video IDs plus title/artist keys. */
     private static final class Owned {

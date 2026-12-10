@@ -1,6 +1,8 @@
 package com.audiopile.app.ui.common;
 
+import android.app.ActivityOptions;
 import android.content.Intent;
+import android.os.Build;
 import android.view.View;
 
 import androidx.appcompat.app.AppCompatActivity;
@@ -25,9 +27,15 @@ public abstract class NavigationActivity extends AppCompatActivity {
         ScreenInsets.apply(getWindow(), shell.getRoot());
         shell.bottomNavigation.setOnItemSelectedListener(item -> {
             TapFeedback.click(shell.bottomNavigation);
+            if (Build.VERSION.SDK_INT >= 34) {
+                overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0);
+            }
             startActivity(new Intent(this, MainActivity.class)
                     .putExtra(EXTRA_DESTINATION, item.getItemId())
-                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP
+                            | Intent.FLAG_ACTIVITY_NO_ANIMATION),
+                    ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle());
+            overridePendingTransition(0, 0);
             return true;
         });
         shell.bottomNavigation.getMenu().findItem(activeDestination).setChecked(true);

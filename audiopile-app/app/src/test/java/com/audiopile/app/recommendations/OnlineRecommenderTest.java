@@ -76,4 +76,98 @@ public class OnlineRecommenderTest {
         assertFalse(first.equals(second));
         assertTrue(first.get(0).startsWith("Artist Song"));
     }
+
+    @Test public void exhaustedRoundsEventuallyCoverEverySeedEvenForMultiplesOfSix() {
+        List<PlaylistEntry> playlist = new ArrayList<>();
+        for (int i = 0; i < 18; i++) playlist.add(new PlaylistEntry("p" + i, "Song " + i, "Artist", -1));
+        Set<String> visited = new java.util.HashSet<>();
+        for (int round = 0; round < 3; round++) visited.addAll(OnlineRecommender.seeds(playlist, round));
+        assertEquals(18, visited.size());
+    }
+
+    @Test public void duplicateUploadsCannotInflateOneSeedsPositionSignal() {
+        var single = upload("AAAAAAAAAAA", "Artist - Single", "Artist");
+        var repeated = upload("BBBBBBBBBBB", "Artist - Repeated", "Artist");
+        var duplicate = upload("CCCCCCCCCCC", "Artist - Repeated (Official Audio)", "Artist");
+        List<OnlineSong> ranked = OnlineRecommender.rank(Map.of("seed",
+                List.of(single, repeated, duplicate, duplicate, duplicate)), List.of(), List.of(), Set.of());
+        assertEquals(List.of("Single", "Repeated"), ranked.stream().map(OnlineSong::title).toList());
+    }
+
+    @Test public void pendingRecordingExcludesAlternateUploadsAndSameUrlMetadataVariantsMerge() {
+        var first = upload("AAAAAAAAAAA", "Artist - Pending", "Artist");
+        var duplicate = upload("BBBBBBBBBBB", "Artist - Pending (Official Video)", "Artist");
+        var remaining = upload("CCCCCCCCCCC", "Artist - Another Official Music Video", "Artist");
+        var variant = upload("CCCCCCCCCCC", "Different metadata", "Other Channel");
+        var ranked = OnlineRecommender.rank(Map.of("seed", List.of(first, duplicate, remaining, variant)),
+                List.of(), List.of(), Set.of(first.url()));
+        assertEquals(1, ranked.size());
+        assertEquals("Another", ranked.get(0).title());
+    }
+
+    @Test public void excludesCurrentPlaylistEvenWhenTheLibraryIndexIsEmpty() {
+        var playlist = List.of(new PlaylistEntry("../Music/owned.mp3", "Owned", "Artist", 200));
+        var ranked = OnlineRecommender.rank(Map.of("seed", List.of(
+                upload("AAAAAAAAAAA", "Artist - Owned (Official Audio)", "Artist"))),
+                playlist, List.of(), Set.of());
+        assertTrue(ranked.isEmpty());
+    }
+
+    @Test public void cleansActualMixedCasePromotionalSuffixesWithoutRemovingSongNames() {
+        var ranked = OnlineRecommender.rank(Map.of("seed", List.of(
+                upload("AAAAAAAAAAA", "Jaded (Official Music Video)", "Artist"),
+                upload("BBBBBBBBBBB", "Into The Fire (Official Music Video)", "Artist"),
+                upload("CCCCCCCCCCC", "where did you go? (OFFICIAL VISUALIZER)", "Artist"),
+                upload("DDDDDDDDDDD", "Better Days (Official Music Video)", "Artist"))),
+                List.of(), List.of(), Set.of());
+        assertEquals(Set.of("Jaded", "Into The Fire", "where did you go?", "Better Days"),
+                new java.util.HashSet<>(ranked.stream().map(OnlineSong::title).toList()));
+    }
+
+    @Test public void dropsReportedSpokenClickbaitButKeepsMusicWithFunnyInItsTitle() {
+        var ranked = OnlineRecommender.rank(Map.of("seed", List.of(
+                upload("AAAAAAAAAAA", "Nobody Expected Benedict Cumberbatch to Be This Funny", "Brain Hits"),
+                upload("BBBBBBBBBBB", "Funny Little World (Official Audio)", "Artist"))),
+                List.of(), List.of(), Set.of());
+        assertEquals(List.of("Funny Little World"), ranked.stream().map(OnlineSong::title).toList());
+    }
+
+    @Test public void previewOwnershipLookupUsesPermanentTrackIdentity() {
+        var song = upload("AAAAAAAAAAA", "Song", "Artist");
+        var permanent = track("../Music/Song [AAAAAAAAAAA].m4a", "Different title", "Artist");
+        assertEquals(permanent, OnlineRecommender.findOwned(song, List.of(permanent)));
+        assertEquals(null, OnlineRecommender.findOwned(song, List.of()));
+    }
+
+    @Test public void rejectsSportsHighlightsWithoutRejectingMusicTitledHighlights() {
+        var ranked = OnlineRecommender.rank(Map.of("seed", List.of(
+                upload("AAAAAAAAAAA", "Race Highlights | 2026 Abu Dhabi Grand Prix", "FORMULA 1"),
+                upload("BBBBBBBBBBB", "Match Highlights | Home vs Away", "Sports"),
+                upload("CCCCCCCCCCC", "Highlights (Official Audio)", "Artist"))),
+                List.of(), List.of(), Set.of());
+        assertEquals(List.of("Highlights"), ranked.stream().map(OnlineSong::title).toList());
+    }
+
+    @Test public void rejectsNarrativeChannelsAndEverydayVideoTitlesWithoutAnArtistBlacklist() {
+        var ranked = OnlineRecommender.rank(Map.of("seed", List.of(
+                upload("AAAAAAAAAAA", "Sorry everyone, I cannot do this anymore", "Weekend Vlogs"),
+                upload("BBBBBBBBBBB", "Our daily routine", "Family Channel"),
+                upload("CCCCCCCCCCC", "My new music studio unboxing", "Creator"),
+                upload("DDDDDDDDDDD", "A Song About Tomorrow", "Independent Artist"))),
+                List.of(), List.of(), Set.of());
+        assertEquals(List.of("A Song About Tomorrow"), ranked.stream().map(OnlineSong::title).toList());
+    }
+
+    @Test public void preservesMusicCoversRemixesAndLivePerformancesEvenOnNarrativeNamedChannels() {
+        var ranked = OnlineRecommender.rank(Map.of("seed", List.of(
+                upload("AAAAAAAAAAA", "Tomorrow (Acoustic Cover)", "Weekend Vlogs"),
+                upload("BBBBBBBBBBB", "Tomorrow (Remix)", "Weekend Vlogs"),
+                upload("CCCCCCCCCCC", "Tomorrow (Live at the Theatre)", "Weekend Vlogs"),
+                upload("DDDDDDDDDDD", "Tomorrow (Official Music Video)", "Weekend Vlogs"))),
+                List.of(), List.of(), Set.of());
+        assertEquals(4, ranked.size());
+        var batches = new RecommendationBatches();
+        batches.update(ranked);
+        assertEquals(ranked, batches.visible());
+    }
 }
