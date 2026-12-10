@@ -7,12 +7,15 @@ import android.net.Uri;
 import androidx.annotation.Nullable;
 import com.audiopile.app.data.catalog.CatalogStores;
 import com.audiopile.app.importing.audio.AudioSettings;
+import com.audiopile.app.recommendations.RecommendationSettings;
 
 public final class LibraryPreferences {
     private static final String PREFERENCES_NAME = "audiopile_preferences";
     private static final String KEY_LIBRARY_ROOT = "library_root_uri";
     private static final String KEY_REMOVED_DOWNLOADS = "removed_download_jobs";
     private static final String KEY_DOWNLOAD_ARTWORK = "download_album_art";
+    private static final String KEY_RECOMMENDATIONS_ENABLED = "recommendations_enabled";
+    private static final String KEY_RECOMMENDATION_COUNT = "recommendation_count";
 
     private final SharedPreferences preferences;
     private final Context appContext;
@@ -78,6 +81,34 @@ public final class LibraryPreferences {
         return AudioSettings.restore(preferences.getString("preferred_audio_format", "m4a"),
                 preferences.getInt("preferred_audio_bitrate", AudioSettings.DEFAULT_BITRATE),
                 preferences.getBoolean(KEY_DOWNLOAD_ARTWORK, false));
+    }
+
+    /** Read validated recommendation defaults, tolerating corrupt or older preference types. */
+    public RecommendationSettings getRecommendationSettings() {
+        boolean enabled = true;
+        int count = RecommendationSettings.DEFAULT_COUNT;
+        try { enabled = preferences.getBoolean(KEY_RECOMMENDATIONS_ENABLED, true); }
+        catch (ClassCastException invalid) { /* Keep the established default. */ }
+        try { count = preferences.getInt(KEY_RECOMMENDATION_COUNT, RecommendationSettings.DEFAULT_COUNT); }
+        catch (ClassCastException invalid) { /* Keep the established default. */ }
+        return RecommendationSettings.restore(enabled, count);
+    }
+
+    /** Persist validated display choices without cancelling permanent jobs or deleting temporary audio. */
+    public void setRecommendationSettings(RecommendationSettings settings) {
+        preferences.edit().putBoolean(KEY_RECOMMENDATIONS_ENABLED, settings.enabled())
+                .putInt(KEY_RECOMMENDATION_COUNT, settings.songCount()).apply();
+    }
+
+    /** Observe only recommendation preferences and return the exact listener's lifecycle cleanup. */
+    public Runnable observeRecommendationSettings(java.util.function.Consumer<RecommendationSettings> observer) {
+        SharedPreferences.OnSharedPreferenceChangeListener listener = (store, key) -> {
+            if (KEY_RECOMMENDATIONS_ENABLED.equals(key) || KEY_RECOMMENDATION_COUNT.equals(key)) {
+                observer.accept(getRecommendationSettings());
+            }
+        };
+        preferences.registerOnSharedPreferenceChangeListener(listener);
+        return () -> preferences.unregisterOnSharedPreferenceChangeListener(listener);
     }
 
     /** Persist validated source preferences for subsequent jobs without modifying current downloads.

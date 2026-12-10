@@ -13,8 +13,7 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.audiopile.app.R;
 import com.audiopile.app.data.model.PlaylistSummary;
-import com.audiopile.app.data.storage.PlaylistNames;
-import com.audiopile.app.databinding.ItemPlaylistChoiceBinding;
+import com.audiopile.app.databinding.ItemPlaylistBinding;
 import com.audiopile.app.databinding.SheetAddToPlaylistBinding;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.snackbar.Snackbar;
@@ -22,10 +21,9 @@ import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
 
 import java.util.List;
-import java.util.Locale;
 import java.util.function.Consumer;
 
-/** Spotify-style bottom sheet for choosing a local playlist or creating a new one for a song.
+/** Shared artwork-aware bottom sheet for choosing a local playlist or creating a new one for a song.
  * Owns the sheet and name prompt for one screen and reports results through Snackbars.
  */
 public final class AddToPlaylistSheet {
@@ -85,6 +83,27 @@ public final class AddToPlaylistSheet {
         if (sheet != null) sheet.dismiss();
     }
 
+    /** Show the existing local-playlist picker without creation or mutation; dismiss/cancel invokes no action. */
+    public static BottomSheetDialog chooseDestination(AppCompatActivity activity, String libraryRoot,
+                                                       List<PlaylistSummary> playlists,
+                                                       Consumer<PlaylistSummary> onChoose) {
+        BottomSheetDialog dialog = new BottomSheetDialog(UiPrompts.context(activity));
+        var view = SheetAddToPlaylistBinding.inflate(LayoutInflater.from(dialog.getContext()));
+        dialog.setContentView(view.getRoot());
+        view.newPlaylist.setVisibility(View.GONE);
+        view.emptyPlaylists.setText(R.string.no_other_writable_playlists);
+        view.emptyPlaylists.setVisibility(playlists.isEmpty() ? View.VISIBLE : View.GONE);
+        view.playlistChoices.setLayoutManager(new LinearLayoutManager(activity));
+        view.playlistChoices.setAdapter(new ChoiceAdapter(libraryRoot, playlists, playlist -> {
+            dialog.dismiss();
+            onChoose.accept(playlist);
+        }));
+        dialog.getBehavior().setSkipCollapsed(true);
+        dialog.getBehavior().setState(com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED);
+        dialog.show();
+        return dialog;
+    }
+
     private void show(AddToPlaylistViewModel.Selection selection) {
         dismiss();
         sheet = new BottomSheetDialog(UiPrompts.context(activity));
@@ -96,7 +115,7 @@ public final class AddToPlaylistSheet {
         });
         view.emptyPlaylists.setVisibility(selection.playlists().isEmpty() ? View.VISIBLE : View.GONE);
         view.playlistChoices.setLayoutManager(new LinearLayoutManager(activity));
-        view.playlistChoices.setAdapter(new ChoiceAdapter(selection.playlists(), playlist -> {
+        view.playlistChoices.setAdapter(new ChoiceAdapter(selection.root(), selection.playlists(), playlist -> {
             sheet.dismiss();
             model.add(selection, playlist);
         }));
@@ -135,29 +154,26 @@ public final class AddToPlaylistSheet {
         input.requestFocus();
     }
 
-    private static final class ChoiceAdapter extends RecyclerView.Adapter<ChoiceAdapter.Holder> {
+    static final class ChoiceAdapter extends RecyclerView.Adapter<ChoiceAdapter.Holder> {
+        private final String libraryRoot;
         private final List<PlaylistSummary> playlists;
         private final Consumer<PlaylistSummary> onChoose;
 
-        ChoiceAdapter(List<PlaylistSummary> playlists, Consumer<PlaylistSummary> onChoose) {
-            this.playlists = playlists;
+        ChoiceAdapter(String libraryRoot, List<PlaylistSummary> playlists, Consumer<PlaylistSummary> onChoose) {
+            this.libraryRoot = libraryRoot;
+            this.playlists = List.copyOf(playlists);
             this.onChoose = onChoose;
         }
 
         @NonNull @Override public Holder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-            return new Holder(ItemPlaylistChoiceBinding.inflate(LayoutInflater.from(parent.getContext()), parent, false));
+            return new Holder(ItemPlaylistBinding.inflate(LayoutInflater.from(parent.getContext()), parent, false));
         }
 
         @Override public void onBindViewHolder(@NonNull Holder holder, int position) {
             PlaylistSummary playlist = playlists.get(position);
-            boolean favourites = playlist.getName().equalsIgnoreCase(PlaylistNames.FAVOURITES);
             var view = holder.binding;
-            view.name.setText(playlist.getName());
-            view.details.setText(view.getRoot().getResources().getQuantityString(
-                    R.plurals.songs, playlist.getSongCount(), playlist.getSongCount()));
-            view.coverIcon.setVisibility(favourites ? View.VISIBLE : View.GONE);
-            view.monogram.setText(favourites || playlist.getName().isEmpty() ? ""
-                    : playlist.getName().substring(0, 1).toUpperCase(Locale.ROOT));
+            PlaylistRows.bind(view, playlist, libraryRoot);
+            view.playlistOptions.setVisibility(View.GONE);
             view.getRoot().setOnClickListener(clicked -> {
                 TapFeedback.click(clicked);
                 onChoose.accept(playlist);
@@ -166,9 +182,15 @@ public final class AddToPlaylistSheet {
 
         @Override public int getItemCount() { return playlists.size(); }
 
+        @Override public void onViewRecycled(@NonNull Holder holder) {
+            InteractionMotion.reset(holder.itemView);
+            holder.itemView.setOnClickListener(null);
+            super.onViewRecycled(holder);
+        }
+
         static final class Holder extends RecyclerView.ViewHolder {
-            final ItemPlaylistChoiceBinding binding;
-            Holder(ItemPlaylistChoiceBinding binding) {
+            final ItemPlaylistBinding binding;
+            Holder(ItemPlaylistBinding binding) {
                 super(binding.getRoot());
                 this.binding = binding;
             }

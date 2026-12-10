@@ -103,6 +103,39 @@
                 android:textColor="@color/audiopile_on_surface" />
             </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                app:cardBackgroundColor="@color/audiopile_surface" app:cardCornerRadius="16dp"
+                app:cardElevation="0dp" app:strokeWidth="0dp">
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:orientation="vertical" android:padding="16dp">
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:text="@string/recommendations_settings"
+                        android:textAppearance="?attr/textAppearanceTitleLarge"
+                        android:textColor="@color/audiopile_on_surface" />
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/recommendations_enabled_switch" android:layout_width="match_parent"
+                        android:layout_height="wrap_content" android:minHeight="64dp"
+                        android:text="@string/enable_recommendations"
+                        android:textAppearance="?attr/textAppearanceTitleMedium"
+                        android:textColor="@color/audiopile_on_surface" />
+                    <LinearLayout style="@style/Widget.Audiopile.SettingsRow">
+                        <TextView android:id="@+id/recommendation_count_label"
+                            style="@style/Widget.Audiopile.SettingsLabel"
+                            android:text="@string/recommended_song_count"
+                            android:labelFor="@id/recommendation_count_button" />
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/recommendation_count_button"
+                            style="@style/Widget.Audiopile.SettingsButton"
+                            android:contentDescription="@string/recommended_song_count" />
+                    </LinearLayout>
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:text="@string/recommendations_settings_detail"
+                        android:textAppearance="@style/TextAppearance.Audiopile.Caption"
+                        android:textColor="@color/audiopile_outline" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
             <TextView android:id="@+id/configuration_status" android:layout_width="match_parent"
                 android:layout_height="wrap_content" android:layout_marginTop="16dp"
                 android:text="@string/configuration_locked" android:visibility="gone"

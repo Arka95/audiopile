@@ -21,6 +21,8 @@ import com.audiopile.app.databinding.ActivityPlaylistBinding;
 import com.audiopile.app.databinding.ActivityShellBinding;
 import com.audiopile.app.ui.equalizer.EqualizerActivity;
 import com.audiopile.app.ui.equalizer.EqualizerHelpActivity;
+import com.audiopile.app.ui.folders.LibraryFoldersContent;
+import com.audiopile.app.ui.home.MainActivity;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -31,6 +33,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 /** Exercises navigation and layout without starting playback or changing library files. */
@@ -108,7 +111,8 @@ public class NavigationLayoutTest {
         try (var scenario = ActivityScenario.launch(
                 com.audiopile.app.ui.folders.LibraryFoldersActivity.class)) {
             scenario.onActivity(activity -> {
-                var model = new androidx.lifecycle.ViewModelProvider(activity).get(LibrarySongsViewModel.class);
+                var model = new androidx.lifecycle.ViewModelProvider(activity).get(
+                        LibraryFoldersContent.VIEW_MODEL_KEY, LibrarySongsViewModel.class);
                 model.openFolder("Music/Example");
                 model.setQuery("sample");
             });
@@ -124,6 +128,67 @@ public class NavigationLayoutTest {
                 activity.findViewById(R.id.back_button).performClick();
                 assertEquals("Music", path.getText().toString());
                 assertEquals("", search.getText().toString());
+            });
+        }
+    }
+
+    @Test public void primaryTabsRetainShellAndIndependentFolderStateAcrossSwitchesAndRecreation() {
+        var instrumentation = InstrumentationRegistry.getInstrumentation();
+        var intent = new android.content.Intent(instrumentation.getTargetContext(), MainActivity.class)
+                .putExtra(NavigationActivity.EXTRA_DESTINATION, R.id.nav_folders);
+        var originalNavigation = new AtomicReference<View>();
+        var originalPlayer = new AtomicReference<View>();
+        var originalFolders = new AtomicReference<View>();
+        try (var scenario = ActivityScenario.<MainActivity>launch(intent)) {
+            scenario.onActivity(activity -> {
+                originalNavigation.set(activity.findViewById(R.id.bottom_navigation));
+                originalPlayer.set(activity.findViewById(R.id.open_player));
+                var container = (ViewGroup) activity.findViewById(R.id.folders_content);
+                originalFolders.set(container.getChildAt(0));
+                var models = new androidx.lifecycle.ViewModelProvider(activity);
+                var folders = models.get(LibraryFoldersContent.VIEW_MODEL_KEY, LibrarySongsViewModel.class);
+                folders.openFolder("Music/Example");
+                folders.setQuery("folder search");
+                var songs = models.get(LibrarySongsViewModel.class);
+                songs.setQuery("all songs search");
+                assertTrue(!songs.isFolderBrowsing());
+            });
+            for (int destination : new int[] {R.id.nav_downloads, R.id.nav_all_songs,
+                    R.id.nav_home, R.id.nav_folders, R.id.nav_folders}) {
+                scenario.onActivity(activity -> {
+                    var navigation = (com.google.android.material.bottomnavigation.BottomNavigationView)
+                            activity.findViewById(R.id.bottom_navigation);
+                    navigation.setSelectedItemId(destination);
+                    assertSame(originalNavigation.get(), navigation);
+                    assertSame(originalPlayer.get(), activity.findViewById(R.id.open_player));
+                    var container = (ViewGroup) activity.findViewById(R.id.folders_content);
+                    assertSame(originalFolders.get(), container.getChildAt(0));
+                    assertEquals(destination, navigation.getSelectedItemId());
+                    assertEquals(destination == R.id.nav_folders ? View.VISIBLE : View.GONE,
+                            container.getVisibility());
+                });
+                instrumentation.waitForIdleSync();
+                scenario.onActivity(activity -> assertEquals(
+                        androidx.lifecycle.Lifecycle.State.RESUMED, activity.getLifecycle().getCurrentState()));
+            }
+            scenario.recreate();
+            scenario.onActivity(activity -> {
+                var container = (ViewGroup) activity.findViewById(R.id.folders_content);
+                assertEquals(View.VISIBLE, container.getVisibility());
+                assertEquals("Music/Example",
+                        ((TextView) container.findViewById(R.id.folder_path)).getText().toString());
+                assertEquals("folder search",
+                        ((TextView) container.findViewById(R.id.search_input)).getText().toString());
+                var songs = (ViewGroup) activity.findViewById(R.id.all_songs_content);
+                assertEquals("all songs search",
+                        ((TextView) songs.findViewById(R.id.search_input)).getText().toString());
+                container.findViewById(R.id.back_button).performClick();
+                assertEquals("Music",
+                        ((TextView) container.findViewById(R.id.folder_path)).getText().toString());
+                container.findViewById(R.id.back_button).performClick();
+                assertEquals(R.id.nav_home,
+                        ((com.google.android.material.bottomnavigation.BottomNavigationView)
+                                activity.findViewById(R.id.bottom_navigation)).getSelectedItemId());
             });
         }
     }

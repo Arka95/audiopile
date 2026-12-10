@@ -100,17 +100,70 @@ checkboxes. Selected songs stay selected when hidden by another search. Use
 
 ### Playlist recommendations
 
-The **Recommended for this playlist** section finds new songs online for local
-playlists. Songs already in your library are never suggested.
+Open **Local Playlists**, choose a playlist and scroll below its songs to
+**Recommended for this playlist**. Remote playlists do not show this section.
+It uses YouTube through NewPipe; no separate recommendation service is configured.
+Matching excludes songs identified in the playlist or library by video ID or
+title/artist metadata, but incomplete tags can hide duplicates.
+Recommendations are on by default. **Settings > Recommendations** controls
+whether they appear and how many songs are shown: **3–8, default 5**.
 
-| Action | Result |
-|---|---|
-| Open a local playlist | Eight suggestions, based on songs related to this playlist on YouTube and on artists you already collect |
-| **Refresh** | Another eight unseen songs; when they run out, new songs from this playlist are used as seeds |
-| Tap a song | Streams a short preview; tap again to stop |
-| **+** | Downloads the song into your library and adds it to this playlist; a notification shows progress |
+| Input | Step and responsibility | Output |
+|---|---|---|
+| First open of a local playlist with titled songs | Search up to six playlist seeds; collect related videos, adding a radio mix when results are sparse. Rank using playlist and library artist signals. | Up to the configured count of saved suggestions |
+| Reopen or recreate the screen | Restore this library and playlist's ordered list locally, pruning dismissed or newly library-owned songs. | Retained suggestions without an automatic provider refresh |
+| **Refresh** | Show unseen recordings; after exhaustion, rotate playlist seeds. A failed request keeps the prior list. | Another saved batch on success, possibly fewer than the selected count or empty |
+| Displayed suggestions | Prepare only this list's full recordings in the background, sharing retained or already-downloading audio. | Temporary audio for previews; no library publication |
+| Tap a suggestion | Reuse prepared audio or wait for preparation, then play up to 30 seconds locally, starting one-third in, capped at 60 seconds. Tap again to stop. | Temporary preview audio, not a library addition |
+| **+** | Reuse existing library audio or compatible retained preview bytes; download if needed, then append to the current local playlist. | Permanent library audio and a playlist entry on success |
+| **Add to another playlist** icon immediately after **+** | Choose a different writable local playlist in the picker. Cancel or Back changes nothing; if none are available, create one from Local Playlists first. | The same add operation, targeting only the selected playlist |
+| Swipe a suggestion left, or use its accessibility **Dismiss recommendation** action | Remember the dismissal for this playlist and stop that song's preview. Normal song rows and the section header cannot be dismissed this way. | Suggestion removed; no audio/cache deletion or cancellation of queued adds |
 
-Recommendations need an internet connection.
+Previews pause normal playback and do not resume it automatically. Leaving the
+screen, refreshing, adding a song or starting normal playback stops the preview.
+An unavailable preview can be retried by tapping again. Preparation downloads
+the entire song. If tapped before it is ready, preview preparation allows up to
+120 seconds before timing out, even though playback is limited to 30 seconds.
+Audio format, bitrate preference and artwork
+follow Settings; mobile data and storage usage reflect full recordings, including
+background preparation before tapping. Preparing other displayed songs can
+continue during replay.
+
+The app retains up to 20 temporary songs in private cache storage. Stop/replay
+reuses complete retained bytes. Background preparation is bounded and limited
+to the displayed recommendation list, not the whole candidate pool or library.
+At capacity, the least recently played temporary song is evicted, protecting recordings in
+use for playback or publication. If every slot is in use, wait or stop a preview
+and retry. Recency survives app restart, but Android may clear cached files.
+Temporary songs do not count as library-owned and eviction never removes
+permanent library audio. Either add action reuses compatible cached bytes;
+temporary cleanup follows successful audio publication and playlist append,
+once no playback/publication still holds the file.
+
+Finding suggestions and preparing uncached audio need internet access and
+readable library metadata; adding also needs writable folder access and is
+queued until connected, even when audio is cached. An empty playlist needs songs first.
+Partial results remain usable; **Refresh** retries failed seeds. If all seed
+requests fail or the library cannot be read, an unavailable message offers retry.
+Reopening does not retry an initial provider failure; use **Refresh** explicitly.
+Search matches and duplicate filtering are heuristic, not verified recording identities.
+Lists, seen history and dismissals persist across navigation, rotation and app
+restart, isolated by library root and exact playlist document. Saved lists do not
+expire automatically; history is bounded. Successful adds prune saved suggestions
+in that library even while the screen is closed. Queued adds also survive restart.
+Turning recommendations off preserves saved lists, completed temporary audio
+and permanent audio; queued adds continue. Turning them on restores the ordered
+list. Changing the count retains its order and uses known candidates without
+automatically refreshing the provider.
+
+While adding, the row shows a preparation spinner, then a circular download
+progress indicator. The notification also tracks download percentage and offers
+**Cancel**. Download completion is followed by saving audio and appending the
+playlist entry; a full progress indicator alone does not confirm the append.
+Transport and rate-limit failures can retry twice (three worker attempts total);
+storage, invalid-source and access-denied failures stop. Changing library root or
+losing the target playlist fails the job rather than adding to a same-name replacement.
+If saving audio succeeds but appending fails, the audio can remain in the library.
 
 ## Manage playlists
 
@@ -146,6 +199,9 @@ Trance hippie and Royal opera. The current choice is highlighted. Remote rows an
 headers display square provider icons directly. Local playlist menus contain
 **Rename playlist** immediately above **Delete playlist**. Renaming retains
 artwork, song order and audio files; existing playlist names cannot be overwritten.
+Both **Add to playlist** and recommendation destination pickers show the same
+saved local covers, names and song counts as the home list. Playlists without a
+saved cover receive a generated default cover.
 Remote playlist-screen menus contain **Delete playlist**.
 Buttons, song/playlist rows and gallery tiles share a subtle press/release
 animation. Playlist merging and song/queue reordering share the same drag lift
@@ -269,6 +325,7 @@ short usage notes for every section, filter shape and menu action.
 | Max parallel downloads | 1-10, default 3. Applies to the next job; a free slot starts the next unique song. |
 | Preferred download settings | M4A or WebM, with 96, 128, 160, 192, 256 or 320 kbps preferred. Default: M4A / 192 kbps. |
 | Download album art | Off by default. When enabled, available source artwork is embedded in new M4A files and can fill missing covers in existing M4A/MP3 files on sync. |
+| Recommendations | Enabled by default; **Recommended songs** accepts 3–8, default 5. Displayed songs prepare temporary audio in the background. Disabling preserves lists/audio and does not cancel queued adds. |
 
 The selected bitrate is the highest available at or below the preference, or
 the lowest above it. An unavailable format is reported; existing audio is reused.

@@ -32,6 +32,7 @@ public final class AudiopileApplication extends Application implements androidx.
     private com.audiopile.app.ui.common.LocalArtworkLoader songArtwork;
     private com.audiopile.app.playback.PlaybackConnection playback;
     private com.audiopile.app.audio.eq.EqualizerController equalizer;
+    private com.audiopile.app.recommendations.RecommendedAudio recommendedAudio;
     private final java.util.concurrent.locks.ReentrantLock libraryConfigurationLock =
             new java.util.concurrent.locks.ReentrantLock();
 
@@ -136,6 +137,13 @@ public final class AudiopileApplication extends Application implements androidx.
 
     public PlaylistRepository getPlaylistRepository() {
         return playlistRepository;
+    }
+
+    /** Share one retained temporary-audio owner across recommendation screens and durable add jobs. */
+    public synchronized com.audiopile.app.recommendations.RecommendedAudio getRecommendedAudio() {
+        if (recommendedAudio == null) recommendedAudio =
+                new com.audiopile.app.recommendations.RecommendedAudio(this, playlistRepository);
+        return recommendedAudio;
     }
 
     public LibraryAccess getLibraryAccess() { return libraryAccess; }

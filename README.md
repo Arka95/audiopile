@@ -1,15 +1,82 @@
 # Audiopile
 
-## Documentation index
+Audiopile is an Android music player that brings public playlists into a
+portable local library. Import playlists, download music, organize M3U playlists
+and play your files with background audio, rich metadata and a powerful equalizer.
 
-- [Usage manual](README.md)
-- [Development and pipeline](dev.readme.md)
-- [Debugging and TODO](debug.readme.md)
+[App setup](audiopile-app/README.md) |
+[User guide](audiopile-app/docs/README.md) |
+[Android development](audiopile-app/docs/dev.readme.md)
 
-Export public Amazon Music playlists to searchable CSVs and download authorized
-YouTube recordings as tagged MP3s. This does not export complete listening history.
+## Cloud playlists, local listening
 
-## Everyday usage
+Share or paste public **Amazon Music, Apple Music, Spotify and YouTube Music**
+playlist links into Audiopile. Browse the remote catalog, sync new or missing
+songs and follow background downloads from the Downloads tab. Playlist services
+supply the track list; audio is sourced from YouTube through NewPipe.
+
+| Browse remote playlists | Sync a playlist | Follow downloads |
+|---|---|---|
+| ![Remote playlists with provider icons and song counts](docs/screenshots/remote-playlists.jpg) | ![Confirmation before syncing a remote playlist](docs/screenshots/sync-playlist.jpg) | ![Background playlist download with progress and cancellation](docs/screenshots/downloads.jpg) |
+
+## Portable M3U playlists and file metadata
+
+Keep your music in ordinary files and **M3U/M3U8 playlists** with relative paths.
+Reorder songs, rename or merge playlists, choose cover artwork and move the
+library between devices. Local playlist edits stay independent of the remote
+catalog.
+
+Browse songs by folder, artist, album or genre using embedded file metadata and
+artwork. Local playlists also offer saved recommendations with previews and
+actions to add a song to the current or another playlist.
+
+| Edit local playlists | Browse your music library | Discover related songs |
+|---|---|---|
+| ![Local playlist with artwork, numbered songs and editing actions](docs/screenshots/local-playlist.jpg) | ![Searchable music library with artist, album and genre browsers](docs/screenshots/music-library.jpg) | ![Playlist recommendations with preview and add-to-playlist actions](docs/screenshots/playlist-recommendations.jpg) |
+
+## Powerful equalizer
+
+Shape playback with **up to 32 parametric bands**, an interactive response curve
+and built-in or saved presets. Tune frequency, gain and Q; import AutoEQ
+headphone corrections; and control preamp, limiting, bass, treble, loudness,
+balance, stereo width and crossfeed. Separate speaker, wired, Bluetooth and USB
+profiles switch automatically with the output.
+
+![Equalizer with response curve, bass-boost preset and frequency, gain and Q controls](docs/screenshots/equalizer.jpg)
+
+[Equalizer controls and usage](audiopile-app/docs/README.md#equalizer)
+
+## Playback that stays with you
+
+A persistent mini-player, editable queue and Android media controls keep music
+playing while you browse. Expanded Now Playing provides seeking, shuffle and
+repeat. Landscape playlist browsing keeps the header and playback controls
+beside the independently scrolling song list.
+
+![Landscape playlist with artwork and mini-player beside the song list](docs/screenshots/landscape-playlist.jpg)
+
+## Get started on Android
+
+Requires **Android 8.0 or later**. To build from source, use **JDK 17,
+Gradle 8.9 and Android SDK 35**; follow the
+[build and installation instructions](audiopile-app/README.md#quick-start).
+
+1. In **Settings > Library location**, choose a writable Audiopile folder on
+   internal storage or a supported external drive.
+2. Share a public playlist link to Audiopile, or paste it into **Downloads > +**.
+3. Open **Playlists**, **All Songs** or **Folders** to browse and play your library.
+4. Open **Now Playing > Equalizer** to customize the sound.
+
+See the [user guide](audiopile-app/docs/README.md) for provider availability,
+formats, sync behavior and library recovery.
+
+## Desktop companion
+
+The Python companion exports public Amazon Music playlists to searchable CSVs,
+downloads authorized YouTube recordings as tagged MP3s and generates portable
+M3U playlists for the app.
+
+### Everyday usage
 
 Run from the repository root after setup:
 
@@ -30,7 +97,7 @@ song ID without checking or changing their files or tags, even if a file was
 moved or deleted. New MP3s get title, artist, album and song ID from the CSV.
 Run only one sync/download process at a time.
 
-## One-time setup
+### One-time setup
 
 Use Python (tested with 3.12) and Node.js on `PATH`:
 
@@ -42,7 +109,7 @@ python -m playwright install chromium
 FFmpeg is bundled through the Python dependencies; a system FFmpeg is preferred
 when available.
 
-## Sync everything
+### Sync everything
 
 ```powershell
 python -m src.sync
@@ -55,7 +122,7 @@ python -m src.sync --playlists .\amazonmusic.playlists.csv --songs .\all_songs.p
 new downloads; every playlist is still refreshed. Sync is a one-shot command,
 not a background scheduler.
 
-## Scan playlists without downloading
+### Scan playlists without downloading
 
 ```powershell
 # Additions-only refresh of the catalog into the default song CSV.
@@ -74,7 +141,7 @@ Public playlist totals may be unverified. The standalone exporter can write
 An empty scan writes no export and leaves any existing export unchanged.
 Private-library discovery is experimental; see `debug.readme.md`.
 
-## Download without scanning Amazon again
+### Download without scanning Amazon again
 
 ```powershell
 # Resume from the existing CSV, skipping tracked songs.
@@ -99,7 +166,7 @@ Supplied blank metadata stays unset. Bare video-URL requests without metadata
 use available YouTube metadata. Links are saved to the CSV at the end of the
 whole download invocation, not after each worker-sized batch.
 
-### Failure handling
+#### Failure handling
 
 Each song has **at most 3 total attempts**, including the initial attempt.
 Lookup and download share that budget; yt-dlp's nested retries are disabled.
@@ -121,7 +188,7 @@ Tracked audio stays untouched. Failed results include `error_code`, the original
 HTTP/process `return_code` when available, and `attempts` in `results.json`;
 CLI failures also display the error code and attempt count.
 
-## Portable playlists and Android app
+### Portable playlists and Android app
 
 The local library is stored under the repository's `data\` directory:
 
@@ -195,7 +262,7 @@ download_songs(
 See the [Android user guide](audiopile-app/docs/README.md) and
 [Android development guide](audiopile-app/docs/dev.readme.md) for workflow and recovery details.
 
-## Files, results and recovery
+### Files, results and recovery
 
 | File | Purpose |
 |---|---|
@@ -229,3 +296,12 @@ Every song listed in this repository's CSVs is authorized for download from
 YouTube. For explicitly requested downloads, use the song title and artist to
 find the matching recording. This is the ultimate authorization statement
 required.
+
+## Documentation index
+
+| Document | Dev guide | Purpose |
+|---|---|---|
+| [Android app setup](audiopile-app/README.md) | [Android development](audiopile-app/docs/dev.readme.md) | Build, install and understand the Android app. |
+| [Android user guide](audiopile-app/docs/README.md) | [Android development](audiopile-app/docs/dev.readme.md) | Playback, playlists, downloads, equalizer, settings and recovery. |
+| [Desktop companion](#desktop-companion) | [Desktop development](dev.readme.md) | Python setup, playlist export, downloads and portable-library interchange. |
+| [Debugging and TODO](debug.readme.md) | [Desktop development](dev.readme.md) | Desktop troubleshooting and known limitations. |

@@ -66,6 +66,7 @@ public final class PlaylistActivity extends NavigationActivity implements SongAd
     private boolean dragChangedOrder;
     private LibrarySongsViewModel localFiles;
     private PlaylistRecommendationsViewModel recommendations;
+    private com.google.android.material.bottomsheet.BottomSheetDialog recommendationDestinationSheet;
     private AddToPlaylistViewModel addToPlaylist;
     private AddToPlaylistSheet playlistSheet;
     private PlaylistRefreshControl playlistRefresh;
@@ -153,13 +154,36 @@ public final class PlaylistActivity extends NavigationActivity implements SongAd
                 });
         if (remotePlaylistUrl == null) {
             recommendations = new ViewModelProvider(this).get(PlaylistRecommendationsViewModel.class);
-            recommendations.getState().observe(this, adapter::submitRecommendations);
+            recommendations.getState().observe(this, state -> {
+                adapter.submitRecommendations(state);
+                if (state.getStatus() == UiState.Status.IDLE && recommendationDestinationSheet != null) {
+                    recommendationDestinationSheet.dismiss();
+                }
+                var batch = state.getData();
+                if (batch != null) {
+                    binding.songList.post(() -> recommendations.onRowsRendered(batch.songs()));
+                }
+            });
+            recommendations.getMessages().observe(this, event -> {
+                Integer message = event == null ? null : event.consume();
+                if (message != null) Snackbar.make(binding.getRoot(), message, Snackbar.LENGTH_LONG).show();
+            });
+            recommendations.getDestinationChoices().observe(this, event -> {
+                var selection = event == null ? null : event.consume();
+                if (selection == null) return;
+                if (recommendationDestinationSheet != null) recommendationDestinationSheet.dismiss();
+                recommendationDestinationSheet = AddToPlaylistSheet.chooseDestination(this,
+                        selection.root(), selection.playlists(),
+                        destination -> recommendations.addToDestination(selection, destination.getDocumentUri()));
+            });
             recommendations.getAddResults().observe(this, event -> {
                 var result = event == null ? null : event.consume();
                 if (result == null) return;
-                Snackbar.make(binding.getRoot(), getString(result.added() ? R.string.recommendation_added
-                        : R.string.recommendation_failed, result.title()), Snackbar.LENGTH_SHORT).show();
-                if (result.added() && playlistUri != null) viewModel.load(playlistUri);
+                String message = result.added()
+                        ? getString(R.string.recommendation_added_to_playlist, result.title(), result.destination())
+                        : getString(R.string.recommendation_failed, result.title());
+                Snackbar.make(binding.getRoot(), message, Snackbar.LENGTH_SHORT).show();
+                if (result.added() && result.currentPlaylist() && playlistUri != null) viewModel.load(playlistUri);
             });
             localFiles = new ViewModelProvider(this).get(LibrarySongsViewModel.class);
             addToPlaylist = new ViewModelProvider(this).get(AddToPlaylistViewModel.class);
@@ -174,6 +198,7 @@ public final class PlaylistActivity extends NavigationActivity implements SongAd
             ((com.audiopile.app.AudiopileApplication) getApplication()).getSongArtwork().observe(this, adapter);
             new PlaybackObserver(this, ((AudiopileApplication) getApplication()).getPlayback(), player -> {
                 playingPlayer = player;
+                if (player != null && player.isPlaying() && recommendations != null) recommendations.stopPreview();
                 updatePlayingSong();
             });
         }
@@ -185,6 +210,7 @@ public final class PlaylistActivity extends NavigationActivity implements SongAd
     @Override
     protected void onResume() {
         super.onResume();
+        if (recommendations != null) recommendations.setScreenActive(true);
         if (viewModel != null) {
             if (remotePlaylistUrl != null) viewModel.loadRemote(remotePlaylistUrl);
             else if (playlistUri != null) viewModel.load(playlistUri);
@@ -205,6 +231,7 @@ public final class PlaylistActivity extends NavigationActivity implements SongAd
         binding.songList.setAdapter(adapter);
 
         if (remotePlaylistUrl != null) return;
+        var swipeRemoval = new com.audiopile.app.ui.common.SwipeRemovalDecoration(this);
         ItemTouchHelper.Callback callback = new ItemTouchHelper.SimpleCallback(
                 ItemTouchHelper.UP | ItemTouchHelper.DOWN,
                 0) {
@@ -225,7 +252,8 @@ public final class PlaylistActivity extends NavigationActivity implements SongAd
             public void onSwiped(
                     @androidx.annotation.NonNull RecyclerView.ViewHolder viewHolder,
                     int direction) {
-                // Swipe actions are intentionally disabled.
+                TapFeedback.heavy(viewHolder.itemView);
+                adapter.dismissRecommendation(viewHolder.getBindingAdapterPosition());
             }
 
             @Override
@@ -236,8 +264,21 @@ public final class PlaylistActivity extends NavigationActivity implements SongAd
             @Override
             public int getMovementFlags(@androidx.annotation.NonNull RecyclerView recyclerView,
                                         @androidx.annotation.NonNull RecyclerView.ViewHolder holder) {
-                return adapter.isSongPosition(holder.getBindingAdapterPosition())
-                        ? super.getMovementFlags(recyclerView, holder) : 0;
+                int position = holder.getBindingAdapterPosition();
+                if (adapter.isSongPosition(position)) return super.getMovementFlags(recyclerView, holder);
+                return adapter.isRecommendationPosition(position)
+                        ? makeMovementFlags(0, ItemTouchHelper.LEFT) : 0;
+            }
+
+            @Override
+            public void onChildDraw(@androidx.annotation.NonNull android.graphics.Canvas canvas,
+                    @androidx.annotation.NonNull RecyclerView recyclerView,
+                    @androidx.annotation.NonNull RecyclerView.ViewHolder holder,
+                    float dx, float dy, int state, boolean active) {
+                if (state == ItemTouchHelper.ACTION_STATE_SWIPE) {
+                    swipeRemoval.draw(canvas, recyclerView, holder, dx);
+                }
+                super.onChildDraw(canvas, recyclerView, holder, dx, dy, state, active);
             }
 
             @Override
@@ -376,7 +417,7 @@ public final class PlaylistActivity extends NavigationActivity implements SongAd
 
     private void observeState() {
         viewModel.getPlaylist().observe(this, state -> {
-            adapter.setPlaylistBusy(state.getStatus() == UiState.Status.LOADING);
+            adapter.setPlaylistBusy(state.getStatus() != UiState.Status.SUCCESS);
             binding.progress.setVisibility(
                     state.getStatus() == UiState.Status.LOADING ? View.VISIBLE : View.GONE);
             binding.playlistActionButton.setEnabled(
@@ -399,8 +440,8 @@ public final class PlaylistActivity extends NavigationActivity implements SongAd
                         playlist.getEntries().size(),
                         playlist.getEntries().size()));
                 boolean empty = playlist.getEntries().isEmpty();
-                binding.emptyState.setVisibility(empty ? View.VISIBLE : View.GONE);
-                binding.songList.setVisibility(empty ? View.GONE : View.VISIBLE);
+                binding.emptyState.setVisibility(empty && remotePlaylistUrl != null ? View.VISIBLE : View.GONE);
+                binding.songList.setVisibility(empty && remotePlaylistUrl != null ? View.GONE : View.VISIBLE);
             }
 
             if (state.getStatus() == UiState.Status.ERROR && state.getMessage() != null) {
@@ -523,8 +564,21 @@ public final class PlaylistActivity extends NavigationActivity implements SongAd
         if (recommendations != null) recommendations.togglePreview(song);
     }
 
+    @Override public void onChooseRecommendationDestination(OnlineSong song) {
+        if (recommendations != null) recommendations.chooseDestination(song);
+    }
+
+    @Override public void onDismissRecommendation(OnlineSong song) {
+        if (recommendations != null) recommendations.dismiss(song);
+    }
+
     @Override protected void onPause() {
         super.onPause();
-        if (recommendations != null) recommendations.stopPreview();
+        if (recommendationDestinationSheet != null) recommendationDestinationSheet.dismiss();
+        if (recommendations != null) {
+            recommendations.setScreenActive(false);
+            recommendations.cancelDestinationChoice();
+            recommendations.stopPreview();
+        }
     }
 }

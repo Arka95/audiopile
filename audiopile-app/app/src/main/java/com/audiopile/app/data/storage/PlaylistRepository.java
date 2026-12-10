@@ -107,7 +107,7 @@ public final class PlaylistRepository {
 
     public synchronized PlaylistDocument loadPlaylist(String documentUri) throws StorageException {
         DocumentFile directory = requireChildDirectory("Playlists", false);
-        documentUri = recovery.recoverAll(directory).getOrDefault(documentUri, documentUri);
+        documentUri = PlaylistRecovery.resolveAlias(documentUri, recovery.recoverAll(directory));
         DocumentFile file = playlistChild(directory, documentUri);
         if (file == null || !file.canRead()) {
             throw new StorageException("The playlist file is unavailable or cannot be read.");
@@ -119,6 +119,18 @@ public final class PlaylistRepository {
             entries.add(entry.withDisplayMetadata(metadata.getTitle(), metadata.getArtist()));
         }
         return new PlaylistDocument(playlist.getName(), playlist.getDocumentUri(), entries);
+    }
+
+    /** Return writable local documents for destination pickers, requiring writable replacement storage too. */
+    public synchronized List<PlaylistSummary> loadWritablePlaylistSummaries() throws StorageException {
+        DocumentFile directory = requireChildDirectory("Playlists", false);
+        if (!directory.canWrite()) return List.of();
+        List<PlaylistSummary> writable = new ArrayList<>();
+        for (PlaylistSummary playlist : loadPlaylistSummaries()) {
+            DocumentFile file = playlistChild(directory, playlist.getDocumentUri());
+            if (file != null && file.canWrite()) writable.add(playlist);
+        }
+        return List.copyOf(writable);
     }
 
     /** Delete only a selected M3U document inside the configured Playlists directory.
@@ -175,6 +187,16 @@ public final class PlaylistRepository {
 
     public List<LibraryTrack> getCachedLibraryTracks() throws StorageException {
         return libraryScanner.cachedTracks(preferences.getLibraryRoot());
+    }
+
+    /** Return this root's finalized URI replacement links for exact-identity local state restoration. */
+    public synchronized Map<String, String> getPlaylistAliases(String root) throws StorageException {
+        return recovery.aliases(root);
+    }
+
+    /** Read indexed ownership for a captured root without changing configuration or scanning media. */
+    public List<LibraryTrack> getCachedLibraryTracks(String root) throws StorageException {
+        return libraryScanner.cachedTracks(Uri.parse(root));
     }
 
     public long getLibraryIndexGeneration() throws StorageException {

@@ -35,6 +35,15 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
    navigation; tap it for Now Playing, seeking and queue controls.
 4. Open **All Songs** to search the Music folder. The **Add songs** picker
    also supports search and keeps selections when you change the query.
+5. In a local playlist, scroll below its songs to **Recommended for this playlist**.
+   Its ordered suggestions persist when you reopen it; **Refresh** advances the
+   list. Preview a suggestion, swipe left to dismiss it, or use **+** to download
+   and append one; its row and notification show download progress.
+   The adjacent playlist icon chooses another local destination. Recommendations
+   are enabled by default with five songs; change these in **Settings > Recommendations**.
+   Displayed suggestions prepare full temporary audio in the background for short local previews.
+   See [recommendations](docs/README.md#playlist-recommendations)
+   for requirements, retries and limitations.
 
 The library folder must be writable and support document renames. Imports need
 internet access; notification permission enables visible background progress.

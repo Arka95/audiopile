@@ -8,6 +8,7 @@ import android.view.View;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.view.ViewCompat;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.work.WorkManager;
 
@@ -26,6 +27,7 @@ import com.audiopile.app.ui.common.ScreenInsets;
 import com.audiopile.app.ui.common.UiState;
 import com.google.android.material.snackbar.Snackbar;
 import com.audiopile.app.ui.common.UiPrompts;
+import com.audiopile.app.recommendations.RecommendationSettings;
 import java.text.NumberFormat;
 
 /** Dedicated library, catalog and download configuration with active-job protection. */
@@ -54,6 +56,7 @@ public final class SettingsActivity extends AppCompatActivity {
         binding.backendButton.setOnClickListener(view -> chooseBackend());
         binding.parallelButton.setOnClickListener(view -> chooseParallelDownloads());
         configureAudioSettings();
+        configureRecommendationSettings();
         WorkManager.getInstance(this).getWorkInfosByTagLiveData(ImportJobs.TAG).observe(this, work -> {
             jobsLoaded = true;
             unfinishedJobs = work.stream().anyMatch(job -> !job.getState().isFinished());
@@ -104,6 +107,13 @@ public final class SettingsActivity extends AppCompatActivity {
         binding.preferredFormatDropdown.setText(audioFormatLabel(audio.format()), false);
         binding.preferredBitrateDropdown.setText(getString(R.string.audio_bitrate_kbps, audio.bitrateKbps()), false);
         binding.downloadArtworkSwitch.setChecked(audio.downloadArtwork());
+        var recommendations = preferences.getRecommendationSettings();
+        binding.recommendationsEnabledSwitch.setChecked(recommendations.enabled());
+        binding.recommendationCountButton.setEnabled(recommendations.enabled());
+        binding.recommendationCountButton.setText(
+                NumberFormat.getIntegerInstance().format(recommendations.songCount()));
+        ViewCompat.setStateDescription(binding.recommendationCountButton,
+                binding.recommendationCountButton.getText());
         binding.progress.setVisibility(viewModel.isChangingSettings() ? View.VISIBLE : View.GONE);
         binding.configurationStatus.setVisibility(unfinishedJobs ? View.VISIBLE : View.GONE);
     }
@@ -189,6 +199,33 @@ public final class SettingsActivity extends AppCompatActivity {
             if (current.downloadArtwork() != enabled) {
                 preferences.setAudioSettings(new AudioSettings(current.format(), current.bitrateKbps(), enabled));
             }
+        });
+    }
+
+    /** Use the existing switch and choice dialog styles without changing permanent download jobs. */
+    private void configureRecommendationSettings() {
+        binding.recommendationsEnabledSwitch.setOnCheckedChangeListener((button, enabled) -> {
+            var current = preferences.getRecommendationSettings();
+            if (current.enabled() != enabled) {
+                preferences.setRecommendationSettings(new RecommendationSettings(enabled, current.songCount()));
+                render();
+            }
+        });
+        binding.recommendationCountButton.setOnClickListener(clicked -> {
+            String[] counts = new String[RecommendationSettings.MAX_COUNT - RecommendationSettings.MIN_COUNT + 1];
+            for (int i = 0; i < counts.length; i++) {
+                counts[i] = NumberFormat.getIntegerInstance().format(i + RecommendationSettings.MIN_COUNT);
+            }
+            UiPrompts.dialog(this).setTitle(R.string.recommended_song_count)
+                    .setSingleChoiceItems(counts,
+                            preferences.getRecommendationSettings().songCount() - RecommendationSettings.MIN_COUNT,
+                            (dialog, selected) -> {
+                                var current = preferences.getRecommendationSettings();
+                                preferences.setRecommendationSettings(new RecommendationSettings(
+                                        current.enabled(), selected + RecommendationSettings.MIN_COUNT));
+                                dialog.dismiss();
+                                render();
+                            }).setNegativeButton(android.R.string.cancel, null).show();
         });
     }
 

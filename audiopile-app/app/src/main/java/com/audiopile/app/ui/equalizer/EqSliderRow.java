@@ -25,6 +25,7 @@ final class EqSliderRow {
         this.view = view;
         this.toPosition = toPosition;
         this.format = format;
+        view.slider.setLabelFormatter(position -> format.apply(toValue.applyAsDouble(position)));
         view.slider.addOnChangeListener((slider, position, fromUser) -> {
             double value = toValue.applyAsDouble(position);
             view.value.setText(format.apply(value));

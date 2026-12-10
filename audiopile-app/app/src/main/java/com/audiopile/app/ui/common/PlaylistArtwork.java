@@ -33,9 +33,15 @@ public final class PlaylistArtwork {
      * Missing choices receive one of the bundled generated covers, saved in app-private preferences.
      */
     public static void bindLocal(ImageView view, String name) {
+        var root = new LibraryPreferences(view.getContext()).getLibraryRoot();
+        bindLocal(view, String.valueOf(root), name);
+    }
+
+    /** Use the selection's captured library identity so a delayed picker cannot read another root's cover. */
+    public static void bindLocal(ImageView view, String root, String name) {
         Context context = view.getContext();
         SharedPreferences preferences = preferences(context);
-        String key = key(context, name);
+        String key = "cover:" + root + "\n" + name;
         int choice = preferences.getInt(key, -1);
         if (choice < 0 || choice >= ARTWORK.length) {
             choice = ThreadLocalRandom.current().nextInt(ARTWORK.length);

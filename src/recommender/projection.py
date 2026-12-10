@@ -56,8 +56,9 @@ def fit_projection(
 ) -> PersonalProjection:
     """DESCRIPTION: Solves Sb w = lambda (Sw + shrink) w with playlists as classes. Within-class scatter is
     shrunk toward its average variance (``shrinkage`` in [0, 1]) to stay well-posed with few songs."""
-    groups = [np.stack([vectors[k] for k in p.track_keys if k in vectors]) for p in playlists]
-    groups = [g / np.linalg.norm(g, axis=1, keepdims=True).clip(1e-9) for g in groups if len(g) >= 2]
+    analyzed_groups = [[vectors[k] for k in p.track_keys if k in vectors] for p in playlists]
+    groups = [np.stack(group) for group in analyzed_groups if len(group) >= 2]
+    groups = [g / np.linalg.norm(g, axis=1, keepdims=True).clip(1e-9) for g in groups]
     if len(groups) < 2:
         raise ValueError("Need at least two playlists with analyzed songs to train a projection.")
     everything = np.concatenate(groups).astype(np.float64)
