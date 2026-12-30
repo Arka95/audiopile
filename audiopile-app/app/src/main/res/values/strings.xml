@@ -210,6 +210,25 @@
     <string name="invalid_share">No supported playlist link found. Use a public Amazon Music, Apple Music, Spotify or YouTube Music playlist URL. YouTube links need a list parameter.</string>
     <string name="jobs_queued">%1$d playlist jobs queued</string>
     <string name="import_notification">Importing playlist</string>
+    <string name="sync_notification">Syncing remote playlists</string>
+    <string name="sync_all_title">Syncing remote playlists</string>
+    <plurals name="sync_playlists_running">
+        <item quantity="one">Syncing %d playlist</item>
+        <item quantity="other">Syncing %d playlists</item>
+    </plurals>
+    <plurals name="sync_playlists_done">
+        <item quantity="one">Synced %d playlist</item>
+        <item quantity="other">Synced %d playlists</item>
+    </plurals>
+    <plurals name="sync_playlists_failed">
+        <item quantity="one">%d playlist could not be synced</item>
+        <item quantity="other">%d playlists could not be synced</item>
+    </plurals>
+    <string name="developer_options">Developer options</string>
+    <string name="developer_database_staging">Use a temporary database while importing several playlists</string>
+    <string name="developer_database_staging_detail">Syncing all remote playlists keeps its working data in a temporary database instead of memory. Takes effect on the next Sync.</string>
+    <string name="developer_record_performance">Record import performance statistics</string>
+    <string name="developer_record_performance_detail">Saves timings and failure traces of each Sync in a statistics database in the app\'s private storage and deletes records older than 7 days. Takes effect on the next Sync.</string>
     <string name="job_queued">Queued / waiting for network</string>
     <string name="job_reading">Reading playlist</string>
     <string name="job_downloading">Downloading audio</string>

@@ -127,6 +127,39 @@
                         android:textColor="@color/audiopile_outline" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                app:cardBackgroundColor="@color/audiopile_surface" app:cardCornerRadius="16dp"
+                app:cardElevation="0dp" app:strokeWidth="0dp">
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:orientation="vertical" android:padding="16dp">
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:text="@string/developer_options"
+                        android:textAppearance="?attr/textAppearanceTitleLarge"
+                        android:textColor="@color/audiopile_on_surface" />
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/developer_database_staging_switch" android:layout_width="match_parent"
+                        android:layout_height="wrap_content" android:minHeight="64dp"
+                        android:text="@string/developer_database_staging"
+                        android:textAppearance="?attr/textAppearanceTitleMedium"
+                        android:textColor="@color/audiopile_on_surface" />
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:text="@string/developer_database_staging_detail"
+                        android:textAppearance="@style/TextAppearance.Audiopile.Caption"
+                        android:textColor="@color/audiopile_outline" />
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/developer_record_performance_switch" android:layout_width="match_parent"
+                        android:layout_height="wrap_content" android:minHeight="64dp"
+                        android:text="@string/developer_record_performance"
+                        android:textAppearance="?attr/textAppearanceTitleMedium"
+                        android:textColor="@color/audiopile_on_surface" />
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:text="@string/developer_record_performance_detail"
+                        android:textAppearance="@style/TextAppearance.Audiopile.Caption"
+                        android:textColor="@color/audiopile_outline" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
             <TextView android:id="@+id/configuration_status" android:layout_width="match_parent"
                 android:layout_height="wrap_content" android:layout_marginTop="16dp"
                 android:text="@string/configuration_locked" android:visibility="gone"
