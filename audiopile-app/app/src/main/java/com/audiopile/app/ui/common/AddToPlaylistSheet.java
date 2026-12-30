@@ -23,7 +23,7 @@ import com.google.android.material.textfield.TextInputLayout;
 import java.util.List;
 import java.util.function.Consumer;
 
-/** Shared artwork-aware bottom sheet for choosing a local playlist or creating a new one for a song.
+/** Shared cover art-aware bottom sheet for choosing a local playlist or creating a new one for a song.
  * Owns the sheet and name prompt for one screen and reports results through Snackbars.
  */
 public final class AddToPlaylistSheet {

@@ -14,8 +14,8 @@
                 android:layout_weight="1" />
             <FrameLayout android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:layout_marginBottom="24dp">
-                <com.audiopile.app.ui.playback.SquareArtworkView
-                    android:id="@+id/artwork" android:layout_width="match_parent"
+                <com.audiopile.app.ui.playback.SquareCoverArtView
+                    android:id="@+id/cover_art" android:layout_width="match_parent"
                     android:layout_gravity="center_horizontal"
                     android:layout_height="wrap_content" android:scaleType="centerCrop"
                     android:background="@color/player_surface"

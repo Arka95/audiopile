@@ -13,16 +13,16 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.audiopile.app.R;
 import com.audiopile.app.data.storage.LibraryPreferences;
-import com.audiopile.app.databinding.DialogPlaylistArtworkBinding;
-import com.audiopile.app.databinding.ItemPlaylistArtworkBinding;
+import com.audiopile.app.databinding.DialogPlaylistCoverArtBinding;
+import com.audiopile.app.databinding.ItemPlaylistCoverArtBinding;
 
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.IntConsumer;
 
-/** Persists randomly assigned local artwork and renders square covers for every playlist. */
-public final class PlaylistArtwork {
+/** Persists randomly assigned local cover art and renders square covers for every playlist. */
+public final class PlaylistCoverArt {
     // Keep slot order stable: existing playlist preferences store these indices.
-    private static final int[] ARTWORK = {R.drawable.carnival_art, R.drawable.dance_art,
+    private static final int[] COVER_ART = {R.drawable.carnival_art, R.drawable.dance_art,
             R.drawable.depression_art, R.drawable.edm_art, R.drawable.explosion_art,
             R.drawable.gym_art, R.drawable.underwater_art, R.drawable.vinyl_art,
             R.drawable.trance_hippie_art, R.drawable.royal_opera_art,
@@ -33,7 +33,7 @@ public final class PlaylistArtwork {
             R.drawable.veiled_voice_art, R.drawable.wanderlust_compass_art, R.drawable.wildflower_dream_art,
             R.drawable.winter_cabin_art};
 
-    private PlaylistArtwork() {}
+    private PlaylistCoverArt() {}
 
     /** Bind a stable local cover using library/name identity rather than a replaceable SAF URI.
      * Missing choices receive one of the bundled generated covers, saved in app-private preferences.
@@ -49,13 +49,13 @@ public final class PlaylistArtwork {
         SharedPreferences preferences = preferences(context);
         String key = "cover:" + root + "\n" + name;
         int choice = preferences.getInt(key, -1);
-        if (choice < 0 || choice >= ARTWORK.length) {
-            choice = ThreadLocalRandom.current().nextInt(ARTWORK.length);
+        if (choice < 0 || choice >= COVER_ART.length) {
+            choice = ThreadLocalRandom.current().nextInt(COVER_ART.length);
             preferences.edit().putInt(key, choice).apply();
         }
         view.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        view.setImageResource(ARTWORK[choice]);
-        view.setContentDescription(context.getString(R.string.playlist_artwork, name));
+        view.setImageResource(COVER_ART[choice]);
+        view.setContentDescription(context.getString(R.string.playlist_cover_art, name));
     }
 
     /** Display the provider's square drawable directly without decorative frames or insets.
@@ -74,42 +74,42 @@ public final class PlaylistArtwork {
         TapFeedback.click(view);
         Context context = view.getContext();
         var builder = UiPrompts.dialog(context);
-        var binding = DialogPlaylistArtworkBinding.inflate(LayoutInflater.from(builder.getContext()));
+        var binding = DialogPlaylistCoverArtBinding.inflate(LayoutInflater.from(builder.getContext()));
         var dialog = builder
-                .setTitle(R.string.change_playlist_artwork)
+                .setTitle(R.string.change_playlist_cover_art)
                 .setView(binding.getRoot()).setNegativeButton(R.string.cancel, null).create();
         int selected = preferences(context).getInt(key(context, name), 0);
-        binding.artworkGallery.setLayoutManager(new GridLayoutManager(context, 3));
-        binding.artworkGallery.setAdapter(new ArtworkAdapter(selected, which -> {
+        binding.coverArtGallery.setLayoutManager(new GridLayoutManager(context, 3));
+        binding.coverArtGallery.setAdapter(new CoverArtAdapter(selected, which -> {
             preferences(context).edit().putInt(key(context, name), which).apply();
             bindLocal(view, name);
             dialog.dismiss();
         }));
-        binding.artworkGallery.scrollToPosition(selected);
+        binding.coverArtGallery.scrollToPosition(selected);
         dialog.show();
     }
 
-    /** Binds bundled artwork previews with accessible labels and a visible selected border. */
-    private static final class ArtworkAdapter extends RecyclerView.Adapter<ArtworkHolder> {
+    /** Binds bundled cover art previews with accessible labels and a visible selected border. */
+    private static final class CoverArtAdapter extends RecyclerView.Adapter<CoverArtHolder> {
         private final int selected;
         private final IntConsumer select;
 
-        ArtworkAdapter(int selected, IntConsumer select) {
+        CoverArtAdapter(int selected, IntConsumer select) {
             this.selected = selected;
             this.select = select;
         }
 
-        @NonNull @Override public ArtworkHolder onCreateViewHolder(@NonNull ViewGroup parent, int type) {
-            return new ArtworkHolder(ItemPlaylistArtworkBinding.inflate(
+        @NonNull @Override public CoverArtHolder onCreateViewHolder(@NonNull ViewGroup parent, int type) {
+            return new CoverArtHolder(ItemPlaylistCoverArtBinding.inflate(
                     LayoutInflater.from(parent.getContext()), parent, false));
         }
 
-        @Override public void onBindViewHolder(@NonNull ArtworkHolder holder, int position) {
+        @Override public void onBindViewHolder(@NonNull CoverArtHolder holder, int position) {
             Context context = holder.itemView.getContext();
             var binding = holder.binding;
-            String label = context.getResources().getStringArray(R.array.playlist_artwork_choices)[position];
-            binding.artwork.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            binding.artwork.setImageResource(ARTWORK[position]);
+            String label = context.getResources().getStringArray(R.array.playlist_cover_art_choices)[position];
+            binding.coverArt.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            binding.coverArt.setImageResource(COVER_ART[position]);
             binding.getRoot().setContentDescription(label);
             binding.getRoot().setSelected(position == selected);
             binding.getRoot().setStrokeColor(ContextCompat.getColor(context, R.color.audiopile_accent));
@@ -121,13 +121,13 @@ public final class PlaylistArtwork {
             });
         }
 
-        @Override public int getItemCount() { return ARTWORK.length; }
+        @Override public int getItemCount() { return COVER_ART.length; }
     }
 
-    private static final class ArtworkHolder extends RecyclerView.ViewHolder {
-        private final ItemPlaylistArtworkBinding binding;
+    private static final class CoverArtHolder extends RecyclerView.ViewHolder {
+        private final ItemPlaylistCoverArtBinding binding;
 
-        ArtworkHolder(ItemPlaylistArtworkBinding binding) {
+        CoverArtHolder(ItemPlaylistCoverArtBinding binding) {
             super(binding.getRoot());
             this.binding = binding;
         }

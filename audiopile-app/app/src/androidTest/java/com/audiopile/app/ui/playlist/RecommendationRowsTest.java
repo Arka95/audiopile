@@ -81,7 +81,7 @@ public class RecommendationRowsTest {
             var context = new ContextThemeWrapper(instrumentation.getTargetContext(), R.style.Theme_Audiopile);
             var inflater = android.view.LayoutInflater.from(context);
             var normal = (ViewGroup) inflater.inflate(R.layout.item_song, null);
-            normal.findViewById(R.id.album_art).setVisibility(View.VISIBLE);
+            normal.findViewById(R.id.cover_art).setVisibility(View.VISIBLE);
             var recommended = (ViewGroup) inflater.inflate(R.layout.item_recommendation, null);
             for (int width : new int[]{320, 360, 600}) {
                 layout(normal, width);

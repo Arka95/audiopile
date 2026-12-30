@@ -18,7 +18,7 @@ import com.audiopile.app.databinding.ItemRecommendationsFooterBinding;
 import com.audiopile.app.databinding.ItemSongBinding;
 import com.audiopile.app.databinding.ItemRecommendationBinding;
 import com.audiopile.app.AudiopileApplication;
-import com.audiopile.app.ui.common.LocalArtworkLoader;
+import com.audiopile.app.ui.common.LocalCoverArtLoader;
 import com.audiopile.app.ui.common.LocalSongMenu;
 import com.audiopile.app.ui.common.UiState;
 import com.audiopile.app.ui.common.PlayingSongRows;
@@ -50,7 +50,7 @@ public final class SongAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
     private final PlaylistSongList entries = new PlaylistSongList();
     private final IListener listener;
     private final boolean editable;
-    private LocalArtworkLoader artwork;
+    private LocalCoverArtLoader coverArt;
     private UiState<PlaylistRecommendationsViewModel.Batch> recommendations = UiState.idle();
     private boolean playlistBusy;
 
@@ -140,7 +140,7 @@ public final class SongAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
         }
     }
 
-    /** Update only changed playing rows without disturbing artwork or an active drag.
+    /** Update only changed playing rows without disturbing cover art or an active drag.
      * The player occurrence distinguishes duplicate song paths in a local playlist.
      */
     public int setPlayingSong(String path, String mediaId, int occurrence) {
@@ -166,7 +166,7 @@ public final class SongAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
     public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
         LayoutInflater inflater = LayoutInflater.from(parent.getContext());
         if (viewType == VIEW_TYPE_SONG) {
-            if (editable) artwork = ((AudiopileApplication) parent.getContext().getApplicationContext()).getSongArtwork();
+            if (editable) coverArt = ((AudiopileApplication) parent.getContext().getApplicationContext()).getSongCoverArt();
             return new SongViewHolder(ItemSongBinding.inflate(inflater, parent, false));
         }
         if (viewType == VIEW_TYPE_RECOMMENDATION) {
@@ -203,15 +203,15 @@ public final class SongAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
     }
 
     @Override public void onViewAttachedToWindow(@NonNull RecyclerView.ViewHolder holder) {
-        if (editable && holder instanceof SongViewHolder song) song.loadArtwork();
+        if (editable && holder instanceof SongViewHolder song) song.loadCoverArt();
     }
 
     @Override public void onViewDetachedFromWindow(@NonNull RecyclerView.ViewHolder holder) {
-        if (editable && holder instanceof SongViewHolder song) artwork.cancel(song.binding.albumArt);
+        if (editable && holder instanceof SongViewHolder song) coverArt.cancel(song.binding.coverArt);
     }
 
     @Override public void onViewRecycled(@NonNull RecyclerView.ViewHolder holder) {
-        if (editable && holder instanceof SongViewHolder song) artwork.cancel(song.binding.albumArt);
+        if (editable && holder instanceof SongViewHolder song) coverArt.cancel(song.binding.coverArt);
     }
 
     final class SongViewHolder extends RecyclerView.ViewHolder {
@@ -242,11 +242,11 @@ public final class SongAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
             binding.songMenu.setVisibility(editable ? View.VISIBLE : View.GONE);
             binding.songMenu.setOnClickListener(editable ? view -> showMenu(entry) : null);
             binding.selected.setVisibility(View.GONE);
-            binding.albumArt.setVisibility(editable ? View.VISIBLE : View.GONE);
+            binding.coverArt.setVisibility(editable ? View.VISIBLE : View.GONE);
             if (editable) {
-                artwork.cancel(binding.albumArt);
-                binding.albumArt.setImageResource(R.drawable.ic_album_placeholder);
-                if (itemView.isAttachedToWindow()) loadArtwork();
+                coverArt.cancel(binding.coverArt);
+                binding.coverArt.setImageResource(R.drawable.ic_album_placeholder);
+                if (itemView.isAttachedToWindow()) loadCoverArt();
             }
         }
 
@@ -263,7 +263,7 @@ public final class SongAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
             });
         }
 
-        void loadArtwork() { if (entry != null) artwork.load(binding.albumArt, entry.getPath()); }
+        void loadCoverArt() { if (entry != null) coverArt.load(binding.coverArt, entry.getPath()); }
     }
 
     final class RecommendationsViewHolder extends RecyclerView.ViewHolder {

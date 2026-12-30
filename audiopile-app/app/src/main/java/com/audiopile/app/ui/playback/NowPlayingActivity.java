@@ -16,7 +16,7 @@ import com.audiopile.app.playback.PlaybackConnection;
 import com.audiopile.app.playback.PlaybackObserver;
 import com.audiopile.app.playback.PlaybackGesture;
 import com.audiopile.app.playback.PlaybackQueue;
-import com.audiopile.app.ui.common.LocalArtworkLoader;
+import com.audiopile.app.ui.common.LocalCoverArtLoader;
 import com.audiopile.app.ui.common.PlayingSongRows;
 import com.audiopile.app.ui.common.ScreenInsets;
 import com.audiopile.app.ui.common.LibrarySongsViewModel;
@@ -32,7 +32,7 @@ import com.google.android.material.snackbar.Snackbar;
 /** Presents the current service-owned song with transport, position and queue controls. */
 public final class NowPlayingActivity extends AppCompatActivity {
     private ActivityNowPlayingBinding view;
-    private LocalArtworkLoader artwork;
+    private LocalCoverArtLoader coverArt;
     private Player player;
     private boolean seeking;
     private PlaybackQueueDialog queue;
@@ -53,7 +53,7 @@ public final class NowPlayingActivity extends AppCompatActivity {
         bars.setAppearanceLightStatusBars(false);
         bars.setAppearanceLightNavigationBars(false);
         var application = (AudiopileApplication) getApplication();
-        artwork = application.getSongArtwork();
+        coverArt = application.getSongCoverArt();
         files = new ViewModelProvider(this).get(LibrarySongsViewModel.class);
         playlists = new ViewModelProvider(this).get(AddToPlaylistViewModel.class);
         favourites = new ViewModelProvider(this).get(FavouriteSongViewModel.class);
@@ -206,14 +206,14 @@ public final class NowPlayingActivity extends AppCompatActivity {
             view.seek.setProgress(0);
             view.elapsed.setText("");
             view.duration.setText("");
-            artwork.cancel(view.artwork);
-            view.artwork.setImageResource(R.drawable.ic_album_placeholder);
+            coverArt.cancel(view.coverArt);
+            view.coverArt.setImageResource(R.drawable.ic_album_placeholder);
             return;
         }
         var metadata = player.getMediaMetadata();
         if (!android.text.TextUtils.equals(view.title.getText(), metadata.title)) view.title.setText(metadata.title);
         view.artist.setText(metadata.artist);
-        artwork.loadLarge(view.artwork, PlayingSongRows.libraryPath(this, player));
+        coverArt.loadLarge(view.coverArt, PlayingSongRows.libraryPath(this, player));
         boolean failed = player.getPlayerError() != null;
         boolean buffering = player.getPlaybackState() == Player.STATE_BUFFERING;
         view.status.setVisibility(failed ? View.VISIBLE : View.GONE);
@@ -242,7 +242,7 @@ public final class NowPlayingActivity extends AppCompatActivity {
 
     private void setupGestures() {
         setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
-        new NowPlayingGestures(view.artwork, new NowPlayingGestures.IActions() {
+        new NowPlayingGestures(view.coverArt, new NowPlayingGestures.IActions() {
             @Override public boolean canTransport(PlaybackGesture.Transport direction) {
                 if (player == null || player.getCurrentMediaItem() == null) return false;
                 return direction == PlaybackGesture.Transport.PREVIOUS ? player.hasPreviousMediaItem()
@@ -328,7 +328,7 @@ public final class NowPlayingActivity extends AppCompatActivity {
     }
 
     @Override protected void onDestroy() {
-        if (artwork != null) artwork.cancel(view.artwork);
+        if (coverArt != null) coverArt.cancel(view.coverArt);
         super.onDestroy();
     }
 }

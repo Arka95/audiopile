@@ -67,14 +67,14 @@ public final class LibrarySongsContent {
                 }) : null;
         var application = (com.audiopile.app.AudiopileApplication) binding.getRoot().getContext().getApplicationContext();
         LibraryGroupAdapter groups = model.getGroupKind() == null ? null
-                : new LibraryGroupAdapter(model.getGroupKind(), application.getSongArtwork(), group -> {
+                : new LibraryGroupAdapter(model.getGroupKind(), application.getSongCoverArt(), group -> {
                     model.browseGroups(model.getGroupKind(), group.key());
                     binding.songList.scrollToPosition(0);
                 });
         RecyclerView.Adapter<?> prefix = folders != null ? folders : groups;
         binding.songList.setAdapter(prefix == null ? adapter : new ConcatAdapter(prefix, adapter));
-        application.getSongArtwork().observe(owner, adapter);
-        if (groups != null) application.getSongArtwork().observe(owner, groups);
+        application.getSongCoverArt().observe(owner, adapter);
+        if (groups != null) application.getSongCoverArt().observe(owner, groups);
         String[] playing = {null};
         Runnable mark = () -> {
             if (binding.songList.isShown()) adapter.setPlayingPath(playing[0]);

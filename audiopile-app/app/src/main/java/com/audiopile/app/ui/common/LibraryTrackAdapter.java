@@ -30,7 +30,7 @@ public final class LibraryTrackAdapter extends RecyclerView.Adapter<LibraryTrack
     private final boolean selectable;
     private final BiConsumer<LibraryTrack, LocalSongMenu.Action> onAction;
     private final LocalSongMenu.Scope menuScope;
-    private LocalArtworkLoader artwork;
+    private LocalCoverArtLoader coverArt;
     private String playingPath;
     private int playingPosition = -1;
 
@@ -93,7 +93,7 @@ public final class LibraryTrackAdapter extends RecyclerView.Adapter<LibraryTrack
     @NonNull
     @Override
     public ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-        artwork = ((AudiopileApplication) parent.getContext().getApplicationContext()).getSongArtwork();
+        coverArt = ((AudiopileApplication) parent.getContext().getApplicationContext()).getSongCoverArt();
         ItemSongBinding binding = ItemSongBinding.inflate(
                 LayoutInflater.from(parent.getContext()), parent, false);
         return new ViewHolder(binding);
@@ -109,9 +109,9 @@ public final class LibraryTrackAdapter extends RecyclerView.Adapter<LibraryTrack
         return tracks.size();
     }
 
-    @Override public void onViewAttachedToWindow(@NonNull ViewHolder holder) { holder.loadArtwork(); }
-    @Override public void onViewDetachedFromWindow(@NonNull ViewHolder holder) { artwork.cancel(holder.binding.albumArt); }
-    @Override public void onViewRecycled(@NonNull ViewHolder holder) { artwork.cancel(holder.binding.albumArt); }
+    @Override public void onViewAttachedToWindow(@NonNull ViewHolder holder) { holder.loadCoverArt(); }
+    @Override public void onViewDetachedFromWindow(@NonNull ViewHolder holder) { coverArt.cancel(holder.binding.coverArt); }
+    @Override public void onViewRecycled(@NonNull ViewHolder holder) { coverArt.cancel(holder.binding.coverArt); }
 
     final class ViewHolder extends RecyclerView.ViewHolder {
         private final ItemSongBinding binding;
@@ -127,7 +127,7 @@ public final class LibraryTrackAdapter extends RecyclerView.Adapter<LibraryTrack
             binding.title.setText(track.getTitle());
             binding.artist.setText(track.getArtist().isBlank() ? track.getLibraryPath() : track.getArtist());
             binding.trackNumber.setVisibility(View.GONE);
-            binding.albumArt.setVisibility(View.VISIBLE);
+            binding.coverArt.setVisibility(View.VISIBLE);
             binding.selected.setVisibility(selectable ? View.VISIBLE : View.GONE);
             binding.selected.setChecked(selectedPaths.contains(track.getRelativePlaylistPath()));
             boolean playing = track.getRelativePlaylistPath().equals(playingPath);
@@ -143,14 +143,14 @@ public final class LibraryTrackAdapter extends RecyclerView.Adapter<LibraryTrack
                     onAction.accept(track, action);
                 }
             }));
-            artwork.cancel(binding.albumArt);
-            binding.albumArt.setImageResource(com.audiopile.app.R.drawable.ic_album_placeholder);
-            if (itemView.isAttachedToWindow()) loadArtwork();
+            coverArt.cancel(binding.coverArt);
+            binding.coverArt.setImageResource(com.audiopile.app.R.drawable.ic_album_placeholder);
+            if (itemView.isAttachedToWindow()) loadCoverArt();
         }
 
-        void loadArtwork() {
-            if (track != null) artwork.load(binding.albumArt, track.getRelativePlaylistPath(),
-                    track.getArtworkVersion());
+        void loadCoverArt() {
+            if (track != null) coverArt.load(binding.coverArt, track.getRelativePlaylistPath(),
+                    track.getCoverArtVersion());
         }
     }
 }

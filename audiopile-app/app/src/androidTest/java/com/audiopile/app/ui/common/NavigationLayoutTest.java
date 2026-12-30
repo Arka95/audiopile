@@ -204,7 +204,7 @@ public class NavigationLayoutTest {
             canvas.drawRect(0, 0, size[0] / 5f, size[1], paint);
             paint.setColor(android.graphics.Color.BLUE);
             canvas.drawRect(size[0] * 4f / 5, 0, size[0], size[1], paint);
-            var thumbnail = LocalArtworkLoader.fitThumbnail(source, 50);
+            var thumbnail = LocalCoverArtLoader.fitThumbnail(source, 50);
             try {
                 assertEquals(size[0] / 4, thumbnail.getWidth());
                 assertEquals(size[1] / 4, thumbnail.getHeight());
@@ -242,7 +242,7 @@ public class NavigationLayoutTest {
                     assertTrue(bounds(shell, shell.bottomNavigation).right <= results.left);
                 }
                 var row = folders.librarySongs.songList.findViewHolderForAdapterPosition(0).itemView;
-                var icon = row.findViewById(R.id.album_art);
+                var icon = row.findViewById(R.id.cover_art);
                 var title = (TextView) row.findViewById(R.id.title);
                 assertEquals("Live", title.getText().toString());
                 assertTrue(bounds(shell, icon).left > bounds(shell, row).left);

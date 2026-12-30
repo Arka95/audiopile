@@ -18,7 +18,7 @@ public class PlaybackGestureTest {
         assertEquals(-1, gesture().volumeAt(230, 155));
     }
 
-    @Test public void artworkFollowsOnlyHorizontalDragsAndArmsAtTheSwipeThreshold() {
+    @Test public void coverArtFollowsOnlyHorizontalDragsAndArmsAtTheSwipeThreshold() {
         var drag = gesture();
         assertEquals(0f, drag.horizontalOffset(155, 152), 0f);
         assertEquals(-40f, drag.horizontalOffset(110, 150), 0f);

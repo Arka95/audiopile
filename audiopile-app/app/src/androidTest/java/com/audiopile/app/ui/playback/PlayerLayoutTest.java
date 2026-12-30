@@ -42,7 +42,7 @@ public class PlayerLayoutTest {
                     assertNull(activity.findViewById(R.id.landscape_controls_pane)));
             rotate(scenario, true);
             scenario.onActivity(activity -> {
-                assertNotNull(activity.findViewById(R.id.landscape_artwork_pane));
+                assertNotNull(activity.findViewById(R.id.landscape_cover_art_pane));
                 assertNotNull(activity.findViewById(R.id.landscape_controls_pane));
             });
             rotate(scenario, false);
@@ -107,19 +107,19 @@ public class PlayerLayoutTest {
                 view.title.setText("A long song title that scrolls horizontally");
                 view.artist.setText("Artist");
                 layout(view, Math.round(640 * density), Math.round(240 * density));
-                Rect artwork = bounds(view, view.artwork);
+                Rect coverArt = bounds(view, view.coverArt);
                 var pane = (ScrollView) view.getRoot().findViewById(R.id.landscape_controls_pane);
                 Rect controls = bounds(view, pane);
-                assertEquals(artwork.width(), artwork.height());
-                assertTrue(artwork.width() > 0);
-                assertTrue(artwork.top >= 0);
-                assertTrue(artwork.bottom <= view.getRoot().getHeight());
-                assertTrue(artwork.right <= controls.left);
+                assertEquals(coverArt.width(), coverArt.height());
+                assertTrue(coverArt.width() > 0);
+                assertTrue(coverArt.top >= 0);
+                assertTrue(coverArt.bottom <= view.getRoot().getHeight());
+                assertTrue(coverArt.right <= controls.left);
                 assertTrue(bounds(view, view.seek).left >= controls.left);
                 int distance = pane.getChildAt(0).getHeight() - pane.getHeight();
                 assertTrue("Short landscape must keep overflowing options reachable.", distance > 0);
                 pane.scrollTo(0, distance);
-                assertEquals("Scrolling controls must not move album art.", artwork, bounds(view, view.artwork));
+                assertEquals("Scrolling controls must not move album art.", coverArt, bounds(view, view.coverArt));
                 for (View option : List.of(view.share, view.queue, view.options, view.equalizer)) {
                     Rect button = bounds(view, option);
                     assertTrue(button.left >= controls.left && button.right <= controls.right);
@@ -182,7 +182,7 @@ public class PlayerLayoutTest {
     private static List<Rect> anchors(ActivityNowPlayingBinding view) {
         List<Rect> bounds = new ArrayList<>();
         ViewGroup root = view.getRoot();
-        for (View anchor : List.of(view.artwork, view.title, view.artist, view.seek, view.playPause,
+        for (View anchor : List.of(view.coverArt, view.title, view.artist, view.seek, view.playPause,
                 view.share, view.queue, view.options, view.equalizer)) {
             Rect rect = new Rect(0, 0, anchor.getWidth(), anchor.getHeight());
             root.offsetDescendantRectToMyCoords(anchor, rect);

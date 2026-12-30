@@ -51,7 +51,7 @@ public final class PlaylistRefreshWorker extends Worker {
                     app.getPlaylistRepository().loadLibraryTracks();
                     long generation = app.getPlaylistRepository().getLibraryIndexGeneration();
                     androidx.core.content.ContextCompat.getMainExecutor(app).execute(
-                            () -> app.getSongArtwork().updateLibraryGeneration(generation));
+                            () -> app.getSongCoverArt().updateLibraryGeneration(generation));
                     checkCancelled();
                     return success(app.getString(R.string.local_playlists_refreshed));
                 });

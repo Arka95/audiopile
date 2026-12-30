@@ -37,7 +37,7 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
 /** Shares bounded, single-flight embedded thumbnails across local song screens. */
-public final class LocalArtworkLoader {
+public final class LocalCoverArtLoader {
     private record Key(String root, String path, int pixels, long revision, String fileVersion) {}
     private record Cover(Bitmap bitmap, long retryAfter) {}
     private static final int MEMORY_KIB = 8 * 1024;
@@ -66,12 +66,12 @@ public final class LocalArtworkLoader {
         Future<?> future;
     }
 
-    public LocalArtworkLoader(Context context, PlaylistRepository repository, LibraryPreferences preferences) {
+    public LocalCoverArtLoader(Context context, PlaylistRepository repository, LibraryPreferences preferences) {
         this.context = context.getApplicationContext();
         this.repository = repository;
         this.preferences = preferences;
         this.diskDirectory = new File(this.context.getCacheDir(), "song-artwork-v2");
-        // v1 could hold "no artwork" markers written by cancelled decodes; drop it once in the background.
+        // v1 could hold "no cover art" markers written by cancelled decodes; drop it once in the background.
         File legacy = new File(this.context.getCacheDir(), "song-artwork");
         if (legacy.exists()) executor.execute(() -> deleteTree(legacy));
     }
@@ -84,7 +84,7 @@ public final class LocalArtworkLoader {
 
     private final File diskDirectory;
 
-    /** Bind only visible local rows, resetting recycled artwork before asynchronous lookup.
+    /** Bind only visible local rows, resetting recycled cover art before asynchronous lookup.
      * Concurrent requests for the same library/path share one decode, including cached misses.
      */
     public void load(ImageView view, String path) {

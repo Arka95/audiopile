@@ -6,11 +6,11 @@
     <LinearLayout android:id="@+id/landscape_content"
         android:layout_width="match_parent" android:layout_height="match_parent"
         android:orientation="horizontal" android:baselineAligned="false">
-        <FrameLayout android:id="@+id/landscape_artwork_pane"
+        <FrameLayout android:id="@+id/landscape_cover_art_pane"
             android:layout_width="0dp" android:layout_height="match_parent"
             android:layout_weight="1" android:padding="12dp">
-            <com.audiopile.app.ui.playback.SquareArtworkView
-                android:id="@+id/artwork" android:layout_width="match_parent"
+            <com.audiopile.app.ui.playback.SquareCoverArtView
+                android:id="@+id/cover_art" android:layout_width="match_parent"
                 android:layout_height="wrap_content" android:layout_gravity="center"
                 android:scaleType="centerCrop" android:background="@color/player_surface"
                 android:src="@drawable/ic_album_placeholder" android:importantForAccessibility="no" />

@@ -13,7 +13,7 @@ import androidx.test.platform.app.InstrumentationRegistry;
 import com.audiopile.app.R;
 import com.audiopile.app.databinding.ActivityMainBinding;
 import com.audiopile.app.databinding.ActivityPlaylistBinding;
-import com.audiopile.app.databinding.ItemPlaylistArtworkBinding;
+import com.audiopile.app.databinding.ItemPlaylistCoverArtBinding;
 import com.audiopile.app.databinding.ItemSongBinding;
 import com.audiopile.app.ui.common.InteractionMotion;
 import com.google.android.material.appbar.AppBarLayout;
@@ -52,7 +52,7 @@ public class PlaylistLayoutTest {
         });
     }
 
-    @Test public void headerStacksTitleAndCountBesideArtworkWithOverlayBackAndSpacedActions() {
+    @Test public void headerStacksTitleAndCountBesideCoverArtWithOverlayBackAndSpacedActions() {
         var instrumentation = InstrumentationRegistry.getInstrumentation();
         instrumentation.runOnMainSync(() -> {
             var context = new ContextThemeWrapper(instrumentation.getTargetContext(), R.style.Theme_Audiopile);
@@ -69,11 +69,11 @@ public class PlaylistLayoutTest {
                     binding.playPlaylistButton.setVisibility(remote ? View.GONE : View.VISIBLE);
                     binding.playlistActionButton.setImageResource(action);
                     layout(binding, width);
-                    Rect artwork = bounds(binding, binding.providerIcon);
+                    Rect coverArt = bounds(binding, binding.providerIcon);
                     Rect title = bounds(binding, binding.playlistName);
-                    assertTrue(artwork.width() > 0);
-                    assertEquals(artwork.width(), artwork.height());
-                    assertTrue("Artwork must precede the title.", artwork.right <= title.left);
+                    assertTrue(coverArt.width() > 0);
+                    assertEquals(coverArt.width(), coverArt.height());
+                    assertTrue("Artwork must precede the title.", coverArt.right <= title.left);
                     assertTrue("Title needs visible width.", title.width() > 0);
                     assertEquals(1, binding.playlistName.getLineCount());
                     Rect button = bounds(binding, binding.playlistActionButton);
@@ -81,19 +81,19 @@ public class PlaylistLayoutTest {
                     assertTrue("Song count belongs below the title.", count.top >= title.bottom);
                     assertEquals(title.left, count.left);
                     assertTrue("Metadata must stay beside the artwork.",
-                            count.bottom <= artwork.bottom && title.top >= artwork.top);
+                            count.bottom <= coverArt.bottom && title.top >= coverArt.top);
                     assertTrue("Back overlays the corner instead of consuming header space.",
-                            Rect.intersects(bounds(binding, binding.backButton), artwork));
+                            Rect.intersects(bounds(binding, binding.backButton), coverArt));
                     int headerHeight = binding.playlistHeader.getHeight();
                     binding.backButton.setVisibility(View.GONE);
                     layout(binding, width);
                     assertEquals(headerHeight, binding.playlistHeader.getHeight());
-                    assertEquals(artwork, bounds(binding, binding.providerIcon));
+                    assertEquals(coverArt, bounds(binding, binding.providerIcon));
                     assertEquals(title, bounds(binding, binding.playlistName));
                     binding.backButton.setVisibility(View.VISIBLE);
                     layout(binding, width);
                     assertTrue("Actions belong directly below the count beside the artwork.",
-                            button.top >= count.bottom && button.top < artwork.bottom);
+                            button.top >= count.bottom && button.top < coverArt.bottom);
                     assertEquals(title.right, bounds(binding, binding.playlistHeaderActions).right);
                     assertEquals(Math.round(48 * density), button.width());
                     assertEquals(button.width(), button.height());
@@ -150,7 +150,7 @@ public class PlaylistLayoutTest {
                     {R.layout.activity_main, R.id.sort_button},
                     {R.layout.item_song, R.id.card},
                     {R.layout.item_playlist, R.id.card},
-                    {R.layout.item_playlist_artwork, View.NO_ID},
+                    {R.layout.item_playlist_cover_art, View.NO_ID},
                     {R.layout.view_mini_player, R.id.open_player},
                     {R.layout.item_playback_queue, R.id.select_song},
                     {R.layout.activity_now_playing, R.id.play_pause}
@@ -178,12 +178,12 @@ public class PlaylistLayoutTest {
         });
     }
 
-    @Test public void artworkFillsItsSquareGalleryTile() {
+    @Test public void coverArtFillsItsSquareGalleryTile() {
         var instrumentation = InstrumentationRegistry.getInstrumentation();
         instrumentation.runOnMainSync(() -> {
             var context = new ContextThemeWrapper(instrumentation.getTargetContext(), R.style.Theme_Audiopile);
-            var binding = ItemPlaylistArtworkBinding.inflate(LayoutInflater.from(context));
-            binding.artwork.setImageResource(R.drawable.carnival_art);
+            var binding = ItemPlaylistCoverArtBinding.inflate(LayoutInflater.from(context));
+            binding.coverArt.setImageResource(R.drawable.carnival_art);
             int width = Math.round(112 * context.getResources().getDisplayMetrics().density);
             var tile = binding.getRoot();
             tile.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
@@ -191,8 +191,8 @@ public class PlaylistLayoutTest {
             tile.layout(0, 0, tile.getMeasuredWidth(), tile.getMeasuredHeight());
             assertEquals(tile.getWidth(), tile.getHeight());
             assertEquals(new Rect(0, 0, width, width),
-                    new Rect(binding.artwork.getLeft(), binding.artwork.getTop(),
-                            binding.artwork.getRight(), binding.artwork.getBottom()));
+                    new Rect(binding.coverArt.getLeft(), binding.coverArt.getTop(),
+                            binding.coverArt.getRight(), binding.coverArt.getBottom()));
         });
     }
 

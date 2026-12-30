@@ -2,7 +2,7 @@ package com.audiopile.app.data.model;
 
 import java.util.Objects;
 
-/** Immutable indexed audio metadata shared by library browsing, artwork and playback. */
+/** Immutable indexed audio metadata shared by library browsing, cover art and playback. */
 public final class LibraryTrack {
     private final String relativePlaylistPath;
     private final String displayName;
@@ -61,7 +61,7 @@ public final class LibraryTrack {
     public String getAlbum() { return album; }
     public String getAlbumArtist() { return albumArtist; }
     public String getGenre() { return genre; }
-    public String getArtworkVersion() {
+    public String getCoverArtVersion() {
         return size == 0 && modified == 0 ? "" : size + ":" + modified;
     }
 }

@@ -12,7 +12,7 @@ public final class LibraryPreferences {
     private static final String PREFERENCES_NAME = "audiopile_preferences";
     private static final String KEY_LIBRARY_ROOT = "library_root_uri";
     private static final String KEY_REMOVED_DOWNLOADS = "removed_download_jobs";
-    private static final String KEY_DOWNLOAD_ARTWORK = "download_album_art";
+    private static final String KEY_DOWNLOAD_COVER_ART = "download_album_art";
     private static final String KEY_RECOMMENDATIONS_ENABLED = "recommendations_enabled";
     private static final String KEY_RECOMMENDATION_COUNT = "recommendation_count";
 
@@ -71,7 +71,7 @@ public final class LibraryPreferences {
     public AudioSettings getAudioSettings() {
         return AudioSettings.restore(preferences.getString("preferred_audio_format", "m4a"),
                 preferences.getInt("preferred_audio_bitrate", AudioSettings.DEFAULT_BITRATE),
-                preferences.getBoolean(KEY_DOWNLOAD_ARTWORK, false));
+                preferences.getBoolean(KEY_DOWNLOAD_COVER_ART, false));
     }
 
     /** Read validated recommendation defaults, tolerating corrupt or older preference types. */
@@ -103,12 +103,12 @@ public final class LibraryPreferences {
     }
 
     /** Persist validated source preferences for subsequent jobs without modifying current downloads.
-     * Immutable settings prevent audio or artwork preference changes midway through a job.
+     * Immutable settings prevent audio or cover art preference changes midway through a job.
      */
     public void setAudioSettings(AudioSettings settings) {
         preferences.edit().putString("preferred_audio_format", settings.format().extension())
                 .putInt("preferred_audio_bitrate", settings.bitrateKbps())
-                .putBoolean(KEY_DOWNLOAD_ARTWORK, settings.downloadCoverArt()).apply();
+                .putBoolean(KEY_DOWNLOAD_COVER_ART, settings.downloadCoverArt()).apply();
     }
 
     public java.util.Set<String> getRemovedDownloadJobs() {
