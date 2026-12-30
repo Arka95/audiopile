@@ -14,6 +14,7 @@ import com.audiopile.app.data.storage.LibraryFiles;
 import com.audiopile.app.data.storage.LibraryPreferences;
 import com.audiopile.app.importing.RemoteTrack;
 import com.audiopile.core.metadata.AudioMetadata;
+import com.audiopile.core.model.AudioFormat;
 
 import org.junit.After;
 import org.junit.Assume;

@@ -12,6 +12,8 @@ import com.audiopile.app.importing.SongRetryHandler;
 import com.audiopile.app.importing.providers.youtube.NewPipeClient;
 import com.audiopile.app.importing.providers.youtube.YouTubeLinks;
 import com.audiopile.core.metadata.AudioMetadata;
+import com.audiopile.core.model.AudioFormat;
+import com.audiopile.core.model.AudioSettings;
 
 import java.io.File;
 import java.io.IOException;
@@ -246,7 +248,7 @@ public final class NewPipeDownloader implements ImportWorkflow.Downloader {
         return artworkEnabled() ? run(() -> group.measure("artwork_load", () -> artwork.load(track))) : null;
     }
 
-    @Override public boolean artworkEnabled() { return group.settings.downloadArtwork(); }
+    @Override public boolean artworkEnabled() { return group.settings.downloadCoverArt(); }
 
     private static String filename(RemoteTrack track, String url, AudioFormat format) {
         String title = track.title().replaceAll("[<>:\"/\\\\|?*\\p{Cntrl}]", "_").strip();

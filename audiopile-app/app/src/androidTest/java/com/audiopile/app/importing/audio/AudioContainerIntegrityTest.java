@@ -10,6 +10,7 @@ import androidx.test.platform.app.InstrumentationRegistry;
 
 import com.audiopile.app.importing.RemoteTrack;
 import com.audiopile.core.metadata.AudioMetadata;
+import com.audiopile.core.model.AudioFormat;
 
 import org.junit.After;
 import org.junit.Before;

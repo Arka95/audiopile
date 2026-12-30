@@ -5,7 +5,7 @@ import android.content.SharedPreferences;
 import android.net.Uri;
 
 import androidx.annotation.Nullable;
-import com.audiopile.app.importing.audio.AudioSettings;
+import com.audiopile.core.model.AudioSettings;
 import com.audiopile.app.recommendations.RecommendationSettings;
 
 public final class LibraryPreferences {
@@ -108,7 +108,7 @@ public final class LibraryPreferences {
     public void setAudioSettings(AudioSettings settings) {
         preferences.edit().putString("preferred_audio_format", settings.format().extension())
                 .putInt("preferred_audio_bitrate", settings.bitrateKbps())
-                .putBoolean(KEY_DOWNLOAD_ARTWORK, settings.downloadArtwork()).apply();
+                .putBoolean(KEY_DOWNLOAD_ARTWORK, settings.downloadCoverArt()).apply();
     }
 
     public java.util.Set<String> getRemovedDownloadJobs() {

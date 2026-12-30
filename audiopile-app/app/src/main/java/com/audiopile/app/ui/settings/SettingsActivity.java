@@ -17,8 +17,8 @@ import com.audiopile.app.data.storage.LibraryLocation;
 import com.audiopile.app.data.storage.LibraryPreferences;
 import com.audiopile.app.databinding.ActivitySettingsBinding;
 import com.audiopile.core.importing.DownloadBatches;
-import com.audiopile.app.importing.audio.AudioFormat;
-import com.audiopile.app.importing.audio.AudioSettings;
+import com.audiopile.core.model.AudioFormat;
+import com.audiopile.core.model.AudioSettings;
 import com.audiopile.app.jobs.ImportJobs;
 import com.audiopile.app.ui.common.ScreenInsets;
 import com.google.android.material.snackbar.Snackbar;
@@ -71,7 +71,7 @@ public final class SettingsActivity extends AppCompatActivity {
         AudioSettings audio = preferences.getAudioSettings();
         binding.preferredFormatDropdown.setText(audioFormatLabel(audio.format()), false);
         binding.preferredBitrateDropdown.setText(getString(R.string.audio_bitrate_kbps, audio.bitrateKbps()), false);
-        binding.downloadArtworkSwitch.setChecked(audio.downloadArtwork());
+        binding.downloadArtworkSwitch.setChecked(audio.downloadCoverArt());
         var recommendations = preferences.getRecommendationSettings();
         binding.recommendationsEnabledSwitch.setChecked(recommendations.enabled());
         binding.recommendationCountButton.setEnabled(recommendations.enabled());
@@ -131,7 +131,7 @@ public final class SettingsActivity extends AppCompatActivity {
         binding.preferredFormatDropdown.setOnItemClickListener((parent, view, index, id) -> {
             AudioSettings current = preferences.getAudioSettings();
             preferences.setAudioSettings(new AudioSettings(
-                    formats[index], current.bitrateKbps(), current.downloadArtwork()));
+                    formats[index], current.bitrateKbps(), current.downloadCoverArt()));
             render();
         });
         String[] bitrates = new String[AudioSettings.BITRATES.size()];
@@ -142,12 +142,12 @@ public final class SettingsActivity extends AppCompatActivity {
         binding.preferredBitrateDropdown.setOnItemClickListener((parent, view, index, id) -> {
             AudioSettings current = preferences.getAudioSettings();
             preferences.setAudioSettings(new AudioSettings(
-                    current.format(), AudioSettings.BITRATES.get(index), current.downloadArtwork()));
+                    current.format(), AudioSettings.BITRATES.get(index), current.downloadCoverArt()));
             render();
         });
         binding.downloadArtworkSwitch.setOnCheckedChangeListener((button, enabled) -> {
             AudioSettings current = preferences.getAudioSettings();
-            if (current.downloadArtwork() != enabled) {
+            if (current.downloadCoverArt() != enabled) {
                 preferences.setAudioSettings(new AudioSettings(current.format(), current.bitrateKbps(), enabled));
             }
         });

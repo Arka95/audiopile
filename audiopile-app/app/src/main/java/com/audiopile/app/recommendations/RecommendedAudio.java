@@ -68,7 +68,7 @@ public final class RecommendedAudio {
         RemoteTrack track = track(song);
         String identity = ImportIds.hash(song.url() + "\n" + ImportIds.metadataSignature(track)
                 + "\n" + settings.format().extension() + "\n" + settings.bitrateKbps()
-                + "\n" + settings.downloadArtwork());
+                + "\n" + settings.downloadCoverArt());
         stop.check();
         protect.accept(() -> temporary.hasOtherConsumers(identity));
         return temporary.acquire(identity, (directory, sharedProgress) -> {

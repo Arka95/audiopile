@@ -6,6 +6,8 @@ import com.audiopile.app.importing.ImportMetrics;
 import com.audiopile.app.importing.RemoteTrack;
 import com.audiopile.app.importing.SongRetryHandler;
 import com.audiopile.core.metadata.AudioMetadata;
+import com.audiopile.core.model.AudioFormat;
+import com.audiopile.core.model.AudioSettings;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
