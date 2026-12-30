@@ -77,7 +77,7 @@ final class PublishPlaylistsAction
      * in this run are included), then publishes the downloaded but unpublished Tracks. The
      * playlist document is created, or an existing one adopted, only while the playlist has none; its
      * location is saved before the Tracks are marked published.
-     * The sync time is stamped only when all downloads completed with no failed Track.
+     * The sync time is stamped only when all downloads completed with no failed Track of this playlist.
      */
     private Outcome publish(ImportStages.PublicationRequest request) throws Exception {
         StoredPlaylist synced = null;
@@ -103,7 +103,7 @@ final class PublishPlaylistsAction
             for (StoredTrack track : pending) store.putTrack(track.markPublished());
             published = pending.size();
         }
-        if (run.downloadsCompleted && run.failed.get() == 0) {
+        if (run.downloadsCompleted && run.completedWithoutFailure(playlist.url())) {
             synced = playlist.withLastSyncedAt(System.currentTimeMillis());
             store.putPlaylist(synced);
             playlist = synced;

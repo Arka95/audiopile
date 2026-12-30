@@ -8,6 +8,7 @@ import com.audiopile.core.model.StoredPlaylist;
 import com.audiopile.core.model.StoredTrack;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 /**
@@ -23,6 +24,7 @@ final class ImportRun {
     final AtomicInteger downloaded = new AtomicInteger();
     final AtomicInteger reused = new AtomicInteger();
     final AtomicInteger failed = new AtomicInteger();
+    final Set<String> failedPlaylists = ConcurrentHashMap.newKeySet();
     final AtomicInteger completed = new AtomicInteger();
     boolean downloadsCompleted;
     final Map<String, Integer> percentages = new ConcurrentHashMap<>();
@@ -40,6 +42,9 @@ final class ImportRun {
 
     /** Remembers the playlist produced by the import step so a later recovery publication can use it. */
     void prepared(ImportStages.Prepared prepared) { playlist = prepared.playlist(); }
+
+    /** True when no Track of the playlist {@code url} failed to download in this run, which gates stamping its sync time. */
+    boolean completedWithoutFailure(String url) { return !failedPlaylists.contains(url); }
 
     /** Builds the publication input from the latest known playlist (possibly absent) and the committed journal. */
     ImportStages.PublicationRequest publication() {

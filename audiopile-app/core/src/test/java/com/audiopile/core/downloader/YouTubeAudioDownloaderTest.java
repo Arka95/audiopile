@@ -206,6 +206,31 @@ public class YouTubeAudioDownloaderTest {
         }
     }
 
+    @Test public void accessDeniedLinkIsDiscardedSoTheRetryExtractsANewLinkForTheSameVideo() throws Exception {
+        byte[] source = AudioMetadataTest.m4a();
+        List<String> requested = new java.util.ArrayList<>();
+        FakeExtractor extractor = new FakeExtractor() {
+            @Override public List<AudioFormat.Stream> streams(String url, ICancellation stop) {
+                streamReads++;
+                return List.of(new AudioFormat.Stream("https://example.test/link-" + streamReads, AudioFormat.M4A, 128));
+            }
+        };
+        try (var group = new YouTubeAudioDownloaderFactory(temp.newFolder(), "denied", SETTINGS, () -> {},
+                new DownloaderEngines(extractor, url -> {
+                    requested.add(url);
+                    boolean denied = url.endsWith("link-1");
+                    return new HttpAudioDownloaderTest.FakeConnection(denied ? 403 : 200, denied ? new byte[0] : source,
+                            source.length, null);
+                }, (file, format, stop) -> {}, image -> image), null);
+             var child = group.open(TRACK, ignored -> {})) {
+            assertEquals(ImportFailure.Code.ACCESS_DENIED,
+                    assertThrows(ImportFailure.class, () -> child.download(TRACK, VIDEO, false)).code());
+            assertTrue(child.download(TRACK, VIDEO, false).getName().endsWith(".m4a"));
+            assertEquals(2, extractor.streamReads);
+            assertEquals(List.of("https://example.test/link-1", "https://example.test/link-2"), requested);
+        }
+    }
+
     private static class FakeExtractor implements YouTubeAudioDownloader.IExtractor {
         int searches;
         int streamReads;

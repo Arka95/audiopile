@@ -50,16 +50,44 @@ final class ImportPlaylistAction implements IImportAction<ImportStages.Request, 
             run.progress("reading_playlist", playlist == null ? "" : playlist.name(), 0, "", 0);
             ProviderPlaylist remote = run.metrics.measure("playlist_extract",
                     () -> importer.importPlaylist(request.playlist(), run.cancellation));
-            validate(remote, url);
-            playlist = new StoredPlaylist(url, remote.name(), playlist == null ? "" : playlist.documentUri(),
-                    remote.countVerified(), remote.expectedCount(), System.currentTimeMillis(),
-                    StoredPlaylist.inferType(url), playlist == null ? 0 : playlist.lastSyncedAt());
-            store.putPlaylist(playlist);
-            run.metrics.measure("store_update", () -> {
-                append(remote, store.tracks(url));
-                return null;
-            });
+            playlist = save(remote, url, playlist);
         }
+        return prepare(playlist);
+    }
+
+    /**
+     * Same Store work as {@link #execute(ImportStages.Request)} for a playlist that was already read from the
+     * provider (for example one staged by the multi-playlist job): validates it, saves the playlist, appends
+     * newly found Tracks and removes blacklisted ones, then returns the resulting Store rows.
+     */
+    ImportStages.Prepared execute(ProviderPlaylist remote) throws Exception {
+        run.cancellation.check();
+        String url = remote.url();
+        return prepare(save(remote, url, store.playlist(url)));
+    }
+
+    /**
+     * Validates that the provider playlist is the requested {@code url} (and does not clash with another
+     * stored playlist), upserts the playlist row keeping its document and last sync time, and appends the
+     * Tracks the Store does not know yet. {@code existing} is the stored playlist for the URL, or {@code null}.
+     */
+    private StoredPlaylist save(ProviderPlaylist remote, String url, StoredPlaylist existing) throws Exception {
+        validate(remote, url);
+        StoredPlaylist playlist = new StoredPlaylist(url, remote.name(),
+                existing == null ? "" : existing.documentUri(),
+                remote.countVerified(), remote.expectedCount(), System.currentTimeMillis(),
+                StoredPlaylist.inferType(url), existing == null ? 0 : existing.lastSyncedAt());
+        store.putPlaylist(playlist);
+        run.metrics.measure("store_update", () -> {
+            append(remote, store.tracks(url));
+            return null;
+        });
+        return playlist;
+    }
+
+    /** Removes blacklisted Tracks from the Store and returns the playlist with its remaining Track rows, which the run remembers for recovery publication. */
+    private ImportStages.Prepared prepare(StoredPlaylist playlist) throws Exception {
+        String url = playlist.url();
         for (StoredTrack track : store.tracks(url)) {
             if (library.blacklisted(track.track())) store.deleteTrack(track.key());
         }

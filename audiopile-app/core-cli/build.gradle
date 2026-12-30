@@ -11,8 +11,12 @@ application {
     mainClass = 'com.audiopile.cli.Main'
 }
 
+// The SQL-backed staging and stats tests reuse the contract and scenario tests of core, which cannot open SQLite itself.
+evaluationDependsOn(':core')
+
 dependencies {
     implementation project(':core')
+    testImplementation project(':core').sourceSets.test.output
     implementation 'org.json:json:20240303'
     implementation 'org.xerial:sqlite-jdbc:3.46.1.0'
 

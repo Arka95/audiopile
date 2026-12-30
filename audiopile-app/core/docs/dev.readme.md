@@ -25,11 +25,13 @@ Prerequisites: JDK 17 and Gradle 8.9 (no wrapper). The Android SDK is needed onl
 | `image` | Pure-Java JPEG and PNG decoding, scaling and JPEG encoding behind `CoverArtResizer` (256x256, JPEG quality 85, at most 128 KB) | none |
 | `metadata` | Reading and writing tags in M4A, MP3 and WebM files | `model` |
 | `store` | `CsvPlaylistStore`, `SqlitePlaylistStore`, change tracking, merge, blacklist, portable export and the drive-store refresh | `model`, `interfaces` |
-| `importing` | `ImportWorkflow` and its three actions, provider registry, page reader, matching, retry, metrics | `model`, `interfaces`, `store` |
+| `importing` | `ImportWorkflow` and its three actions, `MultiPlaylistWorkflow`, provider registry, page reader, matching, retry, metrics | `model`, `interfaces`, `store` |
 | `importing.providers.*` | One importer per provider: `amazon`, `apple`, `spotify`, `youtube` | `model`, `interfaces`, `importing` |
 | `downloader` | YouTube search and download through NewPipe, HTTP download, CoverArt download, the M4A repackager | `model`, `interfaces`, `image`, `metadata`, `importing`, `importing.providers.youtube` |
 | `library` | `ImportLibrary` (Audio and M3U files), `PortableAudioIndex`, M3U encoding, playlist names | `model`, `interfaces`, `metadata`, `store`, `importing` |
-| root | `PlaylistImportJob`, the facade that wires everything together | any |
+| `staging` | `MemoryImportStaging` and `SqlImportStaging`, the two `IImportStaging` implementations that hold parsed playlists during a multi-playlist job | `model`, `interfaces` |
+| `stats` | Performance stats: `IPerformanceRecorder`, `NoPerformanceRecorder`, `PerformanceStatsStore`, `JobStatus`, `JobPerformanceRecord`, `DownloadTiming`, `FailureTrace`, `TimingDownloaderFactory` | `model`, `interfaces` |
+| root | `PlaylistImportJob` and `MultiPlaylistImportJob` (the facades that wire everything together), `DeveloperOptions`, `RunWiring` | any |
 
 `checkPackageDependencies` fails the build when a package imports one that is not in its row above, which keeps the
 package graph free of cycles. Update the table in `core\build.gradle` and in this guide together when the layering
@@ -48,6 +50,58 @@ changes. `checkPlatformNeutral` fails the build on any `android.`, `androidx.`, 
 A concurrent import into the same library root is serialised by one lock per `ILibraryRoot.id()` in
 `PlaylistImportJob`. A failed portable export after a successful run rolls the sync time back; a failure in the run
 itself stays the primary exception and the export failure is attached as suppressed.
+
+`DownloadRetryHandler` maps `NO_MATCH` and `AUTH_REQUIRED` to `AUDIO_SEARCH` (another search result; for
+`AUTH_REQUIRED` the failed link is excluded) and `ACCESS_DENIED` (HTTP 403) to `NEW_STREAM_LINK`. A 403 is a bad stream
+link from one extraction, so `YouTubeAudioDownloader.download` discards its selected stream on `ACCESS_DENIED` and the
+next attempt re-extracts a link for the same video. In `DownloadAudioAction.TrackAttempt.recover` the first refusal of
+a URL keeps the URL; a second refusal of the same URL excludes it and searches another video. A Track stops after
+three attempts and keeps the failure code of the last one.
+
+### Multi-playlist run flow
+
+`MultiPlaylistImportJob.run` owns the job lifecycle and `MultiPlaylistWorkflow` the four stages. Both reuse the
+single-playlist actions: `ImportPlaylistAction.execute(ProviderPlaylist)` (the part of the single import that runs
+after the provider was read), `DownloadAudioAction.downloadGroups` and `PublishPlaylistsAction`.
+
+| Input | Step and responsibility | Output |
+|---|---|---|
+| Links | **Lifecycle**: open the recorder and staging, recover stale jobs, register the job (`RUNNING`), open the run wiring (shared with `PlaylistImportJob.open`) | A started job |
+| Links | **PARSE** (`parse_playlists`, `playlist_extract`): canonicalise, drop duplicates, read each link and write the playlist and Track rows to the staging with the parse time; a link that cannot be read becomes a failure row | Staged playlists |
+| Staged playlists | **STORE** (`import_playlist`): `ImportPlaylistAction.execute` per playlist; an `ImportFailure` (for example a name clash) fails only that playlist | Store rows |
+| Staged identities | **DOWNLOAD** (`download_audio`): page 500 distinct Track identities at a time from the staging, collect every stored occurrence of each identity across all playlists as one group, and hand the groups to `DownloadAudioAction`, which downloads a group once and checkpoints every occurrence | Audio files; per-occurrence outcome |
+| Stored playlists | **PUBLISH** (`publish_playlists`): per stored playlist, in a `finally` of the stage sequence; failures are collected, the first stays primary | M3U files, sync stamps |
+| Outcome | **Lifecycle end** (`finally`): delete the job's staged rows, write the final stats record. `InterruptedException` gives `CANCELLED`, any other exception `FAILED` with its trace, otherwise `COMPLETED` or `PARTIAL` | `Report` |
+
+A playlist is stamped as synced only when the download stage finished and none of its own Tracks failed
+(`ImportRun.completedWithoutFailure`), so a failure in another playlist does not hide a failure in this one.
+
+### Staging
+
+`IImportStaging` holds the parsed playlists of a job so the download stage can page through distinct Tracks.
+`MemoryImportStaging` is used when database staging is off; `SqlImportStaging` keeps the rows in the
+`import-staging` database, keyed by job id. Rows are deleted when the job ends (including failure and
+cancellation). A row whose job was never registered with `begin` is rejected. When the process dies mid-job the rows
+remain until the next job, which deletes the staged jobs that are older than the stale threshold (24 hours, and any
+job the stats mark `ABANDONED`).
+
+### Performance stats
+
+`IPerformanceRecorder` is `NoPerformanceRecorder` unless `DeveloperOptions.recordPerformance` is on, in which case
+no database is opened at all. `PerformanceStatsStore` writes to the `performance-stats` database. Every write is
+best-effort: a failure is counted and ignored, so stats can never change a job's outcome. Rows are deleted
+7 days after the job's start (an injected `java.time.Clock` makes this testable), with their timing rows, when the
+store is opened and after each job. Per-download timings come from `TimingDownloaderFactory`, which decorates the
+downloader factory because the `ImportMetrics` download events carry neither the attempt number nor the error code;
+the `ImportMetrics` contract is unchanged.
+
+| Table | Columns |
+|---|---|
+| `job_performance` | `job_id`, `status` (`RUNNING`, `COMPLETED`, `PARTIAL`, `FAILED`, `CANCELLED`, `ABANDONED`), `started_at`, `finished_at` (epoch ms), `total_millis`, `parse_millis_total`, `parse_millis_avg`, `playlists_total`, `playlists_failed`, `download_millis_total`, `tracks_total` (distinct), `downloaded`, `reused`, `failed`, `failure_class`, `failure_trace` (full stack trace with messages and causes) |
+| `download_timing` | `job_id`, `sequence`, `outcome` (`downloaded`, `failed`), `millis`, `attempts`, `error_code` |
+
+The failure trace holds exception messages and is a developer diagnostic: it stays in this database and is never
+shown to the user or logged.
 
 ## Extension points
 
@@ -68,6 +122,7 @@ even though the code says Track and CoverArt. Do not rename them without a data 
 |---|---|
 | CSV headers | `song_id`, `song_title`, `song_url`, `song_key`, `artwork_url`, `playlist_artwork_url` |
 | SQLite | table `songs` and its columns; database file prefix `catalog-` |
+| Developer databases | `import-staging.sqlite` (tables `staged_job`, `staged_playlist`, `staged_track`) and `performance-stats.sqlite` (tables `job_performance`, `download_timing`); both are disposable and recreated when their schema version (`PRAGMA user_version`) changes |
 | Files | `all_songs.partial.csv`, `amazonmusic.playlists.csv` |
 | Audio tags | `song_id` (custom tag in MP3 and M4A files), `SONG_ID` (WebM) |
 | JSON | the `song` key in the downloaded-Audio index; Apple `kind` value `song` |
@@ -83,11 +138,21 @@ even though the code says Track and CoverArt. Do not rename them without a data 
 - Tests live with their module: `core\src\test` and `core-cli\src\test`, in the same package as the class under test.
 - They use fakes for the library root, Store databases, browser, downloader and provider pages; no test uses the
   network or needs a device.
-- `ImportWorkflowTest` covers the three-step run end to end with fake adapters; `HostAdaptersTest` and
-  `PlaylistImportJobTest` cover the `core-cli` adapters and the facade.
+- `ImportWorkflowTest` covers the three-step run end to end with fake adapters, including the 403 retry with another
+  link; `HostAdaptersTest` and `PlaylistImportJobTest` cover the `core-cli` adapters and the facade.
+- The multi-playlist job is tested through a package-private wiring seam (`RunWiring.IFactory`, an injected `Clock`
+  and stale threshold) with fake providers. `MultiPlaylistJobScenarios` holds the scenarios (a Track shared by two
+  playlists downloads once, a failing playlist gives `PARTIAL`, cancellation, failure, no staged rows left);
+  `MultiPlaylistImportJobTest` runs them with the developer switches off and checks no database is opened. `core` has
+  no JDBC, so `core-cli` runs the same scenarios over real SQLite (`MultiPlaylistImportJobSqlTest`, which adds the
+  recorded stats, full failure trace, 7-day expiry and stale-job recovery) and the staging contract
+  (`ImportStagingContractTest`, run by `MemoryImportStagingTest` and `SqlImportStagingTest`). `core-cli` reuses the
+  `core` test classes through `testImplementation project(':core').sourceSets.test.output`.
 - `M4aRepackagerTest` repackages a generated fragmented M4A; image tests use generated JPEG and PNG data.
 - Run everything with `gradle :core:test :core-cli:test :core:checkPlatformNeutral :core:checkPackageDependencies`.
   Test reports are written to `core\build\test-results\test` and `core-cli\build\test-results\test`.
 - A real import is a manual check: run `core-cli import <playlist-url> --root <folder>` against a public playlist.
-  Some YouTube videos refuse download (`access_denied`); those Tracks are reported as failed and can be retried with
-  `--retry-only`.
+  Some YouTube videos refuse download (`access_denied`); those Tracks are retried with a new stream link and, if
+  every attempt is refused, reported as failed and can be retried with `--retry-only`.
+- A real multi-playlist check: `core-cli import-many <url> <url> --root <folder> --database-staging --record-performance`
+  and inspect `<state-dir>\performance-stats.sqlite`.

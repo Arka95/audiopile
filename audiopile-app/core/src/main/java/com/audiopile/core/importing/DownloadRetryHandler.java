@@ -10,7 +10,7 @@ import java.io.IOException;
  */
 public final class DownloadRetryHandler {
     public static final int MAX_ATTEMPTS = 3;
-    public enum Strategy { AUDIO_SEARCH, FRESH_DOWNLOAD, BACKOFF, STOP }
+    public enum Strategy { AUDIO_SEARCH, NEW_STREAM_LINK, FRESH_DOWNLOAD, BACKOFF, STOP }
 
     public interface IOperation<T> { T run() throws Exception; }
     public interface ICheckpoint { void beforeAttempt(int attempt) throws IOException; }
@@ -73,13 +73,15 @@ public final class DownloadRetryHandler {
     }
 
     /**
-     * Maps a failure code to the recovery strategy: no match or auth problems retry with a different
-     * search, invalid audio retries with a fresh download, transient or locked-file errors back off,
-     * and everything else is terminal.
+     * Maps a failure code to the recovery strategy: no match and auth problems retry with a different search,
+     * access denied (HTTP 403, usually an expired or unusable stream link) retries with a new stream link
+     * and then a different search, invalid audio retries with a fresh download, transient or locked-file
+     * errors back off, and everything else is terminal.
      */
     public static Strategy strategy(ImportFailure.Code code) {
         return switch (code) {
             case NO_MATCH, AUTH_REQUIRED -> Strategy.AUDIO_SEARCH;
+            case ACCESS_DENIED -> Strategy.NEW_STREAM_LINK;
             case INVALID_SOURCE -> Strategy.FRESH_DOWNLOAD;
             case TRANSIENT, FILE_LOCKED -> Strategy.BACKOFF;
             default -> Strategy.STOP;

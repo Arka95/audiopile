@@ -120,6 +120,70 @@ public class ImportWorkflowTest {
         }
     }
 
+    /** Scripted downloader: the first {@code denied} downloads fail with HTTP 403, later ones succeed. */
+    private static final class DeniedThenGood implements IAudioDownloader {
+        final int denied;
+        final List<String> downloaded = new ArrayList<>();
+        final List<Set<String>> exclusions = new ArrayList<>();
+        DeniedThenGood(int denied) { this.denied = denied; }
+        @Override public String search(ProviderTrack track, int variant, Set<String> excluded) {
+            exclusions.add(Set.copyOf(excluded));
+            return "link-" + variant;
+        }
+        @Override public File download(ProviderTrack track, String url, boolean fresh) throws Exception {
+            downloaded.add(url);
+            if (downloaded.size() <= denied) throw new ImportFailure(ImportFailure.Code.ACCESS_DENIED, 403, "Denied");
+            return new File(track.trackId() + ".mp3");
+        }
+        @Override public boolean quarantineInvalidSource() { return false; }
+    }
+
+    private static ImportWorkflow.Report runDenied(IPlaylistStore store, DeniedThenGood downloader) throws Exception {
+        return new ImportWorkflow(store,
+                (playlist, stop) -> new ProviderPlaylist(playlist, "Playlist", List.of(FIRST), true, 1),
+                downloader, new FakeLibrary(), new DownloadRetryHandler(delay -> {}), () -> {},
+                progress -> {}, new ImportMetrics("denied")).run(URL, false);
+    }
+
+    @Test public void firstAccessDeniedRetriesTheSameVideoWithoutSearchingAgain() throws Exception {
+        try (IPlaylistStore store = new CsvPlaylistStore(new MemoryFiles())) {
+            DeniedThenGood downloader = new DeniedThenGood(1);
+            ImportWorkflow.Report report = runDenied(store, downloader);
+            assertEquals(1, report.downloaded());
+            assertEquals(0, report.failed());
+            assertEquals(List.of("link-0", "link-0"), downloader.downloaded);
+            assertEquals(List.of(Set.<String>of()), downloader.exclusions);
+            assertEquals(2, store.tracks(URL).get(0).attempts());
+            assertEquals("link-0", store.tracks(URL).get(0).youtubeUrl());
+        }
+    }
+
+    @Test public void secondAccessDeniedForTheSameVideoExcludesItAndPicksAnotherVideo() throws Exception {
+        try (IPlaylistStore store = new CsvPlaylistStore(new MemoryFiles())) {
+            DeniedThenGood downloader = new DeniedThenGood(2);
+            ImportWorkflow.Report report = runDenied(store, downloader);
+            assertEquals(1, report.downloaded());
+            assertEquals(List.of("link-0", "link-0", "link-1"), downloader.downloaded);
+            assertEquals(List.of(Set.<String>of(), Set.of("link-0")), downloader.exclusions);
+            assertEquals("link-1", store.tracks(URL).get(0).youtubeUrl());
+        }
+    }
+
+    @Test public void repeatedAccessDeniedStopsAtThreeAttemptsWithTheAccessDeniedCode() throws Exception {
+        try (IPlaylistStore store = new CsvPlaylistStore(new MemoryFiles())) {
+            DeniedThenGood downloader = new DeniedThenGood(Integer.MAX_VALUE);
+            ImportWorkflow.Report report = runDenied(store, downloader);
+            assertEquals(0, report.downloaded());
+            assertEquals(1, report.failed());
+            assertEquals(List.of("link-0", "link-0", "link-1"), downloader.downloaded);
+            StoredTrack stored = store.tracks(URL).get(0);
+            assertEquals(StoredTrack.FAILED, stored.status());
+            assertEquals("access_denied", stored.errorCode());
+            assertEquals(3, stored.attempts());
+            assertEquals(403, stored.returnCode());
+        }
+    }
+
     @Test public void spotifyImporterUsesTheSameTypedActionChain() throws Exception {
         String sourceUrl = SpotifyPlaylistImporterTest.URL;
         try (IPlaylistStore store = new CsvPlaylistStore(new MemoryFiles())) {
