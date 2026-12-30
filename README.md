@@ -223,12 +223,12 @@ The Android app also accepts shared public Amazon Music, Apple Music, Spotify
 and YouTube Music playlist links and
 queues background imports in its **Downloads** tab. Select or create
 `Internal storage/Audiopile` once; new audio, playlists and portable metadata go
-under its `Music`, `Playlists` and `data` folders. SQLite is the default import
-catalog; CSV is selectable. Both export the same two catalog CSVs.
+under its `Music`, `Playlists` and `data` folders. Import state is kept in the
+two catalog CSVs.
 Android downloads source audio directly through NewPipe Extractor. Settings
 provide format and bitrate dropdowns, defaulting to **M4A / 192 kbps preferred**;
-the actual bitrate follows available source streams. Android's built-in muxer
-repackages AAC into compatible M4A without re-encoding before tags are written.
+the actual bitrate follows available source streams. A pure-Java repackager
+copies AAC into compatible M4A without re-encoding before tags are written.
 Existing audio is reused.
 Transfers use bounded **10 MiB HTTP ranges from the first byte** to avoid the
 YouTube throttling observed with whole-file requests. See the

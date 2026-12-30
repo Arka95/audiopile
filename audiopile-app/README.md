@@ -66,8 +66,8 @@ Audiopile/
 ```
 
 The default download preference is M4A at 192 kbps; actual bitrate depends on
-available source streams. Settings also offer WebM, optional artwork, catalog
-backend and download concurrency. See the [user guide](docs/README.md)
+available source streams. Settings also offer WebM, optional artwork
+and download concurrency. See the [user guide](docs/README.md)
 for editing, playback, settings and desktop interchange.
 
 Public providers may expose incomplete playlists; Audiopile identifies partial
@@ -87,7 +87,7 @@ flowchart TB
         Flow --> Providers["Playlist adapters"]:::svc
         Providers --> Sources["Public playlist<br/>providers"]:::ext
         Flow --> Audio["NewPipe audio<br/>download"]:::svc
-        Flow --> Catalog[("SQLite or CSV<br/>catalog")]:::store
+        Flow --> Catalog[("CSV<br/>catalog")]:::store
         Flow --> Library[("Music, M3U<br/>and metadata files")]:::store
     end
     MAIN ~~~ SUM
@@ -101,10 +101,10 @@ flowchart TB
 ```
 
 **Backed by:** [job submission:30](app/src/main/java/com/audiopile/app/jobs/ImportJobs.java#L30),
-[worker composition:95](app/src/main/java/com/audiopile/app/jobs/PlaylistImportWorker.java#L95),
-[workflow:82](app/src/main/java/com/audiopile/app/importing/ImportWorkflow.java#L82),
-[provider registry:82](app/src/main/java/com/audiopile/app/AudiopileApplication.java#L82)
-and [library publication:39](app/src/main/java/com/audiopile/app/data/storage/ImportLibrary.java#L39).
+[worker composition:62](app/src/main/java/com/audiopile/app/jobs/PlaylistImportWorker.java#L62),
+[workflow:20](core/src/main/java/com/audiopile/core/importing/ImportWorkflow.java#L20),
+[provider registry:83](app/src/main/java/com/audiopile/app/AudiopileApplication.java#L83)
+and [library publication:32](core/src/main/java/com/audiopile/core/library/ImportLibrary.java#L32).
 
 ## Contributing
 
