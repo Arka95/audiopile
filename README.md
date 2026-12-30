@@ -15,9 +15,9 @@ playlist links into Audiopile. Browse the remote catalog, sync new or missing
 songs and follow background downloads from the Downloads tab. Playlist services
 supply the track list; audio is sourced from YouTube through NewPipe.
 
-| Browse remote playlists | Sync a playlist | Follow downloads |
+| Share a playlist | Sync a playlist | Follow downloads |
 |---|---|---|
-| ![Remote playlists with provider icons and song counts](docs/screenshots/remote-playlists.jpg) | ![Confirmation before syncing a remote playlist](docs/screenshots/sync-playlist.jpg) | ![Background playlist download with progress and cancellation](docs/screenshots/downloads.jpg) |
+| ![Share a public playlist to Audiopile from the Android share sheet](docs/screenshots/share-playlist.jpg) | ![Confirmation before syncing a remote playlist](docs/screenshots/sync-playlist.jpg) | ![Background playlist download with progress and cancellation](docs/screenshots/downloads.jpg) |
 
 ## Portable M3U playlists and file metadata
 
