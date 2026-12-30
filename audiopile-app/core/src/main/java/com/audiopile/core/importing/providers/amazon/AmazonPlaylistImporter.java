@@ -370,9 +370,10 @@ public final class AmazonPlaylistImporter extends ProviderPlaylistImporter {
 
         /**
          * Builds the final playlist from the collected rows, sorted by position and renumbered
-         * for rows that had no position. It only succeeds when the scroll was not capped and the
-         * advertised count equals the number of Tracks; otherwise it raises SOURCE_INCOMPLETE (or
-         * SOURCE_FORMAT_CHANGED when rows were unreadable). A blank name falls back to a default.
+         * for rows that had no position. The playlist is flagged count-verified when the scroll was
+         * not capped and the advertised count equals the number of Tracks; any other count still
+         * returns every collected Track with the advertised count recorded. It raises
+         * SOURCE_FORMAT_CHANGED when rows were unreadable. A blank name falls back to a default.
          */
         ProviderPlaylist playlist(boolean capped) throws ImportFailure {
             if (unreadableTracks()) {
@@ -386,11 +387,9 @@ public final class AmazonPlaylistImporter extends ProviderPlaylistImporter {
                         track.position() == Integer.MAX_VALUE ? tracks.size() + 1 : track.position(),
                         track.durationSeconds(), track.trackUrl(), track.coverArtUrl(), ""));
             }
-            if (capped || expected < 0 || expected != tracks.size()) {
-                throw ImportFailure.sourceIncomplete("The Amazon playlist could not be verified completely.");
-            }
+            boolean verified = !capped && expected >= 0 && expected == tracks.size();
             return new ProviderPlaylist(url, name.isBlank() ? "Amazon Music playlist" : name,
-                    tracks, true, expected, coverArt);
+                    tracks, verified, expected, coverArt);
         }
     }
 

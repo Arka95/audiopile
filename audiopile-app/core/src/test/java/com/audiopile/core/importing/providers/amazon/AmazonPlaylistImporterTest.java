@@ -29,8 +29,9 @@ public class AmazonPlaylistImporterTest {
         assertEquals(225, result.tracks().get(0).durationSeconds());
         assertEquals("https://music.amazon.in/albums/album?trackAsin=SONG",
                 result.tracks().get(0).trackUrl());
-        assertEquals(ImportFailure.Code.SOURCE_INCOMPLETE,
-                assertThrows(ImportFailure.class, () -> collector.playlist(true)).code());
+        ProviderPlaylist capped = collector.playlist(true);
+        assertFalse(capped.countVerified());
+        assertEquals(3, capped.tracks().size());
     }
 
     @Test
@@ -49,14 +50,17 @@ public class AmazonPlaylistImporterTest {
     }
 
     @Test
-    public void missingAndMismatchedCountsFailAsIncomplete() throws Exception {
+    public void missingAndMismatchedCountsStillReturnEveryCollectedTrackUnverified() throws Exception {
         AmazonPlaylistImporter.Collector collector = new AmazonPlaylistImporter.Collector(URL);
         collector.add(snapshot("", row("/tracks/ID", "Title", "", "")));
-        assertEquals(ImportFailure.Code.SOURCE_INCOMPLETE,
-                assertThrows(ImportFailure.class, () -> collector.playlist(false)).code());
+        ProviderPlaylist missing = collector.playlist(false);
+        assertFalse(missing.countVerified());
+        assertEquals(1, missing.tracks().size());
         collector.add(snapshot("1,234 tracks"));
-        assertEquals(ImportFailure.Code.SOURCE_INCOMPLETE,
-                assertThrows(ImportFailure.class, () -> collector.playlist(false)).code());
+        ProviderPlaylist mismatched = collector.playlist(false);
+        assertFalse(mismatched.countVerified());
+        assertEquals(1234, mismatched.expectedCount());
+        assertEquals(1, mismatched.tracks().size());
     }
 
     @Test public void recognizedTracksWithoutUsableRowsFailAsPossibleFormatChange() throws Exception {
