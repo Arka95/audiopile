@@ -106,9 +106,18 @@ public final class MultiPlaylistImportJob {
      */
     public Report run(List<String> urls, ICancellation cancellation, IProgressListener progress,
             Consumer<ImportMetrics.Event> metricEvents) throws Exception {
+        return run(urls, cancellation, progress, new ImportMetrics(UUID.randomUUID().toString(), metricEvents));
+    }
+
+    /**
+     * Same as {@link #run(List, ICancellation, IProgressListener, Consumer)} but records timings into a
+     * caller-owned {@link ImportMetrics}, so the host can take a {@link ImportMetrics#snapshot()} afterwards
+     * (also after a failed or cancelled job). The job id is {@code metrics.runId()}.
+     */
+    public Report run(List<String> urls, ICancellation cancellation, IProgressListener progress,
+            ImportMetrics metrics) throws Exception {
         if (urls.isEmpty()) throw new IllegalArgumentException("At least one playlist link is needed.");
-        String jobId = UUID.randomUUID().toString();
-        ImportMetrics metrics = new ImportMetrics(jobId, metricEvents);
+        String jobId = metrics.runId();
         long startedAt = clock.millis();
         try (IPerformanceRecorder recorder = openRecorder(); IImportStaging staging = openStaging()) {
             recoverStaleJobs(recorder, staging);
