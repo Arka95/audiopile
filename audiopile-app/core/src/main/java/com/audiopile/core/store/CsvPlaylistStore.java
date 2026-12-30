@@ -1,7 +1,8 @@
 package com.audiopile.core.store;
 
 import com.audiopile.core.model.StableIds;
-import com.audiopile.core.interfaces.TextFiles;
+import com.audiopile.core.interfaces.IPlaylistStore;
+import com.audiopile.core.interfaces.ITextFiles;
 import com.audiopile.core.model.ProviderTrack;
 import com.audiopile.core.model.StoredPlaylist;
 import com.audiopile.core.model.StoredTrack;
@@ -12,15 +13,15 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 /** CSV implementation of the same playlist/track relations used by SQLite. */
-public final class CsvPlaylistStore implements PlaylistStore {
+public final class CsvPlaylistStore implements IPlaylistStore {
     public static final String PLAYLIST_FILE = "amazonmusic.playlists.csv";
     public static final String TRACK_FILE = "all_songs.partial.csv";
 
-    private final TextFiles files;
+    private final ITextFiles files;
     private final Map<String, StoredPlaylist> playlists = new LinkedHashMap<>();
     private final Map<String, StoredTrack> tracks = new LinkedHashMap<>();
 
-    public CsvPlaylistStore(TextFiles files) throws IOException {
+    public CsvPlaylistStore(ITextFiles files) throws IOException {
         this.files = files;
         for (Map<String, String> row : CsvCodec.read(
                 files.read(PLAYLIST_FILE), List.of("playlist_name", "playlist_url"))) {
@@ -179,7 +180,7 @@ public final class CsvPlaylistStore implements PlaylistStore {
     /** Copy a complete store into the portable two-file representation.
      * SQLite jobs use this export at finalization so desktop tools can read the metadata.
      */
-    public synchronized void copyFrom(PlaylistStore source) throws IOException {
+    public synchronized void copyFrom(IPlaylistStore source) throws IOException {
         Map<String, StoredPlaylist> updatedPlaylists = new LinkedHashMap<>();
         Map<String, StoredTrack> updatedTracks = new LinkedHashMap<>();
         for (StoredPlaylist playlist : source.playlists()) {
@@ -220,6 +221,8 @@ public final class CsvPlaylistStore implements PlaylistStore {
         }
         files.write(TRACK_FILE, CsvCodec.write(StoreColumns.TRACKS, rows));
     }
+
+    @Override public boolean writesPortableFiles() { return true; }
 
     @Override public void close() {}
 }

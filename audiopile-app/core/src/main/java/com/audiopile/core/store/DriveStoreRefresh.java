@@ -1,6 +1,6 @@
 package com.audiopile.core.store;
 
-import com.audiopile.core.interfaces.TextFiles;
+import com.audiopile.core.interfaces.ITextFiles;
 import java.io.IOException;
 /** Unions the selected library's portable CSV store with its device database before remote sync. */
 public final class DriveStoreRefresh {
@@ -33,7 +33,7 @@ public final class DriveStoreRefresh {
      */
     public static Outcome refresh(StoreHost host, PlaylistStores.Backend backend) throws IOException {
         if (backend == PlaylistStores.Backend.CSV) return Outcome.NOT_APPLICABLE;
-        TextFiles drive = host.root().csvFiles();
+        ITextFiles drive = host.root().csvFiles();
         String playlists = drive.read(CsvPlaylistStore.PLAYLIST_FILE);
         String tracks = drive.read(CsvPlaylistStore.TRACK_FILE);
         String playlistsHash = PortableStoreExport.hash(playlists);
@@ -73,8 +73,8 @@ public final class DriveStoreRefresh {
         }
     }
 
-    private static TextFiles snapshot(String playlists, String tracks) {
-        return new TextFiles() {
+    private static ITextFiles snapshot(String playlists, String tracks) {
+        return new ITextFiles() {
             @Override public String read(String name) {
                 return CsvPlaylistStore.PLAYLIST_FILE.equals(name) ? playlists
                         : CsvPlaylistStore.TRACK_FILE.equals(name) ? tracks : "";

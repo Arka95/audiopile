@@ -1,9 +1,9 @@
 package com.audiopile.core.importing.providers.spotify;
 
-import com.audiopile.core.interfaces.Cancellation;
+import com.audiopile.core.interfaces.ICancellation;
 import com.audiopile.core.importing.DownloadRetryHandler;
 import com.audiopile.core.importing.ImportFailure;
-import com.audiopile.core.importing.PlaylistPageReader;
+import com.audiopile.core.importing.IPlaylistPageReader;
 import com.audiopile.core.importing.ProviderPlaylistImporter;
 import com.audiopile.core.model.PlaylistLink;
 import com.audiopile.core.model.Provider;
@@ -12,9 +12,9 @@ import java.io.IOException;
 import java.util.Objects;
 /** Spotify-specific extraction plugs publicly available metadata into the shared import workflow. */
 public final class SpotifyPlaylistImporter extends ProviderPlaylistImporter {
-    private final PlaylistPageReader pages;
+    private final IPlaylistPageReader pages;
 
-    public SpotifyPlaylistImporter(PlaylistPageReader pages) {
+    public SpotifyPlaylistImporter(IPlaylistPageReader pages) {
         super(Provider.SPOTIFY);
         this.pages = Objects.requireNonNull(pages);
     }
@@ -27,7 +27,7 @@ public final class SpotifyPlaylistImporter extends ProviderPlaylistImporter {
      * Public caps retain the known total; an unavailable embed leaves the valid page preview usable.
      */
     @Override protected ProviderPlaylist extract(
-            PlaylistLink playlist, Cancellation cancellation) throws Exception {
+            PlaylistLink playlist, ICancellation cancellation) throws Exception {
         ProviderPlaylist preview = SpotifyPlaylistMetadata.parse(
                 playlist.url(), pages.read(playlist.url(), cancellation));
         cancellation.check();

@@ -1,10 +1,13 @@
 package com.audiopile.core.importing;
 
-import com.audiopile.core.interfaces.Cancellation;
-
+import com.audiopile.core.interfaces.IAudioDownloader;
+import com.audiopile.core.interfaces.IAudioDownloaderFactory;
+import com.audiopile.core.interfaces.ICancellation;
+import com.audiopile.core.interfaces.IImportLibrary;
+import com.audiopile.core.interfaces.IPlaylistStore;
+import com.audiopile.core.model.ExistingAudio;
 import com.audiopile.core.model.ProviderTrack;
 import com.audiopile.core.model.StoredTrack;
-import com.audiopile.core.store.PlaylistStore;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -13,17 +16,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 /** Downloads unique identities in bounded batches while preserving durable per-occurrence outcomes. */
-final class DownloadAudioAction implements ImportAction<ImportStages.Prepared, ImportStages.Downloaded> {
-    private final PlaylistStore store;
-    private final ImportWorkflow.DownloaderFactory downloaders;
+final class DownloadAudioAction implements IImportAction<ImportStages.Prepared, ImportStages.Downloaded> {
+    private final IPlaylistStore store;
+    private final IAudioDownloaderFactory downloaders;
     private final int parallelism;
-    private final ImportWorkflow.Library library;
+    private final IImportLibrary library;
     private final DownloadRetryHandler retry;
     private final ImportRun run;
     private final Set<String> coverArtChecked = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
-    DownloadAudioAction(PlaylistStore store, ImportWorkflow.DownloaderFactory downloaders, int parallelism,
-            ImportWorkflow.Library library, DownloadRetryHandler retry, ImportRun run) {
+    DownloadAudioAction(IPlaylistStore store, IAudioDownloaderFactory downloaders, int parallelism,
+            IImportLibrary library, DownloadRetryHandler retry, ImportRun run) {
         this.store = store;
         this.downloaders = downloaders;
         this.parallelism = parallelism;
@@ -45,7 +48,7 @@ final class DownloadAudioAction implements ImportAction<ImportStages.Prepared, I
     private void processGroup(List<StoredTrack> group, ImportStages.Prepared prepared) throws Exception {
         ProviderTrack track = group.get(0).track();
         Map<String, StoredTrack> outcomes = new HashMap<>();
-        ImportWorkflow.Downloader downloader = downloaders.open(track, percent -> {
+        IAudioDownloader downloader = downloaders.open(track, percent -> {
             run.percentages.put(track.identity(), Math.max(0, Math.min(100, percent)));
             run.progress("downloading", prepared.playlist().name(), prepared.tracks().size(), track.title(),
                     run.attempts.getOrDefault(track.identity(), 0));
@@ -68,9 +71,9 @@ final class DownloadAudioAction implements ImportAction<ImportStages.Prepared, I
     }
 
     private StoredTrack process(StoredTrack original, Map<String, StoredTrack> outcomes,
-            ImportStages.Prepared prepared, ImportWorkflow.Downloader downloader) throws Exception {
+            ImportStages.Prepared prepared, IAudioDownloader downloader) throws Exception {
         if (StoredTrack.DOWNLOADED.equals(original.status())) {
-            enrichCoverArt(new ImportWorkflow.ExistingAudio(original.youtubeUrl(), original.localPath()),
+            enrichCoverArt(new ExistingAudio(original.youtubeUrl(), original.localPath()),
                     original.track(), downloader);
             run.reused.incrementAndGet();
             return original;
@@ -82,10 +85,10 @@ final class DownloadAudioAction implements ImportAction<ImportStages.Prepared, I
                     shared.youtubeUrl(), shared.localPath(), shared.status(), shared.errorCode(),
                     shared.returnCode(), shared.attemptRunId(), shared.attempts(), false, original.sourceProfile());
         }
-        ImportWorkflow.ExistingAudio cached = run.metrics.measureIo("audio_lookup", () -> {
+        ExistingAudio cached = run.metrics.measureIo("audio_lookup", () -> {
             StoredTrack known = store.downloaded(original.track());
             return known == null ? library.existing(original.track())
-                    : new ImportWorkflow.ExistingAudio(known.youtubeUrl(), known.localPath());
+                    : new ExistingAudio(known.youtubeUrl(), known.localPath());
         });
         if (cached != null) {
             enrichCoverArt(cached, original.track(), downloader);
@@ -98,8 +101,8 @@ final class DownloadAudioAction implements ImportAction<ImportStages.Prepared, I
     /** Enrich each reused path once while retaining successful audio checkpoints on optional failures.
      * Cancellation still escapes to the workflow's mandatory recovery publication.
      */
-    private void enrichCoverArt(ImportWorkflow.ExistingAudio audio, ProviderTrack track,
-            ImportWorkflow.Downloader downloader) throws Exception {
+    private void enrichCoverArt(ExistingAudio audio, ProviderTrack track,
+            IAudioDownloader downloader) throws Exception {
         if (!downloader.coverArtEnabled() || !coverArtChecked.add(audio.path())) return;
         try {
             run.metrics.measure("cover_art_enrich", () -> {
@@ -120,13 +123,13 @@ final class DownloadAudioAction implements ImportAction<ImportStages.Prepared, I
     private final class TrackAttempt {
         private StoredTrack current;
         private final ImportStages.Prepared prepared;
-        private final ImportWorkflow.Downloader downloader;
+        private final IAudioDownloader downloader;
         private final Set<String> excluded = new java.util.HashSet<>();
         private String url;
         private int variant;
         private boolean fresh;
 
-        private TrackAttempt(StoredTrack track, ImportStages.Prepared prepared, ImportWorkflow.Downloader downloader) {
+        private TrackAttempt(StoredTrack track, ImportStages.Prepared prepared, IAudioDownloader downloader) {
             current = track;
             this.prepared = prepared;
             this.downloader = downloader;

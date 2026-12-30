@@ -119,7 +119,7 @@ public class PortableAudioIndexTest {
         return new JSONArray(records).toString();
     }
 
-    private static final class MemoryStorage implements PortableAudioIndex.Storage {
+    private static final class MemoryStorage implements PortableAudioIndex.IStorage {
         String current;
         String legacy;
         int discoveries;

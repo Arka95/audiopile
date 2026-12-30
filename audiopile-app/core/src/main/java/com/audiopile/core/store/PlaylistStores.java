@@ -1,9 +1,10 @@
 package com.audiopile.core.store;
 
 import com.audiopile.core.model.StableIds;
-import com.audiopile.core.interfaces.LibraryRoot;
-import com.audiopile.core.interfaces.StateStore;
-import com.audiopile.core.interfaces.TextFiles;
+import com.audiopile.core.interfaces.ILibraryRoot;
+import com.audiopile.core.interfaces.IPlaylistStore;
+import com.audiopile.core.interfaces.IStateStore;
+import com.audiopile.core.interfaces.ITextFiles;
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.Locale;
@@ -38,8 +39,8 @@ public final class PlaylistStores {
     /** Scope the database to the selected root, preventing reuse of another library's paths.
      * An empty SQLite store is bootstrapped from compatible CSV files when present.
      */
-    public static PlaylistStore open(StoreHost host, Backend backend) throws IOException {
-        LibraryRoot root = host.root();
+    public static IPlaylistStore open(StoreHost host, Backend backend) throws IOException {
+        ILibraryRoot root = host.root();
         if (backend == Backend.CSV) {
             return new CsvPlaylistStore(root.csvFiles());
         }
@@ -75,15 +76,15 @@ public final class PlaylistStores {
     /** Write the portable CSV pair, registering each file version before it is written.
      * Hashes come from the written text, so no extra read from the drive is needed.
      */
-    public static void exportPortable(PlaylistStore source, LibraryRoot root, StateStore state) throws IOException {
+    public static void exportPortable(IPlaylistStore source, ILibraryRoot root, IStateStore state) throws IOException {
         exportPortable(source, root, state, null);
     }
 
     /** Allow export of a reconciled snapshot only while the external CSV pair is still unchanged. */
-    static void exportPortable(PlaylistStore source, LibraryRoot root, StateStore state, String expectedSnapshot)
+    static void exportPortable(IPlaylistStore source, ILibraryRoot root, IStateStore state, String expectedSnapshot)
             throws IOException {
         PortableStoreExport exports = new PortableStoreExport(state);
-        TextFiles driveFiles = root.csvFiles();
+        ITextFiles driveFiles = root.csvFiles();
         if (expectedSnapshot == null) {
             requirePortableExportReady(root, driveFiles, exports);
         } else {
@@ -105,12 +106,12 @@ public final class PlaylistStores {
     }
 
     /** Check for external edits before a job can overwrite the portable store. */
-    public static void requirePortableExportReady(LibraryRoot root, StateStore state) throws IOException {
+    public static void requirePortableExportReady(ILibraryRoot root, IStateStore state) throws IOException {
         requirePortableExportReady(root, root.csvFiles(), new PortableStoreExport(state));
     }
 
     private static void requirePortableExportReady(
-            LibraryRoot root, TextFiles drive, PortableStoreExport exports) throws IOException {
+            ILibraryRoot root, ITextFiles drive, PortableStoreExport exports) throws IOException {
         String playlists = drive.read(CsvPlaylistStore.PLAYLIST_FILE);
         String tracks = drive.read(CsvPlaylistStore.TRACK_FILE);
         boolean owned = exports.ownedByDevice(root,
@@ -135,7 +136,7 @@ public final class PlaylistStores {
     }
 
     /** Fingerprint the CSV text a store would export, without writing anything. */
-    static String renderedFingerprint(PlaylistStore source) throws IOException {
+    static String renderedFingerprint(IPlaylistStore source) throws IOException {
         CapturingFiles capture = new CapturingFiles(null, null);
         try (CsvPlaylistStore csv = new CsvPlaylistStore(capture)) {
             csv.copyFrom(source);
@@ -156,12 +157,12 @@ public final class PlaylistStores {
     }
 
     /** Records hashes of written CSV text without rereading the existing files being replaced. */
-    private static final class CapturingFiles implements TextFiles {
-        private final TextFiles delegate;
-        private final BeforeWrite beforeWrite;
+    private static final class CapturingFiles implements ITextFiles {
+        private final ITextFiles delegate;
+        private final IBeforeWrite beforeWrite;
         private final Map<String, String> written = new HashMap<>();
 
-        CapturingFiles(TextFiles delegate, BeforeWrite beforeWrite) {
+        CapturingFiles(ITextFiles delegate, IBeforeWrite beforeWrite) {
             this.delegate = delegate;
             this.beforeWrite = beforeWrite;
         }
@@ -182,7 +183,7 @@ public final class PlaylistStores {
         }
     }
 
-    private interface BeforeWrite {
+    private interface IBeforeWrite {
         void accept(String name, String hash) throws IOException;
     }
 
@@ -201,7 +202,7 @@ public final class PlaylistStores {
                 });
             }
         }
-        try (PlaylistStore source = open(host, current)) {
+        try (IPlaylistStore source = open(host, current)) {
             if (target == Backend.CSV) {
                 exportPortable(source, host.root(), host.exportState());
             } else {

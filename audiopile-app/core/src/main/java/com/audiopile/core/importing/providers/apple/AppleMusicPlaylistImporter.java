@@ -1,17 +1,17 @@
 package com.audiopile.core.importing.providers.apple;
 
-import com.audiopile.core.interfaces.Cancellation;
+import com.audiopile.core.interfaces.ICancellation;
 import com.audiopile.core.importing.DownloadRetryHandler;
-import com.audiopile.core.importing.PlaylistPageReader;
+import com.audiopile.core.importing.IPlaylistPageReader;
 import com.audiopile.core.importing.ProviderPlaylistImporter;
 import com.audiopile.core.model.PlaylistLink;
 import com.audiopile.core.model.Provider;
 import com.audiopile.core.model.ProviderPlaylist;
 /** Apple-specific importer delegates transport and adapts public metadata to canonical records. */
 public final class AppleMusicPlaylistImporter extends ProviderPlaylistImporter {
-    private final PlaylistPageReader pages;
+    private final IPlaylistPageReader pages;
 
-    public AppleMusicPlaylistImporter(PlaylistPageReader pages) {
+    public AppleMusicPlaylistImporter(IPlaylistPageReader pages) {
         super(Provider.APPLE);
         this.pages = pages;
     }
@@ -21,7 +21,7 @@ public final class AppleMusicPlaylistImporter extends ProviderPlaylistImporter {
     }
 
     @Override protected ProviderPlaylist extract(
-            PlaylistLink playlist, Cancellation cancellation) throws Exception {
+            PlaylistLink playlist, ICancellation cancellation) throws Exception {
         String html = pages.read(playlist.url(), cancellation);
         cancellation.check();
         return ApplePlaylistMetadata.parse(playlist.url(), html);

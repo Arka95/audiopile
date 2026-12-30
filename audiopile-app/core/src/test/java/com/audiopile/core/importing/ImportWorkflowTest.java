@@ -1,14 +1,18 @@
 package com.audiopile.core.importing;
 
-import com.audiopile.core.interfaces.Cancellation;
-
 import com.audiopile.core.importing.providers.amazon.AmazonLinks;
 import com.audiopile.core.importing.providers.spotify.SpotifyPlaylistImporter;
 import com.audiopile.core.importing.providers.spotify.SpotifyPlaylistImporterTest;
 import com.audiopile.core.importing.providers.youtube.YouTubePlaylistImporter;
 import com.audiopile.core.downloader.NewPipePlaylistMetadataTest;
 import com.audiopile.core.importing.providers.youtube.YouTubePlaylistImporterTest;
-import com.audiopile.core.interfaces.TextFiles;
+import com.audiopile.core.interfaces.IAudioDownloader;
+import com.audiopile.core.interfaces.IAudioDownloaderFactory;
+import com.audiopile.core.interfaces.ICancellation;
+import com.audiopile.core.interfaces.IImportLibrary;
+import com.audiopile.core.interfaces.IPlaylistStore;
+import com.audiopile.core.interfaces.ITextFiles;
+import com.audiopile.core.model.ExistingAudio;
 import com.audiopile.core.model.PlaylistEntry;
 import com.audiopile.core.model.PlaylistLink;
 import com.audiopile.core.model.Provider;
@@ -17,7 +21,6 @@ import com.audiopile.core.model.ProviderTrack;
 import com.audiopile.core.model.StoredPlaylist;
 import com.audiopile.core.model.StoredTrack;
 import com.audiopile.core.store.CsvPlaylistStore;
-import com.audiopile.core.store.PlaylistStore;
 import java.io.File;
 import java.io.IOException;
 import java.util.*;
@@ -31,9 +34,9 @@ public class ImportWorkflowTest {
     private static final ProviderTrack SECOND = track("B", 2);
 
     @Test public void borrowedDownloaderRemainsUsableAcrossGroupsAndRuns() throws Exception {
-        try (PlaylistStore store = new CsvPlaylistStore(new MemoryFiles())) {
+        try (IPlaylistStore store = new CsvPlaylistStore(new MemoryFiles())) {
             FakeLibrary library = new FakeLibrary();
-            class Stateful implements ImportWorkflow.Downloader {
+            class Stateful implements IAudioDownloader {
                 boolean closed;
                 int searches;
                 public String search(ProviderTrack track, int variant, Set<String> excluded) {
@@ -49,7 +52,7 @@ public class ImportWorkflowTest {
                 public void close() { closed = true; }
             }
             Stateful downloader = new Stateful();
-            PlaylistImporter importer = (playlist, stop) ->
+            IPlaylistImporter importer = (playlist, stop) ->
                     new ProviderPlaylist(playlist, "Playlist", List.of(FIRST, SECOND), true, 2);
             ImportWorkflow workflow = new ImportWorkflow(store, importer, downloader, library,
                     new DownloadRetryHandler(delay -> {}), () -> {}, progress -> {}, new ImportMetrics("borrowed"));
@@ -64,7 +67,7 @@ public class ImportWorkflowTest {
 
     @Test public void retriesAgeBlockedAudioAndPublishesPartialSuccess() throws Exception {
         MemoryFiles files = new MemoryFiles();
-        try (PlaylistStore store = new CsvPlaylistStore(files)) {
+        try (IPlaylistStore store = new CsvPlaylistStore(files)) {
             FakeLibrary library = new FakeLibrary();
             FakeDownloader downloader = new FakeDownloader();
             downloader.ageBlock = true;
@@ -79,7 +82,7 @@ public class ImportWorkflowTest {
             assertTrue(store.playlist(URL).lastSyncedAt() > 0);
             assertEquals(store.playlist(URL).lastSyncedAt(), library.lastExportedSync);
         }
-        try (PlaylistStore reloaded = new CsvPlaylistStore(files)) {
+        try (IPlaylistStore reloaded = new CsvPlaylistStore(files)) {
             assertEquals(2, reloaded.tracks(URL).size());
             assertTrue(reloaded.tracks(URL).stream().allMatch(track -> StoredTrack.DOWNLOADED.equals(track.status())));
             assertTrue(reloaded.playlist(URL).lastSyncedAt() > 0);
@@ -87,7 +90,7 @@ public class ImportWorkflowTest {
     }
 
     @Test public void failuresDoNotPreventSuccessfulTracksFromBeingPublished() throws Exception {
-        try (PlaylistStore store = new CsvPlaylistStore(new MemoryFiles())) {
+        try (IPlaylistStore store = new CsvPlaylistStore(new MemoryFiles())) {
             store.putPlaylist(new StoredPlaylist(URL, "Playlist", "", true, 2, 0).withLastSyncedAt(123));
             FakeLibrary library = new FakeLibrary();
             FakeDownloader downloader = new FakeDownloader();
@@ -103,7 +106,7 @@ public class ImportWorkflowTest {
     }
 
     @Test public void cancellationFinalizesAlreadyCommittedTracks() throws Exception {
-        try (PlaylistStore store = new CsvPlaylistStore(new MemoryFiles())) {
+        try (IPlaylistStore store = new CsvPlaylistStore(new MemoryFiles())) {
             FakeLibrary library = new FakeLibrary();
             FakeDownloader downloader = new FakeDownloader();
             downloader.cancelSecond = true;
@@ -119,7 +122,7 @@ public class ImportWorkflowTest {
 
     @Test public void spotifyImporterUsesTheSameTypedActionChain() throws Exception {
         String sourceUrl = SpotifyPlaylistImporterTest.URL;
-        try (PlaylistStore store = new CsvPlaylistStore(new MemoryFiles())) {
+        try (IPlaylistStore store = new CsvPlaylistStore(new MemoryFiles())) {
             ProviderPlaylistImporter importer = new SpotifyPlaylistImporter((url, stop) ->
                     SpotifyPlaylistImporterTest.page(1,
                             SpotifyPlaylistImporterTest.item(SpotifyPlaylistImporterTest.FIRST)));
@@ -142,7 +145,7 @@ public class ImportWorkflowTest {
 
     @Test public void exposedSpotifyTracksArePublishedWithoutLosingTheSourceTotal() throws Exception {
         String sourceUrl = SpotifyPlaylistImporterTest.URL;
-        try (PlaylistStore store = new CsvPlaylistStore(new MemoryFiles())) {
+        try (IPlaylistStore store = new CsvPlaylistStore(new MemoryFiles())) {
             ProviderPlaylistImporter importer = new SpotifyPlaylistImporter((url, stop) -> {
                 if (url.contains("/embed/")) throw new IOException("Unavailable");
                 return SpotifyPlaylistImporterTest.page(5,
@@ -165,7 +168,7 @@ public class ImportWorkflowTest {
 
     @Test public void youtubeImporterRefreshReusesAudioThroughTheSameTypedActionChain() throws Exception {
         String sourceUrl = YouTubePlaylistImporterTest.URL;
-        try (PlaylistStore store = new CsvPlaylistStore(new MemoryFiles())) {
+        try (IPlaylistStore store = new CsvPlaylistStore(new MemoryFiles())) {
             ProviderPlaylistImporter importer = new YouTubePlaylistImporter((playlist, stop) ->
                     NewPipePlaylistMetadataTest.page(playlist, 5,
                             NewPipePlaylistMetadataTest.video(YouTubePlaylistImporterTest.FIRST)));
@@ -188,10 +191,10 @@ public class ImportWorkflowTest {
     }
 
     @Test public void invalidImporterOutputCannotReachDownloads() throws Exception {
-        try (PlaylistStore store = new CsvPlaylistStore(new MemoryFiles())) {
+        try (IPlaylistStore store = new CsvPlaylistStore(new MemoryFiles())) {
             ProviderPlaylistImporter importer = new ProviderPlaylistImporter(Provider.AMAZON) {
                 protected String canonicalUrl(String url) { return AmazonLinks.canonical(url); }
-                protected ProviderPlaylist extract(PlaylistLink playlist, Cancellation stop) {
+                protected ProviderPlaylist extract(PlaylistLink playlist, ICancellation stop) {
                     return new ProviderPlaylist("https://music.amazon.in/playlists/WRONG",
                             "Wrong", List.of(FIRST), true, 1);
                 }
@@ -209,13 +212,13 @@ public class ImportWorkflowTest {
     }
 
     @Test public void formatFailureDoesNotRetryOrAppendTracksToAnExistingPlaylist() throws Exception {
-        try (PlaylistStore store = new CsvPlaylistStore(new MemoryFiles())) {
+        try (IPlaylistStore store = new CsvPlaylistStore(new MemoryFiles())) {
             StoredPlaylist existing = new StoredPlaylist(URL, "Existing", "", true, 1, 0);
             StoredTrack track = StoredTrack.pending("existing", URL, FIRST);
             store.putPlaylist(existing);
             store.putTrack(track);
             java.util.concurrent.atomic.AtomicInteger reads = new java.util.concurrent.atomic.AtomicInteger();
-            PlaylistImporter importer = (playlist, stop) -> {
+            IPlaylistImporter importer = (playlist, stop) -> {
                 reads.incrementAndGet();
                 throw ImportFailure.sourceFormatChanged("The source data could not be parsed.");
             };
@@ -234,7 +237,7 @@ public class ImportWorkflowTest {
     }
 
     @Test public void cancellationRetainsItsCauseWhenMandatoryPublicationAlsoFails() throws Exception {
-        try (PlaylistStore store = new CsvPlaylistStore(new MemoryFiles())) {
+        try (IPlaylistStore store = new CsvPlaylistStore(new MemoryFiles())) {
             FakeLibrary library = new FakeLibrary();
             library.failPublication = true;
             FakeDownloader downloader = new FakeDownloader();
@@ -250,7 +253,7 @@ public class ImportWorkflowTest {
     }
 
     @Test public void publicationFailureRecoversWithoutRedownloading() throws Exception {
-        try (PlaylistStore store = new CsvPlaylistStore(new MemoryFiles())) {
+        try (IPlaylistStore store = new CsvPlaylistStore(new MemoryFiles())) {
             FakeLibrary library = new FakeLibrary();
             FakeDownloader downloader = new FakeDownloader();
             library.failPublication = true;
@@ -266,7 +269,7 @@ public class ImportWorkflowTest {
     }
 
     @Test public void retryRecoversAnExistingFileWithoutPublishingAnotherPlaylist() throws Exception {
-        try (PlaylistStore store = new CsvPlaylistStore(new MemoryFiles())) {
+        try (IPlaylistStore store = new CsvPlaylistStore(new MemoryFiles())) {
             FakeLibrary library = new FakeLibrary();
             library.existingDocument = "recovered-document";
             workflow(store, library, new FakeDownloader(), List.of(FIRST), () -> {}).run(URL, false);
@@ -277,7 +280,7 @@ public class ImportWorkflowTest {
     }
 
     @Test public void unavailablePlaylistLookupDoesNotCreateAnotherFile() throws Exception {
-        try (PlaylistStore store = new CsvPlaylistStore(new MemoryFiles())) {
+        try (IPlaylistStore store = new CsvPlaylistStore(new MemoryFiles())) {
             FakeLibrary library = new FakeLibrary();
             library.failLookup = true;
             assertThrows(IOException.class, () -> workflow(store, library, new FakeDownloader(),
@@ -290,7 +293,7 @@ public class ImportWorkflowTest {
 
     @Test public void failedExportRetainsLastSuccessfulSyncAndRetryAdvancesItWithoutRedownloading() throws Exception {
         MemoryFiles files = new MemoryFiles();
-        try (PlaylistStore store = new CsvPlaylistStore(files)) {
+        try (IPlaylistStore store = new CsvPlaylistStore(files)) {
             store.putPlaylist(new StoredPlaylist(URL, "Playlist", "", true, 1, 0).withLastSyncedAt(123));
             FakeLibrary library = new FakeLibrary();
             FakeDownloader downloader = new FakeDownloader();
@@ -307,13 +310,13 @@ public class ImportWorkflowTest {
             assertEquals(store.playlist(URL).lastSyncedAt(), library.lastExportedSync);
             assertEquals(library.lastExportedSync, result.publication().playlist().orElseThrow().lastSyncedAt());
         }
-        try (PlaylistStore reopened = new CsvPlaylistStore(files)) {
+        try (IPlaylistStore reopened = new CsvPlaylistStore(files)) {
             assertTrue(reopened.playlist(URL).lastSyncedAt() > 123);
         }
     }
 
     @Test public void repeatedOccurrencesDownloadOnceAndKeepBothMemberships() throws Exception {
-        try (PlaylistStore store = new CsvPlaylistStore(new MemoryFiles())) {
+        try (IPlaylistStore store = new CsvPlaylistStore(new MemoryFiles())) {
             FakeLibrary library = new FakeLibrary();
             FakeDownloader downloader = new FakeDownloader();
             ImportWorkflow.Report report = workflow(store, library, downloader,
@@ -329,7 +332,7 @@ public class ImportWorkflowTest {
     }
 
     @Test public void refreshingAPlaylistDownloadsOnlyNewTracks() throws Exception {
-        try (PlaylistStore store = new CsvPlaylistStore(new MemoryFiles())) {
+        try (IPlaylistStore store = new CsvPlaylistStore(new MemoryFiles())) {
             FakeLibrary library = new FakeLibrary();
             FakeDownloader downloader = new FakeDownloader();
             workflow(store, library, downloader, List.of(FIRST), () -> {}).run(URL, false);
@@ -355,12 +358,12 @@ public class ImportWorkflowTest {
         MemoryFiles files = new MemoryFiles();
         FakeLibrary library = new FakeLibrary();
         FakeDownloader downloader = new FakeDownloader();
-        try (PlaylistStore store = new CsvPlaylistStore(files)) {
+        try (IPlaylistStore store = new CsvPlaylistStore(files)) {
             workflow(store, library, downloader, List.of(FIRST), () -> {}).run(URL, false);
             store.deleteTrack(store.tracks(URL).get(0).key());
         }
         library.blacklist.add(FIRST.identity());
-        try (PlaylistStore store = new CsvPlaylistStore(files)) {
+        try (IPlaylistStore store = new CsvPlaylistStore(files)) {
             ImportWorkflow.Report result = workflow(store, library, downloader,
                     List.of(FIRST, FIRST, SECOND), () -> {}).run(URL, false);
             assertEquals(1, result.total());
@@ -381,7 +384,7 @@ public class ImportWorkflowTest {
     }
 
     @Test public void retryPrunesExistingExcludedCheckpointsBeforeOpeningADownloader() throws Exception {
-        try (PlaylistStore store = new CsvPlaylistStore(new MemoryFiles())) {
+        try (IPlaylistStore store = new CsvPlaylistStore(new MemoryFiles())) {
             store.putPlaylist(new StoredPlaylist(URL, "Playlist", "", true, 1, 0));
             store.putTrack(StoredTrack.pending("blocked", URL, FIRST));
             FakeLibrary library = new FakeLibrary();
@@ -400,9 +403,9 @@ public class ImportWorkflowTest {
         java.util.concurrent.CountDownLatch started = new java.util.concurrent.CountDownLatch(2);
         java.util.concurrent.atomic.AtomicInteger downloads = new java.util.concurrent.atomic.AtomicInteger();
         java.util.concurrent.atomic.AtomicInteger closes = new java.util.concurrent.atomic.AtomicInteger();
-        try (PlaylistStore store = new CsvPlaylistStore(files)) {
+        try (IPlaylistStore store = new CsvPlaylistStore(files)) {
             FakeLibrary library = new FakeLibrary();
-            ImportWorkflow.DownloaderFactory factory = (track, percent) -> new ImportWorkflow.Downloader() {
+            IAudioDownloaderFactory factory = (track, percent) -> new IAudioDownloader() {
                 public String search(ProviderTrack item, int variant, Set<String> excluded) { return "video"; }
                 public File download(ProviderTrack item, String url, boolean fresh) throws Exception {
                     downloads.incrementAndGet();
@@ -426,14 +429,14 @@ public class ImportWorkflowTest {
             assertEquals(2, closes.get());
             assertEquals(3, library.published.size());
         }
-        try (PlaylistStore reloaded = new CsvPlaylistStore(files)) {
+        try (IPlaylistStore reloaded = new CsvPlaylistStore(files)) {
             assertEquals(3, reloaded.tracks(URL).size());
             assertTrue(reloaded.tracks(URL).stream().allMatch(StoredTrack::published));
         }
     }
 
     @Test public void resumeDoesNotResetAttemptBudget() throws Exception {
-        try (PlaylistStore store = new CsvPlaylistStore(new MemoryFiles())) {
+        try (IPlaylistStore store = new CsvPlaylistStore(new MemoryFiles())) {
             store.putPlaylist(new StoredPlaylist(URL, "Playlist", "", true, 1, 0));
             StoredTrack track = StoredTrack.pending("key", URL, FIRST);
             for (int attempt = 0; attempt < 3; attempt++) track = track.beginAttempt("run");
@@ -458,15 +461,15 @@ public class ImportWorkflowTest {
         assertEquals(2, PlaylistPublication.appendMissing(result, List.of(first, repeated)).size());
     }
 
-    private static ImportWorkflow workflow(PlaylistStore store, FakeLibrary library,
-            FakeDownloader downloader, List<ProviderTrack> tracks, Cancellation cancellation) {
+    private static ImportWorkflow workflow(IPlaylistStore store, FakeLibrary library,
+            FakeDownloader downloader, List<ProviderTrack> tracks, ICancellation cancellation) {
         return new ImportWorkflow(store, (playlist, stop) -> new ProviderPlaylist(playlist, "Playlist", tracks, true, tracks.size()),
                 downloader, library, new DownloadRetryHandler(delay -> {}), cancellation,
                 progress -> {}, new ImportMetrics("run"));
     }
 
     @Test public void coverArtDisabledReusesTracksWithoutCoverChecksOrRewrites() throws Exception {
-        try (PlaylistStore store = new CsvPlaylistStore(new MemoryFiles())) {
+        try (IPlaylistStore store = new CsvPlaylistStore(new MemoryFiles())) {
             FakeLibrary library = new FakeLibrary();
             FakeDownloader downloader = new FakeDownloader();
             ProviderTrack track = FIRST.withCoverArt("https://images.example/track.jpg", "");
@@ -483,7 +486,7 @@ public class ImportWorkflowTest {
     }
 
     @Test public void syncRefreshesCoverArtOnCompletedOccurrencesWithoutRedownloadingOrResettingThem() throws Exception {
-        try (PlaylistStore store = new CsvPlaylistStore(new MemoryFiles())) {
+        try (IPlaylistStore store = new CsvPlaylistStore(new MemoryFiles())) {
             FakeLibrary library = new FakeLibrary();
             FakeDownloader downloader = new FakeDownloader();
             downloader.coverArtEnabled = true;
@@ -503,7 +506,7 @@ public class ImportWorkflowTest {
     }
 
     @Test public void optionalCoverArtFailureKeepsDownloadedAudioAndCancellationStillFinalizes() throws Exception {
-        try (PlaylistStore store = new CsvPlaylistStore(new MemoryFiles())) {
+        try (IPlaylistStore store = new CsvPlaylistStore(new MemoryFiles())) {
             FakeLibrary library = new FakeLibrary();
             FakeDownloader downloader = new FakeDownloader();
             downloader.coverArtEnabled = true;
@@ -522,12 +525,12 @@ public class ImportWorkflowTest {
     }
 
     @Test public void factoryFailurePreservesCloseAndCancellationErrors() throws Exception {
-        try (PlaylistStore store = new CsvPlaylistStore(new MemoryFiles())) {
+        try (IPlaylistStore store = new CsvPlaylistStore(new MemoryFiles())) {
             IOException closeFailure = new IOException("close");
             IllegalStateException cancelFailure = new IllegalStateException("cancel");
-            ImportWorkflow.DownloaderFactory factory = new ImportWorkflow.DownloaderFactory() {
-                public ImportWorkflow.Downloader open(ProviderTrack track, java.util.function.IntConsumer progress) {
-                    return new ImportWorkflow.Downloader() {
+            IAudioDownloaderFactory factory = new IAudioDownloaderFactory() {
+                public IAudioDownloader open(ProviderTrack track, java.util.function.IntConsumer progress) {
+                    return new IAudioDownloader() {
                         public String search(ProviderTrack item, int variant, Set<String> excluded)
                                 throws InterruptedException { throw new InterruptedException(); }
                         public File download(ProviderTrack item, String url, boolean fresh) { return null; }
@@ -550,13 +553,13 @@ public class ImportWorkflowTest {
         return new ProviderTrack(id, "Song " + id, "Artist", "Album", position, 120, "");
     }
 
-    private static final class MemoryFiles implements TextFiles {
+    private static final class MemoryFiles implements ITextFiles {
         private final Map<String, String> content = new HashMap<>();
         public String read(String name) { return content.getOrDefault(name, ""); }
         public void write(String name, String text) { content.put(name, text); }
     }
 
-    private static final class FakeDownloader implements ImportWorkflow.Downloader {
+    private static final class FakeDownloader implements IAudioDownloader {
         int downloads;
         int audioFallbacks;
         boolean ageBlock;
@@ -578,7 +581,7 @@ public class ImportWorkflowTest {
         public boolean quarantineInvalidSource() { return true; }
     }
 
-    private static final class FakeLibrary implements ImportWorkflow.Library {
+    private static final class FakeLibrary implements IImportLibrary {
         final Set<String> blacklist = new HashSet<>();
         int publications;
         int exports;
@@ -593,7 +596,7 @@ public class ImportWorkflowTest {
         List<String> enrichedPaths = new ArrayList<>();
         List<StoredTrack> published = List.of();
         public boolean blacklisted(ProviderTrack track) { return blacklist.contains(track.identity()); }
-        public ImportWorkflow.ExistingAudio existing(ProviderTrack track) { return null; }
+        public ExistingAudio existing(ProviderTrack track) { return null; }
         public String save(File file, ProviderTrack track, String url) { return "../Music/" + file.getName(); }
         public String existingPlaylist(StoredPlaylist playlist) throws IOException {
             if (failLookup) throw new IOException("Drive disconnected");
@@ -605,14 +608,14 @@ public class ImportWorkflowTest {
             published = tracks.stream().filter(track -> StoredTrack.DOWNLOADED.equals(track.status())).toList();
             return "document";
         }
-        public void exportMetadata(PlaylistStore store) throws IOException {
+        public void exportMetadata(IPlaylistStore store) throws IOException {
             exports++;
             if (failExport) throw new IOException("Export unavailable");
             List<StoredPlaylist> playlists = store.playlists();
             lastExportedSync = playlists.isEmpty() ? 0 : playlists.get(0).lastSyncedAt();
         }
-        public void enrichCoverArt(ImportWorkflow.ExistingAudio audio, ProviderTrack track,
-                ImportWorkflow.Downloader downloader, Cancellation stop) throws Exception {
+        public void enrichCoverArt(ExistingAudio audio, ProviderTrack track,
+                IAudioDownloader downloader, ICancellation stop) throws Exception {
             coverArtChecks++;
             if (coverArtFailure != null) throw coverArtFailure;
             enrichments.add(track);

@@ -1,6 +1,6 @@
 package com.audiopile.core.importing;
 
-import com.audiopile.core.interfaces.Cancellation;
+import com.audiopile.core.interfaces.ICancellation;
 
 import com.audiopile.core.model.PlaylistLink;
 import com.audiopile.core.model.Provider;
@@ -14,7 +14,7 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 /** Dispatches typed requests to injected importers; contains no Android or concrete-provider wiring. */
-public final class PlaylistImporterRegistry implements PlaylistImporter {
+public final class PlaylistImporterRegistry implements IPlaylistImporter {
     private static final Pattern URL = Pattern.compile("https://[^\\s<>\"']+", Pattern.CASE_INSENSITIVE);
     private final Map<Provider, ProviderPlaylistImporter> importers;
 
@@ -52,7 +52,7 @@ public final class PlaylistImporterRegistry implements PlaylistImporter {
     }
 
     @Override public ProviderPlaylist importPlaylist(
-            PlaylistLink playlist, Cancellation cancellation) throws Exception {
+            PlaylistLink playlist, ICancellation cancellation) throws Exception {
         return importer(playlist.type()).importPlaylist(playlist, cancellation);
     }
 

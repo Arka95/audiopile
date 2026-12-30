@@ -1,11 +1,13 @@
 package com.audiopile.cli;
 
 import com.audiopile.core.PlaylistImportJob;
-import com.audiopile.core.interfaces.Cancellation;
+import com.audiopile.core.interfaces.ICancellation;
+import com.audiopile.core.interfaces.IProgressListener;
 import com.audiopile.core.importing.ImportFailure;
 import com.audiopile.core.importing.ImportWorkflow;
 import com.audiopile.core.model.AudioFormat;
 import com.audiopile.core.model.AudioSettings;
+import com.audiopile.core.model.ImportProgress;
 import com.audiopile.core.store.PlaylistStores;
 import java.io.File;
 import java.io.PrintStream;
@@ -86,7 +88,7 @@ public final class Main {
         Thread stopOnExit = new Thread(() -> stop(stopRequested, importer), "core-cli-shutdown");
         Runtime.getRuntime().addShutdownHook(stopOnExit);
         try {
-            Cancellation cancellation = () -> {
+            ICancellation cancellation = () -> {
                 if (stopRequested.get() || Thread.currentThread().isInterrupted()) throw new InterruptedException();
             };
             ImportWorkflow.Report report = new PlaylistImportJob(host, options).run(
@@ -123,7 +125,7 @@ public final class Main {
     }
 
     /** Prints a line whenever the workflow moves to a new stage or finishes a track. */
-    private static final class ProgressPrinter implements ImportWorkflow.ProgressListener {
+    private static final class ProgressPrinter implements IProgressListener {
         private final PrintStream out;
         private String lastStage = "";
         private int lastCompleted = -1;
@@ -132,7 +134,7 @@ public final class Main {
             this.out = out;
         }
 
-        @Override public synchronized void update(ImportWorkflow.Progress progress) {
+        @Override public synchronized void update(ImportProgress progress) {
             if (progress.stage().equals(lastStage) && progress.completed() == lastCompleted) return;
             lastStage = progress.stage();
             lastCompleted = progress.completed();

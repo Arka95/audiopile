@@ -1,6 +1,6 @@
 package com.audiopile.core.importing;
 
-import com.audiopile.core.interfaces.Cancellation;
+import com.audiopile.core.interfaces.ICancellation;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
@@ -9,22 +9,22 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.TimeUnit;
 /** Bounded HTTP transport with an injected provider redirect policy and deterministic cleanup. */
-public final class HttpPlaylistPageReader implements PlaylistPageReader {
+public final class HttpPlaylistPageReader implements IPlaylistPageReader {
     private static final int MAX_BYTES = 8 * 1024 * 1024;
-    private final RedirectPolicy redirects;
+    private final IRedirectPolicy redirects;
 
-    @FunctionalInterface public interface RedirectPolicy {
+    @FunctionalInterface public interface IRedirectPolicy {
         String validate(String original, String target) throws Exception;
     }
 
-    public HttpPlaylistPageReader(RedirectPolicy redirects) {
+    public HttpPlaylistPageReader(IRedirectPolicy redirects) {
         this.redirects = redirects;
     }
 
     /** Load one bounded public document, checking cancellation between reads and redirects.
      * Socket timeouts bound blocked I/O; owned streams and connections close on every outcome.
      */
-    @Override public String read(String url, Cancellation cancellation) throws Exception {
+    @Override public String read(String url, ICancellation cancellation) throws Exception {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
         String current = redirects.validate(url, url);
         for (int count = 0; count <= 3; count++) {

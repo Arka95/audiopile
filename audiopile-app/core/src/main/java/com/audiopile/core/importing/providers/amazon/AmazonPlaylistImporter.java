@@ -1,9 +1,9 @@
 package com.audiopile.core.importing.providers.amazon;
 
-import com.audiopile.core.interfaces.Cancellation;
+import com.audiopile.core.interfaces.ICancellation;
 import com.audiopile.core.importing.ImportFailure;
 import com.audiopile.core.importing.ProviderPlaylistImporter;
-import com.audiopile.core.interfaces.BrowserSession;
+import com.audiopile.core.interfaces.IBrowserSession;
 import com.audiopile.core.model.PlaylistLink;
 import com.audiopile.core.model.Provider;
 import com.audiopile.core.model.ProviderPlaylist;
@@ -118,9 +118,9 @@ public final class AmazonPlaylistImporter extends ProviderPlaylistImporter {
     private static final long SETTLE_DELAY_MS = 1500;
     private static final int STABLE_SCROLLS = 4;
 
-    private final BrowserSession.Factory browsers;
+    private final IBrowserSession.IFactory browsers;
 
-    public AmazonPlaylistImporter(BrowserSession.Factory browsers) {
+    public AmazonPlaylistImporter(IBrowserSession.IFactory browsers) {
         super(Provider.AMAZON);
         this.browsers = browsers;
     }
@@ -133,11 +133,11 @@ public final class AmazonPlaylistImporter extends ProviderPlaylistImporter {
      * Cancellation, the overall deadline, navigation failures and browser loss all end this session only.
      */
     @Override
-    protected ProviderPlaylist extract(PlaylistLink playlist, Cancellation cancellation) throws Exception {
+    protected ProviderPlaylist extract(PlaylistLink playlist, ICancellation cancellation) throws Exception {
         cancellation.check();
         Collector collector = new Collector(playlist.url());
         long started = System.nanoTime();
-        try (BrowserSession browser = browsers.open(AmazonPlaylistImporter::allowedNavigation)) {
+        try (IBrowserSession browser = browsers.open(AmazonPlaylistImporter::allowedNavigation)) {
             browser.load(playlist.url());
             boolean settled = false;
             int scrolls = 0;
@@ -183,7 +183,7 @@ public final class AmazonPlaylistImporter extends ProviderPlaylistImporter {
     }
 
     /** True once the page has loaded and is a public Amazon Music page; otherwise fails the import. */
-    private static boolean loadedAmazonPage(BrowserSession browser) throws IOException, ImportFailure {
+    private static boolean loadedAmazonPage(IBrowserSession browser) throws IOException, ImportFailure {
         if (!browser.loaded()) return false;
         String url = browser.url();
         if (!AmazonLinks.isAmazonPage(url)) {
@@ -201,7 +201,7 @@ public final class AmazonPlaylistImporter extends ProviderPlaylistImporter {
         return AmazonLinks.isAmazonPage(url);
     }
 
-    private static JSONObject snapshot(BrowserSession browser) throws IOException, JSONException {
+    private static JSONObject snapshot(IBrowserSession browser) throws IOException, JSONException {
         Object decoded = new JSONTokener(browser.evaluate(SNAPSHOT)).nextValue();
         return new JSONObject(String.valueOf(decoded));
     }

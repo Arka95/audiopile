@@ -1,6 +1,6 @@
 package com.audiopile.core.importing;
 
-import com.audiopile.core.interfaces.Cancellation;
+import com.audiopile.core.interfaces.ICancellation;
 
 import java.io.IOException;
 /** Per-track, persisted three-attempt policy shared by all download workflow adapters. */
@@ -8,19 +8,19 @@ public final class DownloadRetryHandler {
     public static final int MAX_ATTEMPTS = 3;
     public enum Strategy { AUDIO_SEARCH, FRESH_DOWNLOAD, BACKOFF, STOP }
 
-    public interface Operation<T> { T run() throws Exception; }
-    public interface Checkpoint { void beforeAttempt(int attempt) throws IOException; }
-    public interface Recovery { boolean apply(Strategy strategy, ImportFailure failure) throws Exception; }
-    public interface Sleeper { void sleep(long milliseconds) throws InterruptedException; }
+    public interface IOperation<T> { T run() throws Exception; }
+    public interface ICheckpoint { void beforeAttempt(int attempt) throws IOException; }
+    public interface IRecovery { boolean apply(Strategy strategy, ImportFailure failure) throws Exception; }
+    public interface ISleeper { void sleep(long milliseconds) throws InterruptedException; }
     public record Outcome<T>(T value, int attempts, ImportFailure failure) {}
 
-    private final Sleeper sleeper;
+    private final ISleeper sleeper;
 
     public DownloadRetryHandler() {
         this(Thread::sleep);
     }
 
-    public DownloadRetryHandler(Sleeper sleeper) {
+    public DownloadRetryHandler(ISleeper sleeper) {
         this.sleeper = sleeper;
     }
 
@@ -28,8 +28,8 @@ public final class DownloadRetryHandler {
      * Recovery never restarts the budget, and cancellation is never treated as a retry.
      */
     public <T> Outcome<T> run(
-            int alreadyUsed, Operation<T> operation, Checkpoint checkpoint,
-            Recovery recovery, Cancellation cancellation) throws IOException, InterruptedException {
+            int alreadyUsed, IOperation<T> operation, ICheckpoint checkpoint,
+            IRecovery recovery, ICancellation cancellation) throws IOException, InterruptedException {
         if (alreadyUsed < 0 || alreadyUsed > MAX_ATTEMPTS) {
             throw new IllegalArgumentException("Invalid persisted attempt count.");
         }

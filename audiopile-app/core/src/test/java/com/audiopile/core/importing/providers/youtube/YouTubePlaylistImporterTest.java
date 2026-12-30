@@ -1,6 +1,6 @@
 package com.audiopile.core.importing.providers.youtube;
 
-import com.audiopile.core.interfaces.Cancellation;
+import com.audiopile.core.interfaces.ICancellation;
 import com.audiopile.core.importing.DownloadRetryHandler;
 import com.audiopile.core.model.PlaylistLink;
 import com.audiopile.core.model.ProviderPlaylist;
@@ -41,7 +41,7 @@ public class YouTubePlaylistImporterTest {
             stopped.set(true);
             return new ProviderPlaylist(playlist, "Test playlist", List.of(), true, 0);
         });
-        Cancellation cancellation = () -> { if (stopped.get()) throw new InterruptedException(); };
+        ICancellation cancellation = () -> { if (stopped.get()) throw new InterruptedException(); };
         assertThrows(InterruptedException.class, () -> importer.importPlaylist(new PlaylistLink(MUSIC_URL), cancellation));
         assertEquals(0, reads.get());
         stopped.set(false);

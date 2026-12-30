@@ -1,6 +1,8 @@
 package com.audiopile.core.importing;
 
-import com.audiopile.core.interfaces.Cancellation;
+import com.audiopile.core.interfaces.ICancellation;
+import com.audiopile.core.interfaces.IProgressListener;
+import com.audiopile.core.model.ImportProgress;
 
 import com.audiopile.core.model.StoredPlaylist;
 import com.audiopile.core.model.StoredTrack;
@@ -11,8 +13,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 /** Run-scoped lifecycle, progress and committed-audio journal shared by workflow actions. */
 final class ImportRun {
     final ImportMetrics metrics;
-    final Cancellation cancellation;
-    private final ImportWorkflow.ProgressListener listener;
+    final ICancellation cancellation;
+    private final IProgressListener listener;
     final AtomicInteger downloaded = new AtomicInteger();
     final AtomicInteger reused = new AtomicInteger();
     final AtomicInteger failed = new AtomicInteger();
@@ -23,8 +25,8 @@ final class ImportRun {
     final Map<String, StoredTrack> committedTracks = new ConcurrentHashMap<>();
     private StoredPlaylist playlist;
 
-    ImportRun(ImportMetrics metrics, Cancellation cancellation,
-            ImportWorkflow.ProgressListener listener, StoredPlaylist existing) {
+    ImportRun(ImportMetrics metrics, ICancellation cancellation,
+            IProgressListener listener, StoredPlaylist existing) {
         this.metrics = metrics;
         this.cancellation = cancellation;
         this.listener = listener;
@@ -43,7 +45,7 @@ final class ImportRun {
     }
 
     void progress(String stage, String name, int total, String title, int attempt) {
-        listener.update(new ImportWorkflow.Progress(stage, name, total, completed.get(), downloaded.get(),
+        listener.update(new ImportProgress(stage, name, total, completed.get(), downloaded.get(),
                 reused.get(), failed.get(), title, attempt,
                 percentages.values().stream().mapToInt(Integer::intValue).sum()));
     }
@@ -51,7 +53,7 @@ final class ImportRun {
     /** Measure every action at the workflow boundary without adding IDs or timers to the actions.
      * Nested I/O spans remain distinct from the overall workflow wall time.
      */
-    <I, O> ImportAction<I, O> measured(String name, ImportAction<I, O> action) {
+    <I, O> IImportAction<I, O> measured(String name, IImportAction<I, O> action) {
         return input -> metrics.measure(name, () -> action.execute(input));
     }
 }

@@ -1,6 +1,6 @@
 package com.audiopile.cli;
 
-import com.audiopile.core.interfaces.StateStore;
+import com.audiopile.core.interfaces.IStateStore;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -14,8 +14,8 @@ import java.util.Set;
 import org.json.JSONArray;
 import org.json.JSONException;
 
-/** A {@link StateStore} kept in one properties file; every commit rewrites the whole file. */
-final class FileStateStore implements StateStore {
+/** A {@link IStateStore} kept in one properties file; every commit rewrites the whole file. */
+final class FileStateStore implements IStateStore {
     private static final String SET_PREFIX = "set:";
     private final Path file;
     private final Properties values = new Properties();
@@ -50,26 +50,26 @@ final class FileStateStore implements StateStore {
         return Boolean.parseBoolean(values.getProperty(key));
     }
 
-    @Override public Editor edit() {
-        return new Editor() {
+    @Override public IEditor edit() {
+        return new IEditor() {
             private final Map<String, String> changes = new HashMap<>();
 
-            @Override public Editor putString(String key, String value) {
+            @Override public IEditor putString(String key, String value) {
                 changes.put(key, value);
                 return this;
             }
 
-            @Override public Editor putStrings(String key, Set<String> values) {
+            @Override public IEditor putStrings(String key, Set<String> values) {
                 changes.put(SET_PREFIX + key, new JSONArray(values).toString());
                 return this;
             }
 
-            @Override public Editor putFlag(String key, boolean value) {
+            @Override public IEditor putFlag(String key, boolean value) {
                 changes.put(key, Boolean.toString(value));
                 return this;
             }
 
-            @Override public Editor remove(String key) {
+            @Override public IEditor remove(String key) {
                 changes.put(key, null);
                 changes.put(SET_PREFIX + key, null);
                 return this;

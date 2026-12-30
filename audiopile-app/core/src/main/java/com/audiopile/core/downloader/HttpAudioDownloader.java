@@ -1,6 +1,6 @@
 package com.audiopile.core.downloader;
 
-import com.audiopile.core.interfaces.Cancellation;
+import com.audiopile.core.interfaces.ICancellation;
 import com.audiopile.core.importing.DownloadRetryHandler;
 import com.audiopile.core.importing.ImportFailure;
 import java.io.File;
@@ -15,21 +15,21 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 /** Downloads one direct source stream with validated range resume and owned-connection cancellation. */
 final class HttpAudioDownloader implements AutoCloseable {
-    interface Connections { HttpURLConnection open(String url) throws IOException; }
+    interface IConnections { HttpURLConnection open(String url) throws IOException; }
     private static final long CHUNK_BYTES = 10L * 1024 * 1024;
     private static final Pattern RANGE = Pattern.compile("bytes (\\d+)-(\\d+)/(\\d+)");
-    private final Connections connections;
-    private final Cancellation stop;
+    private final IConnections connections;
+    private final ICancellation stop;
     private final AtomicBoolean cancelled = new AtomicBoolean();
     private volatile HttpURLConnection active;
     private String previousUrl = "";
     private record ResponseLength(long total, long end) {}
 
-    HttpAudioDownloader(Cancellation stop) {
+    HttpAudioDownloader(ICancellation stop) {
         this(url -> (HttpURLConnection) URI.create(url).toURL().openConnection(), stop);
     }
 
-    HttpAudioDownloader(Connections connections, Cancellation stop) {
+    HttpAudioDownloader(IConnections connections, ICancellation stop) {
         this.connections = connections;
         this.stop = stop;
     }

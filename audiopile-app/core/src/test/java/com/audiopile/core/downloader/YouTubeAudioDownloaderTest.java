@@ -1,6 +1,6 @@
 package com.audiopile.core.downloader;
 
-import com.audiopile.core.interfaces.Cancellation;
+import com.audiopile.core.interfaces.ICancellation;
 import com.audiopile.core.importing.DownloadRetryHandler;
 import com.audiopile.core.importing.ImportFailure;
 import com.audiopile.core.importing.ImportMetrics;
@@ -89,7 +89,7 @@ public class YouTubeAudioDownloaderTest {
     @Test public void cancellingMetadataJoinsOnlyItsOwnerAndLeavesOtherGroupsUsable() throws Exception {
         CountDownLatch started = new CountDownLatch(1);
         FakeExtractor blocking = new FakeExtractor() {
-            @Override public ProviderPlaylist playlist(PlaylistLink p, Cancellation stop) throws Exception {
+            @Override public ProviderPlaylist playlist(PlaylistLink p, ICancellation stop) throws Exception {
                 started.countDown();
                 new CountDownLatch(1).await();
                 throw new AssertionError("Cancellation must interrupt extraction.");
@@ -127,7 +127,7 @@ public class YouTubeAudioDownloaderTest {
 
     private ImportFailure playlistFailure(Exception error) throws Exception {
         FakeExtractor extractor = new FakeExtractor() {
-            @Override public ProviderPlaylist playlist(PlaylistLink p, Cancellation stop) throws Exception {
+            @Override public ProviderPlaylist playlist(PlaylistLink p, ICancellation stop) throws Exception {
                 throw error;
             }
         };
@@ -203,20 +203,20 @@ public class YouTubeAudioDownloaderTest {
         }
     }
 
-    private static class FakeExtractor implements YouTubeAudioDownloader.Extractor {
+    private static class FakeExtractor implements YouTubeAudioDownloader.IExtractor {
         int searches;
         int streamReads;
         List<AudioFormat.Stream> offered = List.of(
                 new AudioFormat.Stream("https://example.test/audio", AudioFormat.M4A, 128));
-        @Override public List<AudioCandidate> search(String query, Cancellation stop) {
+        @Override public List<AudioCandidate> search(String query, ICancellation stop) {
             searches++;
             return List.of(new AudioCandidate("https://www.youtube.com/watch?v=ABCDEFGHIJK", "Example", "Artist", 200, ""));
         }
-        @Override public List<AudioFormat.Stream> streams(String url, Cancellation stop) {
+        @Override public List<AudioFormat.Stream> streams(String url, ICancellation stop) {
             streamReads++;
             return offered;
         }
-        @Override public ProviderPlaylist playlist(PlaylistLink playlist, Cancellation stop) throws Exception {
+        @Override public ProviderPlaylist playlist(PlaylistLink playlist, ICancellation stop) throws Exception {
             throw new AssertionError("No metadata extraction expected.");
         }
     }

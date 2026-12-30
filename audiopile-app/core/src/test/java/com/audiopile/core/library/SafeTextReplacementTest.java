@@ -77,7 +77,7 @@ public class SafeTextReplacementTest {
         Node(String name) { this.name = name; }
     }
 
-    private static final class Fake implements SafeTextReplacement.Files<Node> {
+    private static final class Fake implements SafeTextReplacement.IFiles<Node> {
         final Map<String, byte[]> contents = new HashMap<>();
         boolean partial;
         boolean failPublish;

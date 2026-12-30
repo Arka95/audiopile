@@ -1,8 +1,8 @@
 package com.audiopile.cli;
 
-import com.audiopile.core.interfaces.Cancellation;
-import com.audiopile.core.interfaces.LibraryRoot;
-import com.audiopile.core.interfaces.TextFiles;
+import com.audiopile.core.interfaces.ICancellation;
+import com.audiopile.core.interfaces.ILibraryRoot;
+import com.audiopile.core.interfaces.ITextFiles;
 import com.audiopile.core.metadata.AudioMetadata;
 import java.io.File;
 import java.io.IOException;
@@ -19,8 +19,8 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Stream;
 
-/** A {@link LibraryRoot} backed by an ordinary directory containing Music, Playlists and data folders. */
-final class DirectoryLibraryRoot implements LibraryRoot {
+/** A {@link ILibraryRoot} backed by an ordinary directory containing Music, Playlists and data folders. */
+final class DirectoryLibraryRoot implements ILibraryRoot {
     private static final String AUDIO_PREFIX = "../" + MUSIC + "/";
     private static final String PLAYLIST_PREFIX = "../" + PLAYLISTS + "/";
 
@@ -34,9 +34,9 @@ final class DirectoryLibraryRoot implements LibraryRoot {
         return root.toUri().toString();
     }
 
-    @Override public TextFiles csvFiles() throws IOException {
+    @Override public ITextFiles csvFiles() throws IOException {
         Path data = directory(DATA);
-        return new TextFiles() {
+        return new ITextFiles() {
             @Override public String read(String name) throws IOException {
                 return readText(data.resolve(name));
             }
@@ -101,7 +101,7 @@ final class DirectoryLibraryRoot implements LibraryRoot {
     }
 
     /** Tags a staged copy and swaps it in, so the original stays intact if tagging fails. */
-    @Override public void addMissingCoverArt(String audioPath, byte[] coverArt, Cancellation cancellation)
+    @Override public void addMissingCoverArt(String audioPath, byte[] coverArt, ICancellation cancellation)
             throws Exception {
         Path audio = audioFile(audioPath);
         Path staged = Files.createTempFile(audio.getParent(), ".cover-", ".part");

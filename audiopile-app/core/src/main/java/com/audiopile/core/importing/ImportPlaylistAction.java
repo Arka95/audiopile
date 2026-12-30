@@ -1,25 +1,26 @@
 package com.audiopile.core.importing;
 
-import com.audiopile.core.interfaces.Cancellation;
+import com.audiopile.core.interfaces.ICancellation;
+import com.audiopile.core.interfaces.IImportLibrary;
+import com.audiopile.core.interfaces.IPlaylistStore;
 import com.audiopile.core.model.StableIds;
 
 import com.audiopile.core.model.ProviderPlaylist;
 import com.audiopile.core.model.ProviderTrack;
 import com.audiopile.core.model.StoredPlaylist;
 import com.audiopile.core.model.StoredTrack;
-import com.audiopile.core.store.PlaylistStore;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 /** Imports provider metadata and checkpoints additions before any track downloads begin. */
-final class ImportPlaylistAction implements ImportAction<ImportStages.Request, ImportStages.Prepared> {
-    private final PlaylistStore store;
-    private final PlaylistImporter importer;
-    private final ImportWorkflow.Library library;
+final class ImportPlaylistAction implements IImportAction<ImportStages.Request, ImportStages.Prepared> {
+    private final IPlaylistStore store;
+    private final IPlaylistImporter importer;
+    private final IImportLibrary library;
     private final ImportRun run;
 
-    ImportPlaylistAction(PlaylistStore store, PlaylistImporter importer, ImportWorkflow.Library library, ImportRun run) {
+    ImportPlaylistAction(IPlaylistStore store, IPlaylistImporter importer, IImportLibrary library, ImportRun run) {
         this.store = store;
         this.importer = importer;
         this.library = library;

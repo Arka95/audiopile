@@ -1,6 +1,7 @@
 package com.audiopile.core.store;
 
-import com.audiopile.core.interfaces.SqlDatabase;
+import com.audiopile.core.interfaces.ISqlDatabase;
+import com.audiopile.core.interfaces.IPlaylistStore;
 import com.audiopile.core.model.ProviderTrack;
 import com.audiopile.core.model.StoredPlaylist;
 import com.audiopile.core.model.StoredTrack;
@@ -13,14 +14,14 @@ import java.util.Map;
 /** SQLite store with exactly two application tables: playlists and attributed tracks.
  * The table is still named {@code songs} because existing databases use that name.
  */
-public final class SqlitePlaylistStore implements PlaylistStore {
+public final class SqlitePlaylistStore implements IPlaylistStore {
     static final int SCHEMA_VERSION = 4;
     private static final String PLAYLISTS = "playlists";
     private static final String TRACKS = "songs";
 
-    private final SqlDatabase database;
+    private final ISqlDatabase database;
 
-    public SqlitePlaylistStore(SqlDatabase database) throws IOException {
+    public SqlitePlaylistStore(ISqlDatabase database) throws IOException {
         this.database = database;
         database.update("PRAGMA foreign_keys=ON");
         migrateSchema();
@@ -129,7 +130,7 @@ public final class SqlitePlaylistStore implements PlaylistStore {
     /** Commit a parsed CSV union and blacklist pruning in one SQLite transaction.
      * Invalid input is rejected before this boundary; failures leave existing checkpoints intact.
      */
-    public synchronized void mergeFrom(PlaylistStore source, TrackBlacklist blacklist) throws IOException {
+    public synchronized void mergeFrom(IPlaylistStore source, TrackBlacklist blacklist) throws IOException {
         database.inTransaction(() -> {
             StoreMerge.merge(this, source, blacklist);
             return null;
@@ -139,7 +140,7 @@ public final class SqlitePlaylistStore implements PlaylistStore {
     /** Bootstrap both relations transactionally so interrupted imports leave no partial store.
      * Existing track identities and per-occurrence membership remain unchanged.
      */
-    public synchronized void importFrom(PlaylistStore source) throws IOException {
+    public synchronized void importFrom(IPlaylistStore source) throws IOException {
         database.inTransaction(() -> {
             for (StoredPlaylist playlist : source.playlists()) {
                 putPlaylist(playlist);
@@ -151,7 +152,7 @@ public final class SqlitePlaylistStore implements PlaylistStore {
         });
     }
 
-    public synchronized void replaceFrom(PlaylistStore source) throws IOException {
+    public synchronized void replaceFrom(IPlaylistStore source) throws IOException {
         database.inTransaction(() -> {
             database.update("DELETE FROM " + TRACKS);
             database.update("DELETE FROM " + PLAYLISTS);

@@ -11,10 +11,10 @@ import java.util.function.Predicate;
  * browser. The host implements this with a WebView on Android or a headless browser on desktop.
  * All calls block the calling thread and must not be made from a UI thread.
  */
-public interface BrowserSession extends Closeable {
+public interface IBrowserSession extends Closeable {
     /** Opens browser sessions that refuse to navigate to any address the predicate rejects. */
-    interface Factory {
-        BrowserSession open(Predicate<String> navigationAllowed) throws IOException;
+    interface IFactory {
+        IBrowserSession open(Predicate<String> navigationAllowed) throws IOException;
     }
 
     /** Starts loading the page and returns without waiting for it. */

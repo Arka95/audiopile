@@ -1,6 +1,6 @@
 package com.audiopile.cli;
 
-import com.audiopile.core.interfaces.SqlDatabase;
+import com.audiopile.core.interfaces.ISqlDatabase;
 import java.io.IOException;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -13,8 +13,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.locks.ReentrantLock;
 
-/** A {@link SqlDatabase} over one SQLite JDBC connection; threads take turns, and transactions nest. */
-final class JdbcSqlDatabase implements SqlDatabase {
+/** A {@link ISqlDatabase} over one SQLite JDBC connection; threads take turns, and transactions nest. */
+final class JdbcSqlDatabase implements ISqlDatabase {
     private final Connection connection;
     private final ReentrantLock lock = new ReentrantLock();
     private int transactionDepth;
@@ -54,7 +54,7 @@ final class JdbcSqlDatabase implements SqlDatabase {
         }
     }
 
-    @Override public <T> T inTransaction(Work<T> work) throws IOException {
+    @Override public <T> T inTransaction(IWork<T> work) throws IOException {
         lock.lock();
         try {
             if (transactionDepth > 0) return work.run();
@@ -64,7 +64,7 @@ final class JdbcSqlDatabase implements SqlDatabase {
         }
     }
 
-    private <T> T runOutermost(Work<T> work) throws IOException {
+    private <T> T runOutermost(IWork<T> work) throws IOException {
         try {
             connection.setAutoCommit(false);
             transactionDepth = 1;

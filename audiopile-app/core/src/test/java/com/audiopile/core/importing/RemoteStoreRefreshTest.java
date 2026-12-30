@@ -1,13 +1,13 @@
 package com.audiopile.core.importing;
 
 import com.audiopile.core.model.StableIds;
-import com.audiopile.core.interfaces.TextFiles;
+import com.audiopile.core.interfaces.IPlaylistStore;
+import com.audiopile.core.interfaces.ITextFiles;
 import com.audiopile.core.model.ProviderPlaylist;
 import com.audiopile.core.model.ProviderTrack;
 import com.audiopile.core.model.StoredPlaylist;
 import com.audiopile.core.model.StoredTrack;
 import com.audiopile.core.store.CsvPlaylistStore;
-import com.audiopile.core.store.PlaylistStore;
 import com.audiopile.core.store.TrackBlacklist;
 import java.io.IOException;
 import java.util.HashMap;
@@ -26,7 +26,7 @@ public class RemoteStoreRefreshTest {
         Fixture fixture = new Fixture();
         StoredTrack downloaded = StoredTrack.pending("one", URL, track("one"))
                 .beginAttempt("saved-run").completed("video", "../Music/one.mp3").markPublished();
-        try (PlaylistStore store = fixture.open()) {
+        try (IPlaylistStore store = fixture.open()) {
             store.putTrack(downloaded);
             store.putTrack(StoredTrack.pending("removed", URL, track("removed")));
             store.putPlaylist(new StoredPlaylist(OTHER, "Other", "", true, 1, 0));
@@ -52,7 +52,7 @@ public class RemoteStoreRefreshTest {
             assertEquals("content://local/playlist", store.playlist(URL).documentUri());
             assertEquals(1234, store.playlist(URL).lastSyncedAt());
         }
-        try (PlaylistStore reopened = fixture.open()) {
+        try (IPlaylistStore reopened = fixture.open()) {
             assertEquals("Updated playlist", reopened.playlist(URL).name());
             assertEquals(2, reopened.tracks(URL).size());
             assertEquals("other", reopened.tracks(OTHER).get(0).key());
@@ -62,7 +62,7 @@ public class RemoteStoreRefreshTest {
     @Test public void partialSnapshotRetainsMissingRowsButStillAddsNewTracksAndHonorsBlacklist() throws Exception {
         Fixture fixture = new Fixture();
         fixture.blacklist.add(track("blocked"));
-        try (PlaylistStore store = fixture.open()) {
+        try (IPlaylistStore store = fixture.open()) {
             store.putTrack(StoredTrack.pending("missing", URL, track("missing")));
             store.putTrack(StoredTrack.pending("blocked", URL, track("blocked")));
             var report = fixture.refresh(store, (source, cancellation) ->
@@ -76,7 +76,7 @@ public class RemoteStoreRefreshTest {
 
     @Test public void verifiedEmptySnapshotClearsMembershipButUnverifiedEmptySnapshotDoesNot() throws Exception {
         Fixture fixture = new Fixture();
-        try (PlaylistStore store = fixture.open()) {
+        try (IPlaylistStore store = fixture.open()) {
             store.putTrack(StoredTrack.pending("one", URL, track("one")));
             fixture.refresh(store, (source, cancellation) ->
                     new ProviderPlaylist(source, "Unknown count", List.of(), false, -1));
@@ -86,12 +86,12 @@ public class RemoteStoreRefreshTest {
             assertTrue(store.tracks(URL).isEmpty());
             assertNotNull(store.playlist(URL));
         }
-        try (PlaylistStore reopened = fixture.open()) { assertTrue(reopened.tracks(URL).isEmpty()); }
+        try (IPlaylistStore reopened = fixture.open()) { assertTrue(reopened.tracks(URL).isEmpty()); }
     }
 
     @Test public void providerFailureAndWrongSourceNeverEraseMembershipOrBlockOtherProviders() throws Exception {
         Fixture fixture = new Fixture();
-        try (PlaylistStore store = fixture.open()) {
+        try (IPlaylistStore store = fixture.open()) {
             store.putTrack(StoredTrack.pending("one", URL, track("one")));
             store.putPlaylist(new StoredPlaylist(OTHER, "Other", "", false, -1, 0));
             var report = fixture.refresh(store, (source, cancellation) -> {
@@ -111,7 +111,7 @@ public class RemoteStoreRefreshTest {
 
     @Test public void exportFailureRestoresPriorMembershipAndMetadataBeforeReturningFailure() throws Exception {
         Fixture fixture = new Fixture();
-        try (PlaylistStore store = fixture.open()) {
+        try (IPlaylistStore store = fixture.open()) {
             store.putTrack(StoredTrack.pending("one", URL, track("one")));
             StoredPlaylist before = store.playlist(URL);
             fixture.failNextExport = true;
@@ -121,15 +121,15 @@ public class RemoteStoreRefreshTest {
             assertEquals("one", store.tracks(URL).get(0).key());
             assertEquals(2, fixture.exports);
         }
-        try (PlaylistStore reopened = fixture.open()) { assertEquals(1, reopened.tracks(URL).size()); }
+        try (IPlaylistStore reopened = fixture.open()) { assertEquals(1, reopened.tracks(URL).size()); }
     }
 
     @Test public void cancellationAfterExtractionLeavesTheSavedSnapshotUntouched() throws Exception {
         Fixture fixture = new Fixture();
         AtomicBoolean cancelled = new AtomicBoolean();
-        try (PlaylistStore store = fixture.open()) {
+        try (IPlaylistStore store = fixture.open()) {
             store.putTrack(StoredTrack.pending("one", URL, track("one")));
-            PlaylistImporter provider = (source, cancellation) -> {
+            IPlaylistImporter provider = (source, cancellation) -> {
                 cancelled.set(true);
                 return new ProviderPlaylist(source, "Empty", List.of(), true, 0);
             };
@@ -144,11 +144,11 @@ public class RemoteStoreRefreshTest {
 
     @Test public void repeatedTracksRetainSeparateOccurrencesEvenWhenLegacyKeysHaveGaps() throws Exception {
         Fixture fixture = new Fixture();
-        try (PlaylistStore store = fixture.open()) {
+        try (IPlaylistStore store = fixture.open()) {
             String gappedKey = StableIds.hash(URL + "\n" + track("one").identity()) + ":2";
             store.putTrack(StoredTrack.pending(gappedKey, URL, track("one"))
                     .completed("video", "../Music/one.mp3"));
-            PlaylistImporter provider = (source, cancellation) ->
+            IPlaylistImporter provider = (source, cancellation) ->
                     new ProviderPlaylist(source, "Repeated", List.of(track("one"), track("one")), true, 2);
             fixture.refresh(store, provider);
             List<StoredTrack> tracks = store.tracks(URL);
@@ -172,25 +172,25 @@ public class RemoteStoreRefreshTest {
         int exports;
 
         Fixture() throws Exception {
-            try (PlaylistStore store = open()) {
+            try (IPlaylistStore store = open()) {
                 store.putPlaylist(new StoredPlaylist(URL, "Original", "content://local/playlist",
                         true, 1, 0).withLastSyncedAt(1234));
             }
         }
 
-        PlaylistStore open() throws IOException {
-            return new CsvPlaylistStore(new TextFiles() {
+        IPlaylistStore open() throws IOException {
+            return new CsvPlaylistStore(new ITextFiles() {
                 @Override public String read(String name) { return disk.getOrDefault(name, ""); }
                 @Override public void write(String name, String text) { disk.put(name, text); }
             });
         }
 
-        RemoteStoreRefresh.Report refresh(PlaylistStore store, PlaylistImporter provider) throws Exception {
+        RemoteStoreRefresh.Report refresh(IPlaylistStore store, IPlaylistImporter provider) throws Exception {
             return new RemoteStoreRefresh(store, provider, blacklist,
                     () -> {}, this::export).run();
         }
 
-        void export(PlaylistStore store) throws IOException {
+        void export(IPlaylistStore store) throws IOException {
             exports++;
             if (failNextExport) {
                 failNextExport = false;

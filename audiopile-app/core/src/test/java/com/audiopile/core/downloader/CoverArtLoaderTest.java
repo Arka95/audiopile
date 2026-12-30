@@ -107,7 +107,7 @@ public class CoverArtLoaderTest {
             CountDownLatch release = new CountDownLatch(1);
             CountDownLatch secondAttempt = new CountDownLatch(1);
             CountDownLatch secondFetch = new CountDownLatch(1);
-            HttpAudioDownloader.Connections connections = url -> {
+            HttpAudioDownloader.IConnections connections = url -> {
                 if (reads.incrementAndGet() == 2) secondFetch.countDown();
                 if (url.equals(SONG)) {
                     started.countDown();

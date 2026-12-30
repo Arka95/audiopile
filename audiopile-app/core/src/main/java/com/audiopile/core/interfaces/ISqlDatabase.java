@@ -11,9 +11,9 @@ import java.util.Map;
  * <p>Statements use {@code ?} placeholders. All values are exchanged as text, and database errors
  * surface as {@link IOException}.
  */
-public interface SqlDatabase extends Closeable {
+public interface ISqlDatabase extends Closeable {
     /** A unit of work that runs inside one transaction. */
-    interface Work<T> {
+    interface IWork<T> {
         T run() throws IOException;
     }
 
@@ -24,7 +24,7 @@ public interface SqlDatabase extends Closeable {
     int update(String sql, String... arguments) throws IOException;
 
     /** Commits when the work returns and rolls back when it throws. Nested calls join the outer transaction. */
-    <T> T inTransaction(Work<T> work) throws IOException;
+    <T> T inTransaction(IWork<T> work) throws IOException;
 
     @Override void close();
 }

@@ -2,12 +2,13 @@ package com.audiopile.core.downloader;
 
 import com.audiopile.core.image.CoverArtResizer;
 import com.audiopile.core.importing.AudioMatcher;
-import com.audiopile.core.interfaces.Cancellation;
+import com.audiopile.core.interfaces.IAudioDownloader;
+import com.audiopile.core.interfaces.IAudioDownloaderFactory;
+import com.audiopile.core.interfaces.ICancellation;
 import com.audiopile.core.importing.DownloadRetryHandler;
 import com.audiopile.core.importing.ImportFailure;
 import com.audiopile.core.model.StableIds;
 import com.audiopile.core.importing.ImportMetrics;
-import com.audiopile.core.importing.ImportWorkflow;
 import com.audiopile.core.importing.providers.youtube.YouTubeLinks;
 import com.audiopile.core.metadata.AudioMetadata;
 import com.audiopile.core.model.AudioCandidate;
@@ -30,17 +31,17 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.IntConsumer;
 /** Runs Java extraction and direct audio transfer inside owned per-track scopes, without conversion. */
-public final class YouTubeAudioDownloader implements ImportWorkflow.Downloader {
-    public interface Extractor {
-        List<AudioCandidate> search(String query, Cancellation stop) throws Exception;
-        List<AudioFormat.Stream> streams(String url, Cancellation stop) throws Exception;
-        ProviderPlaylist playlist(PlaylistLink playlist, Cancellation stop) throws Exception;
+public final class YouTubeAudioDownloader implements IAudioDownloader {
+    public interface IExtractor {
+        List<AudioCandidate> search(String query, ICancellation stop) throws Exception;
+        List<AudioFormat.Stream> streams(String url, ICancellation stop) throws Exception;
+        ProviderPlaylist playlist(PlaylistLink playlist, ICancellation stop) throws Exception;
     }
-    interface ContainerPreparer {
-        void prepare(File file, AudioFormat format, Cancellation stop) throws Exception;
+    interface IContainerPreparer {
+        void prepare(File file, AudioFormat format, ICancellation stop) throws Exception;
     }
     private final Group group;
-    private final Cancellation cancellation;
+    private final ICancellation cancellation;
     private final IntConsumer progress;
     private final File root;
     private final HttpAudioDownloader transfer;
@@ -54,7 +55,7 @@ public final class YouTubeAudioDownloader implements ImportWorkflow.Downloader {
     private boolean completed;
     private File invalid;
 
-    private YouTubeAudioDownloader(Group group, Cancellation cancellation, IntConsumer progress) {
+    private YouTubeAudioDownloader(Group group, ICancellation cancellation, IntConsumer progress) {
         this.group = group;
         this.cancellation = cancellation;
         this.progress = progress;
@@ -66,15 +67,15 @@ public final class YouTubeAudioDownloader implements ImportWorkflow.Downloader {
     /** Owns job-scoped downloads/settings while the Java SDK shares only stateless HTTP configuration.
      * Cancellation affects this group's extraction threads and media connections, never another job.
      */
-    public static final class Group implements ImportWorkflow.DownloaderFactory, AutoCloseable {
+    public static final class Group implements IAudioDownloaderFactory, AutoCloseable {
         private final File parent;
         private final String runId;
         private final AudioSettings settings;
-        private final Extractor extractor;
-        private final Cancellation stop;
-        private final HttpAudioDownloader.Connections connections;
-        private final ContainerPreparer containers;
-        private final CoverArtLoader.Normalizer images;
+        private final IExtractor extractor;
+        private final ICancellation stop;
+        private final HttpAudioDownloader.IConnections connections;
+        private final IContainerPreparer containers;
+        private final CoverArtLoader.INormalizer images;
         private final CoverArtLoader.Cache coverArtCache;
         private final Set<YouTubeAudioDownloader> children = ConcurrentHashMap.newKeySet();
         private final AtomicBoolean cancelled = new AtomicBoolean();
@@ -82,37 +83,37 @@ public final class YouTubeAudioDownloader implements ImportWorkflow.Downloader {
         private final AtomicInteger peak = new AtomicInteger();
         private final ImportMetrics metrics;
 
-        public Group(File parent, String runId, AudioSettings settings, Cancellation stop) {
+        public Group(File parent, String runId, AudioSettings settings, ICancellation stop) {
             this(parent, runId, settings, stop, new NewPipeClient(),
                     url -> (java.net.HttpURLConnection) java.net.URI.create(url).toURL().openConnection(),
                     M4aRepackager::prepare);
         }
 
-        public Group(File parent, String runId, AudioSettings settings, Cancellation stop,
+        public Group(File parent, String runId, AudioSettings settings, ICancellation stop,
                      ImportMetrics metrics) {
             this(parent, runId, settings, stop, new NewPipeClient(),
                     url -> (java.net.HttpURLConnection) java.net.URI.create(url).toURL().openConnection(),
                     M4aRepackager::prepare, CoverArtResizer::normalize, metrics);
         }
 
-        private <T> T measure(String stage, ImportMetrics.Operation<T> operation) throws Exception {
+        private <T> T measure(String stage, ImportMetrics.IOperation<T> operation) throws Exception {
             return metrics == null ? operation.run() : metrics.measure(stage, operation);
         }
 
-        Group(File parent, String runId, AudioSettings settings, Cancellation stop,
-                Extractor extractor, HttpAudioDownloader.Connections connections, ContainerPreparer containers) {
+        Group(File parent, String runId, AudioSettings settings, ICancellation stop,
+                IExtractor extractor, HttpAudioDownloader.IConnections connections, IContainerPreparer containers) {
             this(parent, runId, settings, stop, extractor, connections, containers, CoverArtResizer::normalize);
         }
 
-        Group(File parent, String runId, AudioSettings settings, Cancellation stop,
-                Extractor extractor, HttpAudioDownloader.Connections connections, ContainerPreparer containers,
-                CoverArtLoader.Normalizer images) {
+        Group(File parent, String runId, AudioSettings settings, ICancellation stop,
+                IExtractor extractor, HttpAudioDownloader.IConnections connections, IContainerPreparer containers,
+                CoverArtLoader.INormalizer images) {
             this(parent, runId, settings, stop, extractor, connections, containers, images, null);
         }
 
-        Group(File parent, String runId, AudioSettings settings, Cancellation stop,
-                Extractor extractor, HttpAudioDownloader.Connections connections, ContainerPreparer containers,
-                CoverArtLoader.Normalizer images, ImportMetrics metrics) {
+        Group(File parent, String runId, AudioSettings settings, ICancellation stop,
+                IExtractor extractor, HttpAudioDownloader.IConnections connections, IContainerPreparer containers,
+                CoverArtLoader.INormalizer images, ImportMetrics metrics) {
             this.parent = parent;
             this.runId = runId;
             this.settings = settings;
@@ -125,7 +126,7 @@ public final class YouTubeAudioDownloader implements ImportWorkflow.Downloader {
             this.metrics = metrics;
         }
 
-        private YouTubeAudioDownloader child(Cancellation stop, IntConsumer progress)
+        private YouTubeAudioDownloader child(ICancellation stop, IntConsumer progress)
                 throws InterruptedException {
             stop.check();
             if (cancelled.get()) throw new InterruptedException();
@@ -135,11 +136,11 @@ public final class YouTubeAudioDownloader implements ImportWorkflow.Downloader {
             return child;
         }
 
-        @Override public ImportWorkflow.Downloader open(ProviderTrack track, IntConsumer progress) throws Exception {
+        @Override public IAudioDownloader open(ProviderTrack track, IntConsumer progress) throws Exception {
             return child(stop, progress);
         }
 
-        public ProviderPlaylist readPlaylist(PlaylistLink playlist, Cancellation cancellation) throws Exception {
+        public ProviderPlaylist readPlaylist(PlaylistLink playlist, ICancellation cancellation) throws Exception {
             try (YouTubeAudioDownloader child = child(() -> { stop.check(); cancellation.check(); }, ignored -> {})) {
                 return child.run(() -> {
                     try {
@@ -294,7 +295,7 @@ public final class YouTubeAudioDownloader implements ImportWorkflow.Downloader {
         return true;
     }
 
-    private synchronized <T> T run(DownloadRetryHandler.Operation<T> task) throws Exception {
+    private synchronized <T> T run(DownloadRetryHandler.IOperation<T> task) throws Exception {
         synchronized (lifecycle) {
             check();
             operation = Thread.currentThread();
