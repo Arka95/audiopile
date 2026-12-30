@@ -7,6 +7,8 @@ import com.audiopile.app.importing.Playlist;
 import com.audiopile.app.data.model.PlaylistDocument;
 
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.locks.Lock;
@@ -14,7 +16,7 @@ import java.util.concurrent.locks.Lock;
 /** Coordinates individual playlist sync and view-scoped deletion without touching audio. */
 public final class PlaylistActions {
     public enum Action { SYNC, DELETE }
-    public enum Outcome { SYNC_QUEUED, SYNC_ALREADY_ACTIVE, DELETED, MERGED, RENAMED }
+    public enum Outcome { DOWNLOAD_QUEUED, SYNC_QUEUED, SYNC_ALREADY_ACTIVE, DELETED, MERGED, RENAMED }
     public record Target(String identity, boolean remote) {
         public Target {
             if (identity == null || identity.isBlank()) throw new IllegalArgumentException("Missing playlist identity.");
@@ -62,7 +64,29 @@ public final class PlaylistActions {
         } catch (IOException | SecurityException | IllegalArgumentException exception) {
             throw new StorageException("Unable to update the playlist. Check library access and try again.", exception);
         }
+    }
 
+    /** Check canonical links against the catalog and send new and existing sources to the same worker.
+     * Existing imports keep their checkpoints, and active sources are not queued twice.
+     */
+    public synchronized Outcome addOrSync(List<Playlist> playlists) throws StorageException {
+        try {
+            Set<String> active = jobs.activeSources();
+            List<Playlist> pending = new ArrayList<>();
+            boolean hasNewSource = false;
+            try (CatalogStore store = catalogs.open()) {
+                for (Playlist playlist : new LinkedHashSet<>(playlists)) {
+                    if (active.contains(playlist.url())) continue;
+                    if (store.playlist(playlist.url()) == null) hasNewSource = true;
+                    pending.add(playlist);
+                }
+            }
+            if (pending.isEmpty()) return Outcome.SYNC_ALREADY_ACTIVE;
+            for (Playlist playlist : pending) jobs.sync(playlist);
+            return hasNewSource ? Outcome.DOWNLOAD_QUEUED : Outcome.SYNC_QUEUED;
+        } catch (IOException | SecurityException | IllegalArgumentException exception) {
+            throw new StorageException("Unable to queue playlists. Check library access and try again.", exception);
+        }
     }
 
     /** Merge two local targets only while imports and configuration changes are inactive.

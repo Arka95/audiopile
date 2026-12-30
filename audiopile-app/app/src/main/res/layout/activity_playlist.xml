@@ -37,10 +37,11 @@
                         style="@style/Widget.Audiopile.IconButton.Compact"
                         android:contentDescription="@string/add_songs"
                         app:srcCompat="@drawable/ic_add" />
-                    <androidx.appcompat.widget.AppCompatImageButton android:id="@+id/change_artwork_button"
+                    <androidx.appcompat.widget.AppCompatImageButton android:id="@+id/play_playlist_button"
                         style="@style/Widget.Audiopile.IconButton.Compact"
-                        android:contentDescription="@string/change_playlist_artwork"
-                        app:srcCompat="@drawable/ic_artwork" />
+                        android:enabled="false"
+                        android:contentDescription="@string/play_playlist"
+                        app:srcCompat="@drawable/ic_play" />
                     <androidx.appcompat.widget.AppCompatImageButton android:id="@+id/playlist_options_button"
                         style="@style/Widget.Audiopile.IconButton.Compact"
                         android:contentDescription="@string/playlist_options"

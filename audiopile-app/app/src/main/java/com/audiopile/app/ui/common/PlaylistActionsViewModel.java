@@ -14,7 +14,9 @@ import com.audiopile.app.data.storage.PlaylistActions;
 import com.audiopile.app.data.storage.StorageException;
 import com.audiopile.app.data.model.PlaylistDocument;
 import com.audiopile.app.data.storage.LibraryPreferences;
+import com.audiopile.app.importing.Playlist;
 
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -40,6 +42,11 @@ public final class PlaylistActionsViewModel extends AndroidViewModel {
      */
     public void perform(PlaylistActions.Action action, PlaylistActions.Target target) {
         runAction(() -> actions.perform(action, target));
+    }
+
+    /** Resolve pasted links and submit the appropriate jobs off the UI thread. */
+    public void addOrSync(List<Playlist> playlists) {
+        runAction(() -> actions.addOrSync(playlists));
     }
 
     /** Capture the drag direction and serialize the merge with other playlist actions.
@@ -82,6 +89,7 @@ public final class PlaylistActionsViewModel extends AndroidViewModel {
 
     public static int message(PlaylistActions.Outcome outcome) {
         return switch (outcome) {
+            case DOWNLOAD_QUEUED -> R.string.playlist_download_queued;
             case SYNC_QUEUED -> R.string.playlist_sync_queued;
             case SYNC_ALREADY_ACTIVE -> R.string.playlist_sync_active;
             case DELETED -> R.string.playlist_deleted;
