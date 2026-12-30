@@ -34,28 +34,28 @@ public final class RecommendedAudio {
         temporary = new TemporaryRecommendationAudio(new File(context.getCacheDir(), "recommendation-audio"));
     }
 
-    /** Check actual library-owned tracks first; private temporary recordings never participate in ownership. */
-    public String localAudio(OnlineSong song, String root) throws Exception {
+    /** Check actual library-owned tracks first; private temporary tracks never participate in ownership. */
+    public String localAudio(OnlineTrack track, String root) throws Exception {
         var current = new LibraryPreferences(context).getLibraryRoot();
         if (current == null || !current.toString().equals(root)) {
             throw new java.io.IOException("The selected library changed.");
         }
-        var owned = OnlineRecommender.findOwned(song, repository.loadLibraryTracks());
+        var owned = OnlineRecommender.findOwned(track, repository.loadLibraryTracks());
         return owned == null ? null : repository.resolveAudio(Uri.parse(root),
                 owned.getRelativePlaylistPath()).audioUri().toString();
     }
 
     /** Acquire reusable complete audio with explicit-action transfer priority and shared progress. */
-    public TemporaryRecommendationAudio.Lease acquire(OnlineSong song, ICancellation stop,
+    public TemporaryRecommendationAudio.Lease acquire(OnlineTrack track, ICancellation stop,
                                                        IntConsumer progress,
                                                        Consumer<IAudioDownloaderFactory> owner) throws Exception {
-        return acquire(song, stop, progress, owner, false, ignored -> {});
+        return acquire(track, stop, progress, owner, false, ignored -> {});
     }
 
     /** Share bounded workers across screens; each warmer retains independent list/cancellation ownership. */
     public RecommendationPrefetch prefetch() {
-        return new RecommendationPrefetch(background, (song, control) -> {
-            try (var audio = acquire(song, control, ignored -> {},
+        return new RecommendationPrefetch(background, (track, control) -> {
+            try (var audio = acquire(track, control, ignored -> {},
                     factory -> control.owner(factory == null ? null : factory::cancel), true, control::protect)) {
                 control.check();
             }
@@ -63,17 +63,17 @@ public final class RecommendedAudio {
     }
 
     /**
-     * Prepares the Audio of {@code song} in a private temporary directory and returns a lease on it. The identity of
+     * Prepares the Audio of {@code track} in a private temporary directory and returns a lease on it. The identity of
      * the preparation covers the URL, Track metadata and the Audio settings, so equal requests share one download.
      * The download itself is {@link SingleTrackDownload}, which gives recommendations the same retry rules (including
      * a new stream link after HTTP 403) as playlist imports. Blocks on a transfer slot, then on the transfer.
      */
-    private TemporaryRecommendationAudio.Lease acquire(OnlineSong song, ICancellation stop,
+    private TemporaryRecommendationAudio.Lease acquire(OnlineTrack track, ICancellation stop,
             IntConsumer progress, Consumer<IAudioDownloaderFactory> owner, boolean warming,
             Consumer<BooleanSupplier> protect) throws Exception {
         var settings = new LibraryPreferences(context).getAudioSettings();
-        ProviderTrack track = track(song);
-        String identity = StableIds.hash(song.url() + "\n" + StableIds.metadataSignature(track)
+        ProviderTrack providerTrack = track(track);
+        String identity = StableIds.hash(track.url() + "\n" + StableIds.metadataSignature(providerTrack)
                 + "\n" + settings.format().extension() + "\n" + settings.bitrateKbps()
                 + "\n" + settings.downloadCoverArt());
         stop.check();
@@ -85,7 +85,7 @@ public final class RecommendedAudio {
                 owner.accept(factory);
                 try {
                     File complete = new SingleTrackDownload(factory, stop)
-                            .download(track, song.url(), directory, sharedProgress);
+                            .download(providerTrack, track.url(), directory, sharedProgress);
                     stop.check();
                     return complete;
                 } finally {
@@ -98,9 +98,9 @@ public final class RecommendedAudio {
     }
 
     /** Preserve the same provider identity and metadata contract used by permanent recommendation jobs. */
-    public static ProviderTrack track(OnlineSong song) {
-        String url = YouTubeLinks.canonicalVideo(song.url());
+    public static ProviderTrack track(OnlineTrack track) {
+        String url = YouTubeLinks.canonicalVideo(track.url());
         return new ProviderTrack(YouTubeLinks.trackId(url.substring(url.length() - 11)),
-                song.title(), song.artist(), "", 0, song.durationSeconds(), url);
+                track.title(), track.artist(), "", 0, track.durationSeconds(), url);
     }
 }

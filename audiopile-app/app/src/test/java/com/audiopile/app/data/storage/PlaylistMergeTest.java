@@ -39,7 +39,7 @@ public class PlaylistMergeTest {
         assertEquals(List.of("save:target"), files.operations);
     }
 
-    @Test public void deleteFailureKeepsBothAndRetryDoesNotDuplicateSongs() throws Exception {
+    @Test public void deleteFailureKeepsBothAndRetryDoesNotDuplicateTracks() throws Exception {
         Fixture files = new Fixture();
         files.failDelete = true;
         StorageException failure = assertThrows(StorageException.class,

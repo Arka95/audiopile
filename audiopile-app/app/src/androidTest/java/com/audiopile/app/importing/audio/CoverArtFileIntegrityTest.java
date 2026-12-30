@@ -87,10 +87,10 @@ public class CoverArtFileIntegrityTest {
         if (published != null) Files.deleteIfExists(published.toPath());
     }
 
-    @Test(timeout = 30_000) public void coverBackfillPreservesSamplesTagsSeekingAndTheSamePortablePath() throws Exception {
+    @Test(timeout = 30_000) public void coverArtBackfillPreservesSamplesTagsSeekingAndTheSamePortablePath() throws Exception {
         byte[] samples = AudioContainerIntegrityTest.encodedSamples(source);
-        byte[] cover = cover();
-        files.addMissingCoverArt(path, cover, () -> {});
+        byte[] coverArt = coverArt();
+        files.addMissingCoverArt(path, coverArt, () -> {});
         DocumentFile updated = directory.findFile("fixture.m4a");
         assertNotNull(updated);
         MediaMetadataRetriever reader = new MediaMetadataRetriever();
@@ -124,7 +124,7 @@ public class CoverArtFileIntegrityTest {
 
     @Test(timeout = 30_000) public void cancelledBackfillLeavesTheOriginalFixtureAndNoPublishedPartial() throws Exception {
         byte[] before = Files.readAllBytes(source.toPath());
-        assertThrows(InterruptedException.class, () -> files.addMissingCoverArt(path, cover(), () -> {
+        assertThrows(InterruptedException.class, () -> files.addMissingCoverArt(path, coverArt(), () -> {
             throw new InterruptedException();
         }));
         readPublished();
@@ -139,7 +139,7 @@ public class CoverArtFileIntegrityTest {
         }
     }
 
-    private static byte[] cover() throws Exception {
+    private static byte[] coverArt() throws Exception {
         Bitmap bitmap = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888);
         try {
             bitmap.eraseColor(Color.GREEN);

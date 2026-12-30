@@ -16,13 +16,13 @@ import java.util.Map;
 import static org.junit.Assert.*;
 
 /** Covers all-playlist deletion and compensation without touching real user media. */
-public final class SongDeletionTest {
+public final class AudioDeletionTest {
     private static final String TARGET = "../Music/Song.mp3";
     private static final PlaylistEntry KEEP = PlaylistEntry.fromPath("../Music/Other.mp3");
 
     @Test public void removesAllOccurrencesFromEveryPlaylistBeforeDeletingFile() throws Exception {
         FakeStorage storage = new FakeStorage();
-        SongDeletion.delete(storage, TARGET);
+        AudioDeletion.delete(storage, TARGET);
         assertEquals(List.of(KEEP), storage.entries.get("first"));
         assertEquals(List.of(), storage.entries.get("second"));
         assertEquals(List.of(KEEP), storage.entries.get("untouched"));
@@ -34,7 +34,7 @@ public final class SongDeletionTest {
         FakeStorage storage = new FakeStorage();
         var original = new LinkedHashMap<>(storage.entries);
         storage.failPlaylist = "second";
-        assertThrows(StorageException.class, () -> SongDeletion.delete(storage, TARGET));
+        assertThrows(StorageException.class, () -> AudioDeletion.delete(storage, TARGET));
         assertEquals(original, storage.entries);
         assertTrue(storage.fileExists);
         assertFalse(storage.checkpointsCleared);
@@ -45,7 +45,7 @@ public final class SongDeletionTest {
         FakeStorage storage = new FakeStorage();
         var original = new LinkedHashMap<>(storage.entries);
         storage.failMetadata = true;
-        assertThrows(StorageException.class, () -> SongDeletion.delete(storage, TARGET));
+        assertThrows(StorageException.class, () -> AudioDeletion.delete(storage, TARGET));
         assertEquals(original, storage.entries);
         assertTrue(storage.fileExists);
         assertFalse(storage.checkpointsCleared);
@@ -55,7 +55,7 @@ public final class SongDeletionTest {
         FakeStorage storage = new FakeStorage();
         var original = new LinkedHashMap<>(storage.entries);
         storage.failDelete = true;
-        assertThrows(StorageException.class, () -> SongDeletion.delete(storage, TARGET));
+        assertThrows(StorageException.class, () -> AudioDeletion.delete(storage, TARGET));
         assertEquals(original, storage.entries);
         assertTrue(storage.fileExists);
         assertFalse(storage.checkpointsCleared);
@@ -65,7 +65,7 @@ public final class SongDeletionTest {
         M3uCodec codec = new M3uCodec();
         String original = "#EXTM3U\n#PLAYLIST:Keep\n#EXTINF:10,Song\n#CUSTOM:track\n"
                 + TARGET + "\n#trailing comment\n";
-        class TextStorage implements SongDeletion.IStorage {
+        class TextStorage implements AudioDeletion.IStorage {
             String text = original;
             public List<PlaylistDocument> playlists() throws StorageException {
                 try {
@@ -91,7 +91,7 @@ public final class SongDeletionTest {
             public void deleteFile() throws StorageException { throw new StorageException("Refused"); }
         }
         TextStorage storage = new TextStorage();
-        assertThrows(StorageException.class, () -> SongDeletion.delete(storage, TARGET));
+        assertThrows(StorageException.class, () -> AudioDeletion.delete(storage, TARGET));
         M3uCodec.Document restored = codec.readDocument(new StringReader(storage.text));
         assertEquals(TARGET, restored.entries().get(0).getPath());
         assertTrue(restored.entries().get(0).getM3uDirectives().contains("#CUSTOM:track"));
@@ -99,7 +99,7 @@ public final class SongDeletionTest {
         assertTrue(storage.text.contains("#trailing comment"));
     }
 
-    private static final class FakeStorage implements SongDeletion.IStorage {
+    private static final class FakeStorage implements AudioDeletion.IStorage {
         final Map<String, List<PlaylistEntry>> entries = new LinkedHashMap<>();
         final List<String> operations = new ArrayList<>();
         boolean fileExists = true;

@@ -17,7 +17,7 @@ public final class LibraryGroups {
 
     private LibraryGroups() {}
 
-    /** Group metadata case-insensitively while retaining display spelling and song order.
+    /** Group metadata case-insensitively while retaining display spelling and track order.
      * Album identity includes its album artist, falling back to the track artist.
      */
     public static List<Group> groups(List<LibraryTrack> tracks, Kind kind) {

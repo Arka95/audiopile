@@ -88,7 +88,7 @@ public final class DownloadJobAdapter extends ListAdapter<WorkInfo, DownloadJobA
         view.jobProgress.setProgress(total == 0 ? 0
                 : Math.min(100, (completed * 100 + data.getInt("percent", 0)) / total));
         boolean retry = ImportJobs.canRetry(job);
-        boolean failedOnly = ImportJobs.hasImportedSongs(job);
+        boolean failedOnly = ImportJobs.hasImportedTracks(job);
         view.jobAction.setVisibility(!job.getState().isFinished() || retry ? View.VISIBLE : View.GONE);
         view.jobAction.setText(job.getState().isFinished()
                 ? failedOnly ? R.string.retry_failed : R.string.retry_import : R.string.cancel);
@@ -102,7 +102,7 @@ public final class DownloadJobAdapter extends ListAdapter<WorkInfo, DownloadJobA
         return switch (code) {
             case SOURCE_FORMAT_CHANGED -> R.string.job_format_changed;
             case SOURCE_INCOMPLETE -> R.string.job_source_incomplete;
-            case DRIVE_STORE_INVALID -> R.string.drive_catalog_invalid;
+            case DRIVE_STORE_INVALID -> R.string.drive_store_invalid;
             default -> 0;
         };
     }

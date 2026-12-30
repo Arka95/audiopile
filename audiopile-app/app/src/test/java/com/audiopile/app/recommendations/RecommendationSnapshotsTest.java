@@ -17,37 +17,37 @@ import java.util.concurrent.atomic.AtomicInteger;
 public class RecommendationSnapshotsTest {
     @Rule public TemporaryFolder temp = new TemporaryFolder(new File("build"));
 
-    private static List<OnlineSong> songs(int start, int count) {
-        List<OnlineSong> songs = new ArrayList<>();
+    private static List<OnlineTrack> tracks(int start, int count) {
+        List<OnlineTrack> tracks = new ArrayList<>();
         for (int i = start; i < start + count; i++) {
-            songs.add(new OnlineSong("https://www.youtube.com/watch?v=" + String.format("%011d", i),
+            tracks.add(new OnlineTrack("https://www.youtube.com/watch?v=" + String.format("%011d", i),
                     "Song " + i, "Artist " + i, 200));
         }
-        return songs;
+        return tracks;
     }
 
     private static RecommendationSnapshots.Snapshot snapshot(int start) {
         var batches = new RecommendationBatches(8);
-        batches.update(songs(start, 24));
+        batches.update(tracks(start, 24));
         return new RecommendationSnapshots.Snapshot(batches.save(), 2, false, true);
     }
 
     @Test public void reloadFiltersOldVlogRowsButPreservesCleanedMusicFromTheSameChannel() throws Exception {
-        var vlog = new OnlineSong("https://www.youtube.com/watch?v=AAAAAAAAAAA",
+        var vlog = new OnlineTrack("https://www.youtube.com/watch?v=AAAAAAAAAAA",
                 "Sorry everyone, I cannot do this anymore", "Weekend Vlogs", 200);
-        var cover = OnlineRecommender.normalize(new OnlineSong("https://www.youtube.com/watch?v=BBBBBBBBBBB",
+        var coverArt = OnlineRecommender.normalize(new OnlineTrack("https://www.youtube.com/watch?v=BBBBBBBBBBB",
                 "Tomorrow (Official Music Video)", "Weekend Vlogs", 200));
-        var music = songs(0, 1).get(0);
-        var oldRows = List.of(vlog, cover, music);
+        var music = tracks(0, 1).get(0);
+        var oldRows = List.of(vlog, coverArt, music);
         var store = new RecommendationSnapshots(temp.newFolder());
         store.save("root", "playlist", new RecommendationSnapshots.Snapshot(
                 new RecommendationBatches.Saved(oldRows, oldRows, List.of(), List.of(), 3),
                 0, false, true));
 
         var restored = store.load("root", "playlist", Map.of()).batches();
-        assertEquals(List.of(cover, music), restored.visible());
+        assertEquals(List.of(coverArt, music), restored.visible());
         assertFalse(restored.ranked().contains(vlog));
-        assertEquals(List.of(cover, music), OnlineRecommender.unowned(
+        assertEquals(List.of(coverArt, music), OnlineRecommender.unowned(
                 restored.ranked(), List.of(), List.of(), java.util.Set.of()));
     }
 
@@ -79,10 +79,10 @@ public class RecommendationSnapshotsTest {
         store.save("rootA", "playlistA", snapshot(0));
         store.save("rootA", "playlistB", snapshot(30));
         store.save("rootB", "playlistA", snapshot(60));
-        store.added("rootA", songs(0, 1).get(0));
-        assertFalse(store.load("rootA", "playlistA", Map.of()).batches().visible().contains(songs(0, 1).get(0)));
-        assertEquals(songs(30, 8), store.load("rootA", "playlistB", Map.of()).batches().visible());
-        assertEquals(songs(60, 8), store.load("rootB", "playlistA", Map.of()).batches().visible());
+        store.added("rootA", tracks(0, 1).get(0));
+        assertFalse(store.load("rootA", "playlistA", Map.of()).batches().visible().contains(tracks(0, 1).get(0)));
+        assertEquals(tracks(30, 8), store.load("rootA", "playlistB", Map.of()).batches().visible());
+        assertEquals(tracks(60, 8), store.load("rootB", "playlistA", Map.of()).batches().visible());
         assertNull(store.load("rootB", "playlistB", Map.of()));
     }
 
@@ -90,8 +90,8 @@ public class RecommendationSnapshotsTest {
         var store = new RecommendationSnapshots(temp.newFolder());
         store.save("root", "old-uri", snapshot(0));
         var aliases = Map.of("old-uri", "rewrite-uri", "rewrite-uri", "renamed-uri");
-        assertEquals(songs(0, 8), store.load("root", "renamed-uri", aliases).batches().visible());
-        assertEquals(songs(0, 8), store.load("root", "renamed-uri", Map.of()).batches().visible());
+        assertEquals(tracks(0, 8), store.load("root", "renamed-uri", aliases).batches().visible());
+        assertEquals(tracks(0, 8), store.load("root", "renamed-uri", Map.of()).batches().visible());
         assertNull(store.load("root", "same-name-new-unrelated-uri", aliases));
         assertNull(store.load("different-root", "renamed-uri", aliases));
         assertThrows(IOException.class, () -> store.load("root", "loopA", Map.of("loopA", "loopB", "loopB", "loopA")));
@@ -120,15 +120,15 @@ public class RecommendationSnapshotsTest {
         store.save("otherRoot", "playlistA", stale);
         var dismissed = new RecommendationBatches(8);
         dismissed.restore(stale.batches());
-        dismissed.dismiss(songs(0, 1).get(0));
+        dismissed.dismiss(tracks(0, 1).get(0));
         store.save("root", "playlistA", new RecommendationSnapshots.Snapshot(
                 dismissed.save(), stale.round(), false, true));
-        store.added("root", songs(1, 1).get(0));
+        store.added("root", tracks(1, 1).get(0));
         store.save("root", "playlistA", stale);
         var reopened = new RecommendationSnapshots(directory).load("root", "playlistA", Map.of());
-        assertEquals(songs(2, 8), reopened.batches().visible());
-        assertFalse(store.load("root", "playlistB", Map.of()).batches().visible().contains(songs(1, 1).get(0)));
-        assertEquals(songs(0, 8), store.load("otherRoot", "playlistA", Map.of()).batches().visible());
+        assertEquals(tracks(2, 8), reopened.batches().visible());
+        assertFalse(store.load("root", "playlistB", Map.of()).batches().visible().contains(tracks(1, 1).get(0)));
+        assertEquals(tracks(0, 8), store.load("otherRoot", "playlistA", Map.of()).batches().visible());
     }
 
     @Test public void failedFirstLoadRequiresExplicitRefreshInsteadOfImplicitNavigationRetry() throws Exception {
@@ -143,7 +143,7 @@ public class RecommendationSnapshotsTest {
         });
         assertFalse(reopened.successful());
         assertEquals(1, calls.get());
-        assertEquals(songs(0, 8), store.refresh("root", "playlist", () -> snapshot(0)).batches().visible());
+        assertEquals(tracks(0, 8), store.refresh("root", "playlist", () -> snapshot(0)).batches().visible());
     }
 
     @Test public void newerRefreshedListWinsOverDelayedOlderScreenRemovalWrite() throws Exception {
@@ -153,12 +153,12 @@ public class RecommendationSnapshotsTest {
         var refreshed = store.refresh("root", "playlist", () -> snapshot(30));
         var delayed = new RecommendationBatches(8);
         delayed.restore(older.batches());
-        delayed.dismiss(songs(0, 1).get(0));
+        delayed.dismiss(tracks(0, 1).get(0));
         store.save("root", "playlist", new RecommendationSnapshots.Snapshot(
                 delayed.save(), 0, false, true, older.revision()));
         var loaded = store.load("root", "playlist", Map.of());
         assertEquals(refreshed.batches().visible(), loaded.batches().visible());
-        assertTrue(loaded.batches().dismissed().contains(OnlineRecommender.recordingKey(songs(0, 1).get(0))));
+        assertTrue(loaded.batches().dismissed().contains(OnlineRecommender.trackKey(tracks(0, 1).get(0))));
     }
 
     @Test public void disabledFirstLoadNeverCallsProviderOrInitializesWhileReenableCanLoadOnce() throws Exception {
@@ -180,25 +180,25 @@ public class RecommendationSnapshotsTest {
         assertEquals(1, calls.get());
     }
 
-    @Test public void countPreferenceRoundTripRetainsEightSongSelectionWhileShowingThree() throws Exception {
+    @Test public void countPreferenceRoundTripRetainsEightTrackSelectionWhileShowingThree() throws Exception {
         var store = new RecommendationSnapshots(temp.newFolder());
         var batches = new RecommendationBatches(8);
-        batches.update(songs(0, 24));
-        batches.setSongCount(3);
+        batches.update(tracks(0, 24));
+        batches.setTrackCount(3);
         store.save("root", "playlist", new RecommendationSnapshots.Snapshot(batches.save(), 0, false, true));
         var saved = store.load("root", "playlist", Map.of());
-        assertEquals(3, saved.batches().songCount());
+        assertEquals(3, saved.batches().trackCount());
         var reopened = new RecommendationBatches(3);
         reopened.restore(saved.batches());
-        assertEquals(songs(0, 3), reopened.visible());
-        reopened.setSongCount(8);
-        assertEquals(songs(0, 8), reopened.visible());
+        assertEquals(tracks(0, 3), reopened.visible());
+        reopened.setTrackCount(8);
+        assertEquals(tracks(0, 8), reopened.visible());
     }
 
     @Test public void cleanedMusicPresentationSurvivesPersistenceAndQualityRecheckOnNarrativeNamedUploader() throws Exception {
         var directory = temp.newFolder();
         var batches = new RecommendationBatches();
-        var music = OnlineRecommender.normalize(new OnlineSong(
+        var music = OnlineRecommender.normalize(new OnlineTrack(
                 "https://www.youtube.com/watch?v=AAAAAAAAAAA", "Tomorrow (Official Music Video)", "Weekend Vlogs", 200));
         batches.update(List.of(music));
         new RecommendationSnapshots(directory).save("root", "playlist",

@@ -17,11 +17,11 @@ import com.audiopile.app.playback.PlaybackObserver;
 import com.audiopile.app.playback.PlaybackGesture;
 import com.audiopile.app.playback.PlaybackQueue;
 import com.audiopile.app.ui.common.LocalCoverArtLoader;
-import com.audiopile.app.ui.common.PlayingSongRows;
+import com.audiopile.app.ui.common.PlayingTrackRows;
 import com.audiopile.app.ui.common.ScreenInsets;
-import com.audiopile.app.ui.common.LibrarySongsViewModel;
-import com.audiopile.app.ui.common.LocalSongMenu;
-import com.audiopile.app.ui.common.SongFileActions;
+import com.audiopile.app.ui.common.LibraryTracksViewModel;
+import com.audiopile.app.ui.common.LocalAudioMenu;
+import com.audiopile.app.ui.common.AudioFileActions;
 import com.audiopile.app.ui.common.AddToPlaylistViewModel;
 import com.audiopile.app.ui.common.AddToPlaylistSheet;
 import com.audiopile.app.data.storage.LibraryPreferences;
@@ -29,18 +29,18 @@ import androidx.lifecycle.ViewModelProvider;
 import com.audiopile.app.ui.common.UiPrompts;
 import com.google.android.material.snackbar.Snackbar;
 
-/** Presents the current service-owned song with transport, position and queue controls. */
+/** Presents the current service-owned track with transport, position and queue controls. */
 public final class NowPlayingActivity extends AppCompatActivity {
     private ActivityNowPlayingBinding view;
     private LocalCoverArtLoader coverArt;
     private Player player;
     private boolean seeking;
     private PlaybackQueueDialog queue;
-    private PopupMenu songOptions;
-    private LibrarySongsViewModel files;
+    private PopupMenu audioOptions;
+    private LibraryTracksViewModel files;
     private AddToPlaylistViewModel playlists;
     private AddToPlaylistSheet playlistSheet;
-    private FavouriteSongViewModel favourites;
+    private FavouriteTrackViewModel favourites;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -53,11 +53,11 @@ public final class NowPlayingActivity extends AppCompatActivity {
         bars.setAppearanceLightStatusBars(false);
         bars.setAppearanceLightNavigationBars(false);
         var application = (AudiopileApplication) getApplication();
-        coverArt = application.getSongCoverArt();
-        files = new ViewModelProvider(this).get(LibrarySongsViewModel.class);
+        coverArt = application.getTrackCoverArt();
+        files = new ViewModelProvider(this).get(LibraryTracksViewModel.class);
         playlists = new ViewModelProvider(this).get(AddToPlaylistViewModel.class);
-        favourites = new ViewModelProvider(this).get(FavouriteSongViewModel.class);
-        SongFileActions.bind(this, view.getRoot(), files, () -> {});
+        favourites = new ViewModelProvider(this).get(FavouriteTrackViewModel.class);
+        AudioFileActions.bind(this, view.getRoot(), files, () -> {});
         bindPlaylistPicker();
         setupControls();
         setupGestures();
@@ -79,11 +79,11 @@ public final class NowPlayingActivity extends AppCompatActivity {
         view.toolbar.getMenu().add(0, R.string.open_external_player, 1, R.string.open_external_player);
         view.toolbar.setOnMenuItemClickListener(item -> {
             if (player != null) {
-                if (item.getItemId() == R.string.open_external_player && currentLibrarySong()) {
+                if (item.getItemId() == R.string.open_external_player && currentLibraryTrack()) {
                     player.pause();
-                    var song = player.getCurrentMediaItem();
-                    files.performFileAction(PlaybackConnection.path(song), LocalSongMenu.Action.OPEN_PLAYER,
-                            PlaybackConnection.root(song));
+                    var track = player.getCurrentMediaItem();
+                    files.performFileAction(PlaybackConnection.path(track), LocalAudioMenu.Action.OPEN_PLAYER,
+                            PlaybackConnection.root(track));
                 }
             }
             return true;
@@ -115,40 +115,40 @@ public final class NowPlayingActivity extends AppCompatActivity {
             }
         });
         view.share.setOnClickListener(ignored -> {
-            if (currentLibrarySong()) {
-                var song = player.getCurrentMediaItem();
-                files.performFileAction(PlaybackConnection.path(song), LocalSongMenu.Action.SHARE,
-                        PlaybackConnection.root(song));
+            if (currentLibraryTrack()) {
+                var track = player.getCurrentMediaItem();
+                files.performFileAction(PlaybackConnection.path(track), LocalAudioMenu.Action.SHARE,
+                        PlaybackConnection.root(track));
             }
         });
         view.options.setOnClickListener(ignored -> {
-            if (songOptions != null) songOptions.dismiss();
+            if (audioOptions != null) audioOptions.dismiss();
             PopupMenu menu = UiPrompts.popup(this, view.options);
-            songOptions = menu;
+            audioOptions = menu;
             menu.setOnDismissListener(ignoredDismiss -> {
-                if (songOptions == menu) songOptions = null;
+                if (audioOptions == menu) audioOptions = null;
             });
             menu.getMenu().add(0, R.string.add_to_queue, 0, R.string.add_to_queue);
             menu.getMenu().add(0, R.string.add_to_playlist, 1, R.string.add_to_playlist);
             menu.getMenu().add(0, R.string.delete, 2, R.string.delete);
             menu.setOnMenuItemClickListener(item -> {
-                if (currentLibrarySong()) {
-                    var song = player.getCurrentMediaItem();
+                if (currentLibraryTrack()) {
+                    var track = player.getCurrentMediaItem();
                     if (item.getItemId() == R.string.delete) {
-                        CharSequence title = song.mediaMetadata.title;
-                        SongFileActions.request(this, files, LocalSongMenu.Action.DELETE,
-                                PlaybackConnection.path(song), title == null ? "" : title.toString(),
-                                PlaybackConnection.root(song));
+                        CharSequence title = track.mediaMetadata.title;
+                        AudioFileActions.request(this, files, LocalAudioMenu.Action.DELETE,
+                                PlaybackConnection.path(track), title == null ? "" : title.toString(),
+                                PlaybackConnection.root(track));
                     } else if (item.getItemId() == R.string.add_to_queue) {
-                        var metadata = song.mediaMetadata;
-                        var track = new PlaybackQueue.Track(PlaybackConnection.path(song),
+                        var metadata = track.mediaMetadata;
+                        var queueTrack = new PlaybackQueue.Track(PlaybackConnection.path(track),
                                 metadata.title == null ? "" : metadata.title.toString(),
                                 metadata.artist == null ? "" : metadata.artist.toString());
-                        if (((AudiopileApplication) getApplication()).getPlayback().addToQueue(track)) {
-                            Snackbar.make(view.getRoot(), R.string.song_added_to_queue, Snackbar.LENGTH_SHORT).show();
+                        if (((AudiopileApplication) getApplication()).getPlayback().addToQueue(queueTrack)) {
+                            Snackbar.make(view.getRoot(), R.string.track_added_to_queue, Snackbar.LENGTH_SHORT).show();
                         }
                     } else {
-                        playlists.choose(PlaybackConnection.root(song), PlaybackConnection.path(song));
+                        playlists.choose(PlaybackConnection.root(track), PlaybackConnection.path(track));
                     }
                 }
                 return true;
@@ -213,7 +213,7 @@ public final class NowPlayingActivity extends AppCompatActivity {
         var metadata = player.getMediaMetadata();
         if (!android.text.TextUtils.equals(view.title.getText(), metadata.title)) view.title.setText(metadata.title);
         view.artist.setText(metadata.artist);
-        coverArt.loadLarge(view.coverArt, PlayingSongRows.libraryPath(this, player));
+        coverArt.loadLarge(view.coverArt, PlayingTrackRows.libraryPath(this, player));
         boolean failed = player.getPlayerError() != null;
         boolean buffering = player.getPlaybackState() == Player.STATE_BUFFERING;
         view.status.setVisibility(failed ? View.VISIBLE : View.GONE);
@@ -251,7 +251,7 @@ public final class NowPlayingActivity extends AppCompatActivity {
 
             @Override public void transport(PlaybackGesture.Transport direction) {
                 if (!canTransport(direction)) return;
-                fadeInSongText();
+                fadeInTrackText();
                 if (direction == PlaybackGesture.Transport.PREVIOUS) player.seekToPreviousMediaItem();
                 if (direction == PlaybackGesture.Transport.NEXT) player.seekToNextMediaItem();
             }
@@ -259,7 +259,7 @@ public final class NowPlayingActivity extends AppCompatActivity {
     }
 
     /** Cross-fade title and artist so gesture skips change text smoothly with the sliding cover. */
-    private void fadeInSongText() {
+    private void fadeInTrackText() {
         for (View text : new View[] {view.title, view.artist}) {
             text.animate().cancel();
             text.setAlpha(0f);
@@ -267,7 +267,7 @@ public final class NowPlayingActivity extends AppCompatActivity {
         }
     }
 
-    private boolean currentLibrarySong() {
+    private boolean currentLibraryTrack() {
         if (player == null || player.getCurrentMediaItem() == null) return false;
         var root = new LibraryPreferences(this).getLibraryRoot();
         if (root != null && root.toString().equals(PlaybackConnection.root(player.getCurrentMediaItem()))) return true;
@@ -275,8 +275,8 @@ public final class NowPlayingActivity extends AppCompatActivity {
         return false;
     }
 
-    /** Show the Spotify-style destination sheet and keep the favourite heart in sync with the song.
-     * Playback may advance while the sheet is open without changing which song is added.
+    /** Show the Spotify-style destination sheet and keep the favourite heart in sync with the track.
+     * Playback may advance while the sheet is open without changing which track is added.
      */
     private void bindPlaylistPicker() {
         playlistSheet = AddToPlaylistSheet.bind(this, view.getRoot(), playlists, created -> {}, added -> {
@@ -295,10 +295,10 @@ public final class NowPlayingActivity extends AppCompatActivity {
             if (message != null) Snackbar.make(view.getRoot(), message, Snackbar.LENGTH_SHORT).show();
         });
         view.favourite.setOnClickListener(clicked -> {
-            if (!currentLibrarySong()) return;
+            if (!currentLibraryTrack()) return;
             com.audiopile.app.ui.common.TapFeedback.click(clicked);
-            var song = player.getCurrentMediaItem();
-            favourites.toggle(PlaybackConnection.root(song), PlaybackConnection.path(song));
+            var track = player.getCurrentMediaItem();
+            favourites.toggle(PlaybackConnection.root(track), PlaybackConnection.path(track));
         });
     }
 
@@ -322,7 +322,7 @@ public final class NowPlayingActivity extends AppCompatActivity {
     @Override protected void onStop() {
         seeking = false;
         if (queue != null) queue.dismiss();
-        if (songOptions != null) songOptions.dismiss();
+        if (audioOptions != null) audioOptions.dismiss();
         if (playlistSheet != null) playlistSheet.dismiss();
         super.onStop();
     }

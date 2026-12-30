@@ -5,7 +5,7 @@ import com.audiopile.core.model.PlaylistEntry;
 
 import java.util.List;
 
-/** Snapshots visible song order and the selected occurrence independently of Android playback. */
+/** Snapshots visible track order and the selected occurrence independently of Android playback. */
 public record PlaybackQueue(List<Track> tracks, int selectedIndex) {
     public record Track(String path, String title, String artist) {}
 
@@ -24,7 +24,7 @@ public record PlaybackQueue(List<Track> tracks, int selectedIndex) {
                 track.getTitle(), track.getArtist())).toList(), tracks.indexOf(selected));
     }
 
-    /** Capture playlist occurrences, including repeated songs, in their current visible order.
+    /** Capture playlist occurrences, including repeated tracks, in their current visible order.
      * The occurrence index distinguishes repeated paths when starting playback.
      */
     public static PlaybackQueue playlist(List<PlaylistEntry> entries, int selectedIndex) {

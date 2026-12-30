@@ -83,14 +83,14 @@
                         android:src="@drawable/ic_shuffle" android:contentDescription="@string/shuffle_off" />
                     <ImageButton android:id="@+id/previous" style="@style/Widget.Audiopile.PlayerButton.Transport"
                         android:layout_width="0dp" android:layout_weight="1"
-                        android:src="@drawable/ic_skip_previous" android:contentDescription="@string/previous_song" />
+                        android:src="@drawable/ic_skip_previous" android:contentDescription="@string/previous_audio" />
                     <ImageButton android:id="@+id/play_pause" style="@style/Widget.Audiopile.PlayerButton"
                         android:layout_width="64dp" android:layout_height="64dp" android:padding="12dp"
                         android:src="@drawable/ic_play" android:contentDescription="@string/play"
                         android:background="@drawable/bg_player_play" app:tint="@color/player_background" />
                     <ImageButton android:id="@+id/next" style="@style/Widget.Audiopile.PlayerButton.Transport"
                         android:layout_width="0dp" android:layout_weight="1"
-                        android:src="@drawable/ic_skip_next" android:contentDescription="@string/next_song" />
+                        android:src="@drawable/ic_skip_next" android:contentDescription="@string/next_audio" />
                     <ImageButton android:id="@+id/repeat" style="@style/Widget.Audiopile.PlayerButton.Dark"
                         android:layout_width="0dp" android:layout_weight="1" app:tint="@color/player_toggle"
                         android:src="@drawable/ic_repeat" android:contentDescription="@string/repeat_off" />
@@ -100,9 +100,9 @@
                     <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
                         android:layout_weight="1" android:layout_marginHorizontal="4dp" android:orientation="vertical" android:gravity="center">
                         <ImageButton android:id="@+id/share" style="@style/Widget.Audiopile.PlayerButton.Dark"
-                            android:src="@drawable/ic_share" android:contentDescription="@string/share_song" />
+                            android:src="@drawable/ic_share" android:contentDescription="@string/share_audio" />
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                            android:text="@string/share_song" android:textSize="12sp"
+                            android:text="@string/share_audio" android:textSize="12sp"
                             android:textColor="@color/player_secondary" android:importantForAccessibility="no" />
                     </LinearLayout>
                     <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
@@ -116,7 +116,7 @@
                     <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
                         android:layout_weight="1" android:layout_marginHorizontal="4dp" android:orientation="vertical" android:gravity="center">
                         <ImageButton android:id="@+id/options" style="@style/Widget.Audiopile.PlayerButton.Dark"
-                            android:src="@drawable/ic_more_vert" android:contentDescription="@string/song_options" />
+                            android:src="@drawable/ic_more_vert" android:contentDescription="@string/audio_options" />
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
                             android:text="@string/player_options" android:textSize="12sp"
                             android:textColor="@color/player_secondary" android:importantForAccessibility="no" />

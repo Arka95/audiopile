@@ -12,80 +12,80 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.audiopile.app.R;
 import com.audiopile.app.data.model.LibraryTrack;
-import com.audiopile.app.databinding.ContentLibrarySongsBinding;
+import com.audiopile.app.databinding.ContentLibraryTracksBinding;
 import com.audiopile.app.playback.PlaybackObserver;
 import com.google.android.material.snackbar.Snackbar;
 
 import java.util.List;
 import java.util.function.Consumer;
 
-/** Binds the themed song search, results and empty states shared by both library screens. */
-public final class LibrarySongsContent {
-    private LibrarySongsContent() {}
+/** Binds the themed track search, results and empty states shared by both library screens. */
+public final class LibraryTracksContent {
+    private LibraryTracksContent() {}
 
-    /** Scroll the All Songs list to its playing row when the persistent mini-player is used. */
-    public static void focusPlayingSong(ContentLibrarySongsBinding binding) {
-        if (binding.songList.getTag(R.id.song_list) instanceof Runnable jump) jump.run();
+    /** Scroll the All Tracks list to its playing row when the persistent mini-player is used. */
+    public static void focusPlayingTrack(ContentLibraryTracksBinding binding) {
+        if (binding.trackList.getTag(R.id.track_list) instanceof Runnable jump) jump.run();
     }
 
     /** Connect shared content to the screen-scoped library model and row action.
      * Search changes filter locally while selection remains independent of visible results.
      */
-    public static void bind(ContentLibrarySongsBinding binding, LifecycleOwner owner,
-                            LibrarySongsViewModel model, boolean selectable,
+    public static void bind(ContentLibraryTracksBinding binding, LifecycleOwner owner,
+                            LibraryTracksViewModel model, boolean selectable,
                             Consumer<LibraryTrack> onClick) {
         bind(binding, owner, model, selectable, onClick, null);
     }
 
     /** Bind with optional playlist action to launch the destination sheet.
-     * The playing song's row is outlined while the screen is started.
+     * The playing track's row is outlined while the screen is started.
      */
-    public static void bind(ContentLibrarySongsBinding binding, LifecycleOwner owner,
-                            LibrarySongsViewModel model, boolean selectable,
+    public static void bind(ContentLibraryTracksBinding binding, LifecycleOwner owner,
+                            LibraryTracksViewModel model, boolean selectable,
                             Consumer<LibraryTrack> onClick, @Nullable Consumer<LibraryTrack> addToPlaylist) {
-        LocalSongMenu.Scope menuScope = addToPlaylist == null
-                ? LocalSongMenu.Scope.PICKER : LocalSongMenu.Scope.LIBRARY;
+        LocalAudioMenu.Scope menuScope = addToPlaylist == null
+                ? LocalAudioMenu.Scope.PICKER : LocalAudioMenu.Scope.LIBRARY;
         LibraryTrackAdapter adapter = new LibraryTrackAdapter(selectable, menuScope, onClick,
                 (track, action) -> {
-                    if (action == LocalSongMenu.Action.ADD_TO_QUEUE) {
+                    if (action == LocalAudioMenu.Action.ADD_TO_QUEUE) {
                         if (model.addToQueue(track)) {
-                            Snackbar.make(binding.getRoot(), R.string.song_added_to_queue, Snackbar.LENGTH_SHORT).show();
+                            Snackbar.make(binding.getRoot(), R.string.track_added_to_queue, Snackbar.LENGTH_SHORT).show();
                         }
-                    } else if (action == LocalSongMenu.Action.ADD_TO_PLAYLIST && addToPlaylist != null) {
+                    } else if (action == LocalAudioMenu.Action.ADD_TO_PLAYLIST && addToPlaylist != null) {
                         addToPlaylist.accept(track);
                     } else {
-                        SongFileActions.request(binding.getRoot().getContext(), model,
+                        AudioFileActions.request(binding.getRoot().getContext(), model,
                                 action, track.getRelativePlaylistPath(), track.getDisplayName());
                     }
                 });
         LinearLayoutManager layout = new LinearLayoutManager(binding.getRoot().getContext());
-        binding.songList.setLayoutManager(layout);
+        binding.trackList.setLayoutManager(layout);
         LibraryFolderAdapter folders = model.isFolderBrowsing()
                 ? new LibraryFolderAdapter(path -> {
                     model.openFolder(path);
-                    binding.songList.scrollToPosition(0);
+                    binding.trackList.scrollToPosition(0);
                 }) : null;
         var application = (com.audiopile.app.AudiopileApplication) binding.getRoot().getContext().getApplicationContext();
         LibraryGroupAdapter groups = model.getGroupKind() == null ? null
-                : new LibraryGroupAdapter(model.getGroupKind(), application.getSongCoverArt(), group -> {
+                : new LibraryGroupAdapter(model.getGroupKind(), application.getTrackCoverArt(), group -> {
                     model.browseGroups(model.getGroupKind(), group.key());
-                    binding.songList.scrollToPosition(0);
+                    binding.trackList.scrollToPosition(0);
                 });
         RecyclerView.Adapter<?> prefix = folders != null ? folders : groups;
-        binding.songList.setAdapter(prefix == null ? adapter : new ConcatAdapter(prefix, adapter));
-        application.getSongCoverArt().observe(owner, adapter);
-        if (groups != null) application.getSongCoverArt().observe(owner, groups);
+        binding.trackList.setAdapter(prefix == null ? adapter : new ConcatAdapter(prefix, adapter));
+        application.getTrackCoverArt().observe(owner, adapter);
+        if (groups != null) application.getTrackCoverArt().observe(owner, groups);
         String[] playing = {null};
         Runnable mark = () -> {
-            if (binding.songList.isShown()) adapter.setPlayingPath(playing[0]);
+            if (binding.trackList.isShown()) adapter.setPlayingPath(playing[0]);
         };
-        binding.songList.setTag(R.id.song_list, (Runnable) () -> {
+        binding.trackList.setTag(R.id.track_list, (Runnable) () -> {
             int index = adapter.indexOf(playing[0]);
             if (index >= 0 && prefix != null) index += prefix.getItemCount();
-            PlayingSongRows.focus(binding.songList, index);
+            PlayingTrackRows.focus(binding.trackList, index);
         });
         new PlaybackObserver(owner, application.getPlayback(), player -> {
-            playing[0] = PlayingSongRows.libraryPath(binding.getRoot().getContext(), player);
+            playing[0] = PlayingTrackRows.libraryPath(binding.getRoot().getContext(), player);
             mark.run();
         });
         binding.searchInput.setText(model.getQuery());
@@ -110,7 +110,7 @@ public final class LibrarySongsContent {
         });
     }
 
-    private static void renderState(ContentLibrarySongsBinding binding, LibrarySongsViewModel model,
+    private static void renderState(ContentLibraryTracksBinding binding, LibraryTracksViewModel model,
                                     UiState<List<LibraryTrack>> state, int count) {
         boolean loading = state.getStatus() == UiState.Status.LOADING;
         boolean error = state.getStatus() == UiState.Status.ERROR;
@@ -121,24 +121,24 @@ public final class LibrarySongsContent {
         boolean empty = rowCount == 0 && !loading && state.getStatus() != UiState.Status.IDLE;
         binding.progress.setVisibility(loading ? View.VISIBLE : View.INVISIBLE);
         binding.emptyState.setVisibility(empty ? View.VISIBLE : View.GONE);
-        binding.songList.setVisibility(rowCount == 0 ? View.GONE : View.VISIBLE);
-        binding.songCount.setVisibility(empty ? View.GONE : View.VISIBLE);
+        binding.trackList.setVisibility(rowCount == 0 ? View.GONE : View.VISIBLE);
+        binding.trackCount.setVisibility(empty ? View.GONE : View.VISIBLE);
         var resources = binding.getRoot().getResources();
-        binding.songCount.setText(error ? state.getMessage() : model.getQuery().isBlank()
-                ? resources.getQuantityString(R.plurals.songs, model.getTotalCount(), model.getTotalCount())
-                : resources.getString(R.string.filtered_song_count, count, model.getTotalCount()));
+        binding.trackCount.setText(error ? state.getMessage() : model.getQuery().isBlank()
+                ? resources.getQuantityString(R.plurals.tracks, model.getTotalCount(), model.getTotalCount())
+                : resources.getString(R.string.filtered_track_count, count, model.getTotalCount()));
         if (model.isFolderBrowsing() && !error) {
-            binding.songCount.setText(resources.getString(R.string.folder_contents_count,
+            binding.trackCount.setText(resources.getString(R.string.folder_contents_count,
                     resources.getQuantityString(R.plurals.folders, folderCount, folderCount),
-                    binding.songCount.getText()));
+                    binding.trackCount.getText()));
         }
         if (groupIndex && !error) {
-            binding.songCount.setText(resources.getQuantityString(
+            binding.trackCount.setText(resources.getQuantityString(
                     LibraryGroupAdapter.count(model.getGroupKind()), groupCount, groupCount));
         }
         binding.emptyState.setText(error ? state.getMessage() : resources.getString(
                 !model.getQuery().isBlank() ? groupIndex ? R.string.no_matching_groups : R.string.no_search_results
-                        : model.isFolderBrowsing() ? R.string.no_folder_songs
-                        : model.getSelectedGroup() != null ? R.string.no_group_songs : R.string.no_library_songs));
+                        : model.isFolderBrowsing() ? R.string.no_folder_tracks
+                        : model.getSelectedGroup() != null ? R.string.no_group_tracks : R.string.no_library_tracks));
     }
 }

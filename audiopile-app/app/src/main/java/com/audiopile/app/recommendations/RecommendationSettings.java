@@ -1,13 +1,13 @@
 package com.audiopile.app.recommendations;
 
 /** Validated user choices shared by Settings, recommendation loading and temporary warming. */
-public record RecommendationSettings(boolean enabled, int songCount) {
+public record RecommendationSettings(boolean enabled, int trackCount) {
     public static final int MIN_COUNT = 3;
     public static final int MAX_COUNT = 8;
     public static final int DEFAULT_COUNT = 5;
 
     public RecommendationSettings {
-        if (songCount < MIN_COUNT || songCount > MAX_COUNT) {
+        if (trackCount < MIN_COUNT || trackCount > MAX_COUNT) {
             throw new IllegalArgumentException("Recommendation count must be between 3 and 8.");
         }
     }

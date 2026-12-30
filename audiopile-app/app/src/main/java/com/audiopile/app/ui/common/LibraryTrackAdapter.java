@@ -9,7 +9,7 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.audiopile.app.data.model.LibraryTrack;
 import com.audiopile.app.AudiopileApplication;
-import com.audiopile.app.databinding.ItemSongBinding;
+import com.audiopile.app.databinding.ItemTrackBinding;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -21,33 +21,33 @@ import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.BiConsumer;
 
-/** Renders shared library rows as selectable picker entries or playable songs. */
+/** Renders shared library rows as selectable picker entries or playable tracks. */
 public final class LibraryTrackAdapter extends RecyclerView.Adapter<LibraryTrackAdapter.ViewHolder> {
     private final List<LibraryTrack> tracks = new ArrayList<>();
     private final Map<String, Integer> positions = new HashMap<>();
     private final Set<String> selectedPaths = new LinkedHashSet<>();
     private final Consumer<LibraryTrack> onClick;
     private final boolean selectable;
-    private final BiConsumer<LibraryTrack, LocalSongMenu.Action> onAction;
-    private final LocalSongMenu.Scope menuScope;
+    private final BiConsumer<LibraryTrack, LocalAudioMenu.Action> onAction;
+    private final LocalAudioMenu.Scope menuScope;
     private LocalCoverArtLoader coverArt;
     private String playingPath;
     private int playingPosition = -1;
 
     public LibraryTrackAdapter(boolean selectable, Consumer<LibraryTrack> onClick,
-                               BiConsumer<LibraryTrack, LocalSongMenu.Action> onAction) {
-        this(selectable, LocalSongMenu.Scope.PICKER, onClick, onAction);
+                               BiConsumer<LibraryTrack, LocalAudioMenu.Action> onAction) {
+        this(selectable, LocalAudioMenu.Scope.PICKER, onClick, onAction);
     }
 
-    public LibraryTrackAdapter(boolean selectable, LocalSongMenu.Scope menuScope, Consumer<LibraryTrack> onClick,
-                               BiConsumer<LibraryTrack, LocalSongMenu.Action> onAction) {
+    public LibraryTrackAdapter(boolean selectable, LocalAudioMenu.Scope menuScope, Consumer<LibraryTrack> onClick,
+                               BiConsumer<LibraryTrack, LocalAudioMenu.Action> onAction) {
         this.selectable = selectable;
         this.menuScope = menuScope;
         this.onClick = onClick;
         this.onAction = onAction;
     }
 
-    /** Highlight the row whose playlist path matches the playing song; null clears it.
+    /** Highlight the row whose playlist path matches the playing track; null clears it.
      * Returns the adapter position of the playing row, or -1 when it is not listed.
      */
     public int setPlayingPath(String path) {
@@ -93,8 +93,8 @@ public final class LibraryTrackAdapter extends RecyclerView.Adapter<LibraryTrack
     @NonNull
     @Override
     public ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-        coverArt = ((AudiopileApplication) parent.getContext().getApplicationContext()).getSongCoverArt();
-        ItemSongBinding binding = ItemSongBinding.inflate(
+        coverArt = ((AudiopileApplication) parent.getContext().getApplicationContext()).getTrackCoverArt();
+        ItemTrackBinding binding = ItemTrackBinding.inflate(
                 LayoutInflater.from(parent.getContext()), parent, false);
         return new ViewHolder(binding);
     }
@@ -114,10 +114,10 @@ public final class LibraryTrackAdapter extends RecyclerView.Adapter<LibraryTrack
     @Override public void onViewRecycled(@NonNull ViewHolder holder) { coverArt.cancel(holder.binding.coverArt); }
 
     final class ViewHolder extends RecyclerView.ViewHolder {
-        private final ItemSongBinding binding;
+        private final ItemTrackBinding binding;
         private LibraryTrack track;
 
-        ViewHolder(ItemSongBinding binding) {
+        ViewHolder(ItemTrackBinding binding) {
             super(binding.getRoot());
             this.binding = binding;
         }
@@ -131,12 +131,12 @@ public final class LibraryTrackAdapter extends RecyclerView.Adapter<LibraryTrack
             binding.selected.setVisibility(selectable ? View.VISIBLE : View.GONE);
             binding.selected.setChecked(selectedPaths.contains(track.getRelativePlaylistPath()));
             boolean playing = track.getRelativePlaylistPath().equals(playingPath);
-            PlayingSongRows.bind(binding, playing);
+            PlayingTrackRows.bind(binding, playing);
             binding.card.setOnClickListener(view -> {
                 TapFeedback.click(view);
                 onClick.accept(track);
             });
-            binding.songMenu.setOnClickListener(view -> LocalSongMenu.show(view, menuScope, action -> {
+            binding.audioMenu.setOnClickListener(view -> LocalAudioMenu.show(view, menuScope, action -> {
                 int position = getBindingAdapterPosition();
                 if (position != RecyclerView.NO_POSITION
                         && tracks.get(position).getRelativePlaylistPath().equals(track.getRelativePlaylistPath())) {

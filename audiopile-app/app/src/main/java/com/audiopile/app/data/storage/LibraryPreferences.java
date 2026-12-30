@@ -88,7 +88,7 @@ public final class LibraryPreferences {
     /** Persist validated display choices without cancelling permanent jobs or deleting temporary audio. */
     public void setRecommendationSettings(RecommendationSettings settings) {
         preferences.edit().putBoolean(KEY_RECOMMENDATIONS_ENABLED, settings.enabled())
-                .putInt(KEY_RECOMMENDATION_COUNT, settings.songCount()).apply();
+                .putInt(KEY_RECOMMENDATION_COUNT, settings.trackCount()).apply();
     }
 
     /** Observe only recommendation preferences and return the exact listener's lifecycle cleanup. */

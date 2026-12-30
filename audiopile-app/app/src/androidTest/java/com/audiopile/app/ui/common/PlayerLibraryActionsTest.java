@@ -54,11 +54,11 @@ public class PlayerLibraryActionsTest {
     @Test public void sharingAndExternalPlaybackRejectAnOldLibraryBeforeResolvingFiles() throws Exception {
         var instrumentation = InstrumentationRegistry.getInstrumentation();
         var application = (AudiopileApplication) instrumentation.getTargetContext().getApplicationContext();
-        for (var action : List.of(LocalSongMenu.Action.SHARE, LocalSongMenu.Action.OPEN_PLAYER)) {
+        for (var action : List.of(LocalAudioMenu.Action.SHARE, LocalAudioMenu.Action.OPEN_PLAYER)) {
             var store = new ViewModelStore();
-            var result = new AtomicReference<UiState<LibrarySongsViewModel.FileActionResult>>();
+            var result = new AtomicReference<UiState<LibraryTracksViewModel.FileActionResult>>();
             var completed = new CountDownLatch(1);
-            var model = new LibrarySongsViewModel(application, new SavedStateHandle());
+            var model = new LibraryTracksViewModel(application, new SavedStateHandle());
             try {
                 instrumentation.runOnMainSync(() -> {
                     store.put("model", model);

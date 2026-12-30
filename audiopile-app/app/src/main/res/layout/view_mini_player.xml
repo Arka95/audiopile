@@ -34,10 +34,10 @@
             </LinearLayout>
         </LinearLayout>
         <ImageButton android:id="@+id/previous" style="@style/Widget.Audiopile.PlayerButton.Transport"
-            android:src="@drawable/ic_skip_previous" android:contentDescription="@string/previous_song" />
+            android:src="@drawable/ic_skip_previous" android:contentDescription="@string/previous_audio" />
         <ImageButton android:id="@+id/play_pause" style="@style/Widget.Audiopile.PlayerButton.Transport"
             android:src="@drawable/ic_play" android:contentDescription="@string/play" />
         <ImageButton android:id="@+id/next" style="@style/Widget.Audiopile.PlayerButton.Transport"
-            android:src="@drawable/ic_skip_next" android:contentDescription="@string/next_song" />
+            android:src="@drawable/ic_skip_next" android:contentDescription="@string/next_audio" />
     </LinearLayout>
 </LinearLayout>

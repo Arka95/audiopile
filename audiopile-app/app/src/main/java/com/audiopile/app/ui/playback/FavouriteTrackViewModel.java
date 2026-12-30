@@ -19,10 +19,10 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 
-/** Tracks whether the playing song is in the local Favourites playlist and toggles it off-thread.
- * Membership is read once per song path; toggles hold the library configuration lock.
+/** Tracks whether the playing track is in the local Favourites playlist and toggles it off-thread.
+ * Membership is read once per track path; toggles hold the library configuration lock.
  */
-public final class FavouriteSongViewModel extends AndroidViewModel {
+public final class FavouriteTrackViewModel extends AndroidViewModel {
     private static final long RETRY_DELAY_MILLIS = 5_000;
     public record State(String root, String path, boolean favourite) {}
 
@@ -32,7 +32,7 @@ public final class FavouriteSongViewModel extends AndroidViewModel {
     private final MutableLiveData<Event<String>> messages = new MutableLiveData<>();
     private final FavouriteRequestTracker requests = new FavouriteRequestTracker();
 
-    public FavouriteSongViewModel(@NonNull Application application) {
+    public FavouriteTrackViewModel(@NonNull Application application) {
         super(application);
         mainExecutor = ContextCompat.getMainExecutor(application);
     }
@@ -40,7 +40,7 @@ public final class FavouriteSongViewModel extends AndroidViewModel {
     public LiveData<State> state() { return state; }
     public LiveData<Event<String>> messages() { return messages; }
 
-    /** Load favourite membership for a newly playing library song; repeated paths are ignored. */
+    /** Load favourite membership for a newly playing library track; repeated paths are ignored. */
     public void check(String root, String path) {
         if (requests.select(root, path)) state.setValue(null);
         FavouriteRequestTracker.Request request = requests.beginLookup(SystemClock.elapsedRealtime());
@@ -62,7 +62,7 @@ public final class FavouriteSongViewModel extends AndroidViewModel {
         });
     }
 
-    /** Add or remove the song from Favourites and publish the new state. */
+    /** Add or remove the track from Favourites and publish the new state. */
     public void toggle(String root, String path) {
         State current = state.getValue();
         if (current == null || !Objects.equals(current.root(), root) || !Objects.equals(current.path(), path)) return;
@@ -88,7 +88,7 @@ public final class FavouriteSongViewModel extends AndroidViewModel {
         });
     }
 
-    /** Recheck a song after another screen adds it to or removes it from Favourites. */
+    /** Recheck a track after another screen adds it to or removes it from Favourites. */
     public void refresh(String root, String path) {
         if (requests.refresh(root, path)) state.setValue(null);
         check(root, path);

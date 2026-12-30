@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Locale;
 
 /** Removes every local membership and checkpoint before deleting the audio file last. */
-public final class SongDeletion {
+public final class AudioDeletion {
     public interface IStorage {
         List<PlaylistDocument> playlists() throws StorageException;
         String writePlaylist(String uri, List<PlaylistEntry> entries) throws StorageException;
@@ -18,7 +18,7 @@ public final class SongDeletion {
     }
 
     private record Written(PlaylistDocument original, String updatedUri) {}
-    private SongDeletion() {}
+    private AudioDeletion() {}
 
     /** Prepare all affected playlists, then checkpoint metadata before deleting the file.
      * Failures compensate prior edits while the original audio still exists.

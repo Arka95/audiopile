@@ -47,7 +47,7 @@ public class PlaylistActionsTest {
         assertTrue(fixture.queued.isEmpty());
     }
 
-    @Test public void pastedCatalogLinkSyncsTheMatchingSource() throws Exception {
+    @Test public void pastedStoreLinkSyncsTheMatchingSource() throws Exception {
         Fixture fixture = new Fixture();
         assertEquals(PlaylistActions.Outcome.SYNC_QUEUED, fixture.actions.addOrSync(List.of(new PlaylistLink(URL))));
         assertEquals(List.of(URL), fixture.queued);

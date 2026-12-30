@@ -13,35 +13,35 @@ import com.audiopile.app.data.storage.LibraryPreferences;
 import com.audiopile.app.databinding.ActivityLibraryFoldersBinding;
 import com.audiopile.app.ui.common.AddToPlaylistSheet;
 import com.audiopile.app.ui.common.AddToPlaylistViewModel;
-import com.audiopile.app.ui.common.LibrarySongsContent;
-import com.audiopile.app.ui.common.LibrarySongsViewModel;
-import com.audiopile.app.ui.common.SongFileActions;
+import com.audiopile.app.ui.common.LibraryTracksContent;
+import com.audiopile.app.ui.common.LibraryTracksViewModel;
+import com.audiopile.app.ui.common.AudioFileActions;
 import com.audiopile.app.ui.common.TapFeedback;
 
 /** Retains folder browsing content independently of the activity's navigation shell. */
 public final class LibraryFoldersContent {
     public static final String VIEW_MODEL_KEY = "folders_library";
     private final ActivityLibraryFoldersBinding binding;
-    private final LibrarySongsViewModel viewModel;
+    private final LibraryTracksViewModel viewModel;
     private final AddToPlaylistSheet playlistSheet;
 
-    /** Bind folder-specific models once while reusing shared song rows and file actions.
-     * The owner retains directory/search state separately from its All Songs destination.
+    /** Bind folder-specific models once while reusing shared track rows and file actions.
+     * The owner retains directory/search state separately from its All Tracks destination.
      */
     public LibraryFoldersContent(AppCompatActivity owner, ActivityLibraryFoldersBinding binding,
                                  Runnable leaveFolders) {
         this.binding = binding;
         var models = new ViewModelProvider(owner);
-        viewModel = models.get(VIEW_MODEL_KEY, LibrarySongsViewModel.class);
+        viewModel = models.get(VIEW_MODEL_KEY, LibraryTracksViewModel.class);
         if (!viewModel.isFolderBrowsing()) viewModel.openFolder("Music");
         var playlists = models.get("folders_playlists", AddToPlaylistViewModel.class);
         playlistSheet = AddToPlaylistSheet.bind(owner, binding.getRoot(), playlists, created -> {}, added -> {});
-        binding.librarySongs.searchBox.setHint(R.string.search_folders_and_songs);
-        LibrarySongsContent.bind(binding.librarySongs, owner, viewModel, false, viewModel::play, track -> {
+        binding.libraryTracks.searchBox.setHint(R.string.search_folders_and_tracks);
+        LibraryTracksContent.bind(binding.libraryTracks, owner, viewModel, false, viewModel::play, track -> {
             var root = new LibraryPreferences(owner).getLibraryRoot();
             if (root != null) playlists.choose(root.toString(), track.getRelativePlaylistPath());
         });
-        SongFileActions.bind(owner, binding.getRoot(), viewModel, viewModel::load);
+        AudioFileActions.bind(owner, binding.getRoot(), viewModel, viewModel::load);
         viewModel.getTracks().observe(owner, state -> binding.folderPath.setText(viewModel.getFolderPath()));
         binding.backButton.setOnClickListener(view -> {
             TapFeedback.click(view);
@@ -50,7 +50,7 @@ public final class LibraryFoldersContent {
         retainViewState(owner);
     }
 
-    /** Save folder widgets separately from the identical IDs in All Songs.
+    /** Save folder widgets separately from the identical IDs in All Tracks.
      * The owner restores this hierarchy only after the folder content has been bound.
      */
     private void retainViewState(AppCompatActivity owner) {
@@ -89,7 +89,7 @@ public final class LibraryFoldersContent {
      */
     public boolean goUp() {
         if (!viewModel.goUpFolder()) return false;
-        binding.librarySongs.songList.scrollToPosition(0);
+        binding.libraryTracks.trackList.scrollToPosition(0);
         return true;
     }
 
@@ -97,13 +97,13 @@ public final class LibraryFoldersContent {
      * The host owns dismissing the keyboard for the shared window.
      */
     public void clearSearchFocus() {
-        binding.librarySongs.searchInput.clearFocus();
+        binding.libraryTracks.searchInput.clearFocus();
     }
 
     /** Focus the playing folder row when the persistent mini-player is used.
-     * Shared row logic accounts for directory entries preceding songs.
+     * Shared row logic accounts for directory entries preceding tracks.
      */
-    public void focusPlayingSong() {
-        LibrarySongsContent.focusPlayingSong(binding.librarySongs);
+    public void focusPlayingTrack() {
+        LibraryTracksContent.focusPlayingTrack(binding.libraryTracks);
     }
 }

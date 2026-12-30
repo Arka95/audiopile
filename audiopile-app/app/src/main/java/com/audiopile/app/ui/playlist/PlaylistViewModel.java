@@ -58,7 +58,7 @@ public final class PlaylistViewModel extends AndroidViewModel {
         if (documentUri == null || paths.isEmpty()) {
             return;
         }
-        runEdit(() -> repository.addTracks(documentUri, paths), getApplication().getString(R.string.songs_added));
+        runEdit(() -> repository.addTracks(documentUri, paths), getApplication().getString(R.string.tracks_added));
     }
 
     public void removeTrack(int index, String expectedPath) {
@@ -67,7 +67,7 @@ public final class PlaylistViewModel extends AndroidViewModel {
         }
         runEdit(
                 () -> repository.removeTrack(documentUri, index, expectedPath),
-                getApplication().getString(R.string.song_removed));
+                getApplication().getString(R.string.track_removed));
     }
 
     public void reorderTracks(List<PlaylistEntry> orderedEntries) {

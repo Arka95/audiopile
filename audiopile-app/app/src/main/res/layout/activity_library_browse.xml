@@ -13,6 +13,6 @@
         <androidx.appcompat.widget.AppCompatImageButton android:id="@+id/back_button"
             style="@style/Widget.Audiopile.BackOverlay" />
     </FrameLayout>
-    <include android:id="@+id/library_songs" layout="@layout/content_library_songs"
+    <include android:id="@+id/library_tracks" layout="@layout/content_library_tracks"
         android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
 </LinearLayout>

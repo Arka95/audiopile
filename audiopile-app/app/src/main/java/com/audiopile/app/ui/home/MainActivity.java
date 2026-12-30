@@ -33,12 +33,12 @@ import com.audiopile.app.ui.common.AddDownloadDialog;
 import com.audiopile.app.ui.common.PlaylistActionsViewModel;
 import com.audiopile.app.ui.common.PlaylistRefreshControl;
 import com.audiopile.app.ui.common.UiState;
-import com.audiopile.app.ui.common.LibrarySongsContent;
+import com.audiopile.app.ui.common.LibraryTracksContent;
 import com.audiopile.app.ui.common.AddToPlaylistSheet;
 import com.audiopile.app.ui.common.AddToPlaylistViewModel;
-import com.audiopile.app.ui.common.LibrarySongsViewModel;
+import com.audiopile.app.ui.common.LibraryTracksViewModel;
 import com.audiopile.app.ui.common.NavigationActivity;
-import com.audiopile.app.ui.common.SongFileActions;
+import com.audiopile.app.ui.common.AudioFileActions;
 import com.audiopile.app.ui.folders.LibraryFoldersContent;
 import com.audiopile.app.ui.playlist.PlaylistActivity;
 import com.audiopile.app.ui.settings.SettingsActivity;
@@ -54,7 +54,7 @@ public final class MainActivity extends NavigationActivity {
 
     private ActivityMainBinding binding;
     private MainViewModel viewModel;
-    private LibrarySongsViewModel librarySongs;
+    private LibraryTracksViewModel libraryTracks;
     private PlaylistActionsViewModel playlistActions;
     private AddToPlaylistViewModel addToPlaylist;
     private AddToPlaylistSheet playlistSheet;
@@ -83,16 +83,16 @@ public final class MainActivity extends NavigationActivity {
         setContentView(binding.getRoot());
 
         viewModel = new ViewModelProvider(this).get(MainViewModel.class);
-        librarySongs = new ViewModelProvider(this).get(LibrarySongsViewModel.class);
+        libraryTracks = new ViewModelProvider(this).get(LibraryTracksViewModel.class);
         playlistActions = new ViewModelProvider(this).get(PlaylistActionsViewModel.class);
         setupToolbarActions();
         setupPlaylistList();
         playlistRefresh = new PlaylistRefreshControl(this, binding.playlistsContent,
                 viewModel::isShowingRemotePlaylists, () -> {
                     viewModel.refresh();
-                    if (selectedDestination == R.id.nav_all_songs) librarySongs.load();
+                    if (selectedDestination == R.id.nav_all_tracks) libraryTracks.load();
                 });
-        setupLibrarySongs();
+        setupLibraryTracks();
         setupActions();
         observePlaylists();
         setupBackNavigation();
@@ -127,7 +127,7 @@ public final class MainActivity extends NavigationActivity {
             viewModel.refresh();
             if (adapter != null) adapter.notifyItemRangeChanged(0, adapter.getItemCount());
         }
-        if (librarySongs != null && selectedDestination == R.id.nav_all_songs) librarySongs.load();
+        if (libraryTracks != null && selectedDestination == R.id.nav_all_tracks) libraryTracks.load();
         if (folders != null && selectedDestination == R.id.nav_folders) folders.load();
     }
 
@@ -136,10 +136,10 @@ public final class MainActivity extends NavigationActivity {
     }
 
     @Override protected void onMiniPlayerPlayPause() {
-        if (selectedDestination == R.id.nav_all_songs) {
-            LibrarySongsContent.focusPlayingSong(binding.allSongsLibrary);
+        if (selectedDestination == R.id.nav_all_tracks) {
+            LibraryTracksContent.focusPlayingTrack(binding.allTracksLibrary);
         } else if (selectedDestination == R.id.nav_folders && folders != null) {
-            folders.focusPlayingSong();
+            folders.focusPlayingTrack();
         }
     }
 
@@ -446,9 +446,9 @@ public final class MainActivity extends NavigationActivity {
     }
 
     /** Bind searchable local audio independently of playlist-source selection.
-     * Song taps start the native service with the displayed results as its queue.
+     * Track taps start the native service with the displayed results as its queue.
      */
-    private void setupLibrarySongs() {
+    private void setupLibraryTracks() {
         binding.artistsButton.setOnClickListener(view -> openLibraryBrowser(
                 com.audiopile.app.ui.common.LibraryGroups.Kind.ARTISTS, view));
         binding.albumsButton.setOnClickListener(view -> openLibraryBrowser(
@@ -458,13 +458,13 @@ public final class MainActivity extends NavigationActivity {
         addToPlaylist = new ViewModelProvider(this).get(AddToPlaylistViewModel.class);
         playlistSheet = AddToPlaylistSheet.bind(this, binding.getRoot(), addToPlaylist,
                 created -> viewModel.refresh(), added -> viewModel.refresh());
-        LibrarySongsContent.bind(binding.allSongsLibrary, this, librarySongs, false, librarySongs::play,
+        LibraryTracksContent.bind(binding.allTracksLibrary, this, libraryTracks, false, libraryTracks::play,
                 track -> {
                     String root = libraryRoot();
                     if (root != null) addToPlaylist.choose(root, track.getRelativePlaylistPath());
                 });
-        SongFileActions.bind(this, binding.getRoot(), librarySongs, () -> {
-            librarySongs.load();
+        AudioFileActions.bind(this, binding.getRoot(), libraryTracks, () -> {
+            libraryTracks.load();
             viewModel.refresh();
         });
     }
@@ -484,15 +484,15 @@ public final class MainActivity extends NavigationActivity {
     }
 
     /** Switch bottom-navigation content without changing playlist mode.
-     * Hidden song search state is retained; visible library rows refresh on entry.
+     * Hidden track search state is retained; visible library rows refresh on entry.
      */
     private void showDestination(int destination) {
-        if (destination != R.id.nav_all_songs && destination != R.id.nav_downloads
+        if (destination != R.id.nav_all_tracks && destination != R.id.nav_downloads
                 && destination != R.id.nav_folders) destination = R.id.nav_home;
         if (destinationShown && destination == selectedDestination) return;
-        if (destination != selectedDestination && (selectedDestination == R.id.nav_all_songs
+        if (destination != selectedDestination && (selectedDestination == R.id.nav_all_tracks
                 || selectedDestination == R.id.nav_folders)) {
-            binding.allSongsLibrary.searchInput.clearFocus();
+            binding.allTracksLibrary.searchInput.clearFocus();
             if (folders != null) folders.clearSearchFocus();
             ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE))
                     .hideSoftInputFromWindow(binding.getRoot().getWindowToken(), 0);
@@ -504,16 +504,16 @@ public final class MainActivity extends NavigationActivity {
         }
         selectedDestination = destination;
         destinationShown = true;
-        setLandscapeContent(destination == R.id.nav_all_songs || destination == R.id.nav_folders,
+        setLandscapeContent(destination == R.id.nav_all_tracks || destination == R.id.nav_folders,
                 destination == R.id.nav_folders ? folders.header() : null);
         binding.toolbar.setVisibility(destination == R.id.nav_home ? View.VISIBLE : View.GONE);
         binding.playlistsContent.setVisibility(destination == R.id.nav_home ? View.VISIBLE : View.GONE);
         binding.downloadsContent.setVisibility(destination == R.id.nav_downloads ? View.VISIBLE : View.GONE);
-        binding.allSongsContent.setVisibility(destination == R.id.nav_all_songs ? View.VISIBLE : View.GONE);
+        binding.allTracksContent.setVisibility(destination == R.id.nav_all_tracks ? View.VISIBLE : View.GONE);
         binding.foldersContent.setVisibility(destination == R.id.nav_folders ? View.VISIBLE : View.GONE);
         selectNavigationDestination(destination);
         if (getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED)) {
-            if (destination == R.id.nav_all_songs) librarySongs.load();
+            if (destination == R.id.nav_all_tracks) libraryTracks.load();
             if (destination == R.id.nav_folders) folders.load();
         }
     }

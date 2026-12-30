@@ -17,7 +17,7 @@ import java.util.List;
 import java.util.regex.Pattern;
 
 /** Classifies the storage volume that holds the library root.
- * USB-C drives need the root data folder treated as the catalog source; SD cards behave like internal storage.
+ * USB-C drives need the root data folder treated as the Store source; SD cards behave like internal storage.
  */
 public final class LibraryLocation {
     public enum Kind { INTERNAL, SD_CARD, USB_DRIVE, DISCONNECTED, OTHER }

@@ -114,12 +114,12 @@
                     <LinearLayout style="@style/Widget.Audiopile.SettingsRow">
                         <TextView android:id="@+id/recommendation_count_label"
                             style="@style/Widget.Audiopile.SettingsLabel"
-                            android:text="@string/recommended_song_count"
+                            android:text="@string/recommended_track_count"
                             android:labelFor="@id/recommendation_count_button" />
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/recommendation_count_button"
                             style="@style/Widget.Audiopile.SettingsButton"
-                            android:contentDescription="@string/recommended_song_count" />
+                            android:contentDescription="@string/recommended_track_count" />
                     </LinearLayout>
                     <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
                         android:text="@string/recommendations_settings_detail"

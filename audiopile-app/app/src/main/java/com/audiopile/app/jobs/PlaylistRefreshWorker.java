@@ -51,7 +51,7 @@ public final class PlaylistRefreshWorker extends Worker {
                     app.getPlaylistRepository().loadLibraryTracks();
                     long generation = app.getPlaylistRepository().getLibraryIndexGeneration();
                     androidx.core.content.ContextCompat.getMainExecutor(app).execute(
-                            () -> app.getSongCoverArt().updateLibraryGeneration(generation));
+                            () -> app.getTrackCoverArt().updateLibraryGeneration(generation));
                     checkCancelled();
                     return success(app.getString(R.string.local_playlists_refreshed));
                 });
@@ -82,7 +82,7 @@ public final class PlaylistRefreshWorker extends Worker {
                     report.refreshed(), report.incomplete(), report.failed()));
         } catch (ImportFailure failure) {
             if (failure.code() == ImportFailure.Code.DRIVE_STORE_INVALID) {
-                return failure(R.string.drive_catalog_invalid);
+                return failure(R.string.drive_store_invalid);
             }
             throw failure;
         }

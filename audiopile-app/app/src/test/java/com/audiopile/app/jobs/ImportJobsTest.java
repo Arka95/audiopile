@@ -67,21 +67,21 @@ public class ImportJobsTest {
         assertFalse(ImportJobs.canRemove(List.of(), first));
     }
 
-    @Test public void retriesReuseImportedMetadataOnlyAfterSongPreparation() {
+    @Test public void retriesReuseImportedMetadataOnlyAfterTrackPreparation() {
         WorkInfo beforeImport = job(UUID.randomUUID(), WorkInfo.State.FAILED, "", 1, 0);
-        assertFalse(ImportJobs.hasImportedSongs(beforeImport));
+        assertFalse(ImportJobs.hasImportedTracks(beforeImport));
         WorkInfo partial = new WorkInfo(UUID.randomUUID(), WorkInfo.State.SUCCEEDED, Set.of(),
                 new Data.Builder().putString("name", "Playlist").putInt("total", 3).putInt("failed", 1).build());
-        assertTrue(ImportJobs.hasImportedSongs(partial));
+        assertTrue(ImportJobs.hasImportedTracks(partial));
     }
 
-    @Test public void sourceFailuresRetryExtractionEvenWhenRecoveryReportedExistingSongs() {
+    @Test public void sourceFailuresRetryExtractionEvenWhenRecoveryReportedExistingTracks() {
         for (String code : List.of("source_format_changed", "source_incomplete")) {
             WorkInfo failed = new WorkInfo(UUID.randomUUID(), WorkInfo.State.FAILED, Set.of(),
                     new Data.Builder().putString("name", "Existing").putInt("total", 3)
                             .putString("error_code", code).build());
             assertTrue(ImportJobs.canRetry(failed));
-            assertFalse(ImportJobs.hasImportedSongs(failed));
+            assertFalse(ImportJobs.hasImportedTracks(failed));
         }
     }
 

@@ -35,24 +35,24 @@ public class RecommendationPrefetchTest {
     @Test public void onlyDisplayedThreeFiveEightWarmAndReplayReusesTransfersAcrossDisableReenable() throws Exception {
         var cache = new TemporaryRecommendationAudio(temp.newFolder());
         var transfers = new AtomicInteger();
-        var warmer = new RecommendationPrefetch(workers, (song, control) -> {
-            control.protect(() -> cache.hasOtherConsumers(song.url()));
-            try (var audio = cache.acquire(song.url(), directory -> {
+        var warmer = new RecommendationPrefetch(workers, (track, control) -> {
+            control.protect(() -> cache.hasOtherConsumers(track.url()));
+            try (var audio = cache.acquire(track.url(), directory -> {
                 control.check();
                 transfers.incrementAndGet();
                 return audio(directory);
             })) { control.check(); }
         });
         var batches = new RecommendationBatches(3);
-        batches.update(songs(20));
+        batches.update(tracks(20));
         warmer.rendered(false, batches.visible(), 0);
         assertEquals(0, transfers.get());
         for (int count : new int[] {3, 5, 8}) {
-            batches.setSongCount(count);
+            batches.setTrackCount(count);
             warmer.rendered(true, batches.visible(), count);
             await(() -> transfers.get() == count);
-            for (OnlineSong song : batches.visible()) {
-                try (var replay = cache.acquire(song.url(), directory -> {
+            for (OnlineTrack track : batches.visible()) {
+                try (var replay = cache.acquire(track.url(), directory -> {
                     throw new AssertionError("A displayed recording must reuse its warming transfer.");
                 })) { assertEquals(3, replay.file().length()); }
             }
@@ -61,8 +61,8 @@ public class RecommendationPrefetchTest {
         }
         warmer.close();
         warmer.rendered(true, batches.visible(), 9);
-        for (OnlineSong song : batches.visible()) {
-            try (var retained = cache.acquire(song.url(), directory -> {
+        for (OnlineTrack track : batches.visible()) {
+            try (var retained = cache.acquire(track.url(), directory -> {
                 throw new AssertionError("Disable must preserve completed temporary audio.");
             })) { assertEquals(3, retained.file().length()); }
         }
@@ -76,7 +76,7 @@ public class RecommendationPrefetchTest {
         var replacementStarted = new CountDownLatch(1);
         var replacementCancelled = new CountDownLatch(1);
         var calls = new AtomicInteger();
-        var warmer = new RecommendationPrefetch(workers, (song, control) -> {
+        var warmer = new RecommendationPrefetch(workers, (track, control) -> {
             int attempt = calls.incrementAndGet();
             (attempt == 1 ? started : replacementStarted).countDown();
             try {
@@ -89,16 +89,16 @@ public class RecommendationPrefetchTest {
                 throw stopped;
             }
         });
-        warmer.rendered(true, songs(1), 0);
+        warmer.rendered(true, tracks(1), 0);
         assertTrue(started.await(2, TimeUnit.SECONDS));
         warmer.retain(List.of());
         assertTrue(cancelled.await(2, TimeUnit.SECONDS));
         assertEquals(1, calls.get());
-        warmer.rendered(true, songs(2).subList(1, 2), 1);
+        warmer.rendered(true, tracks(2).subList(1, 2), 1);
         assertTrue(replacementStarted.await(2, TimeUnit.SECONDS));
         warmer.close();
         assertTrue(replacementCancelled.await(2, TimeUnit.SECONDS));
-        warmer.rendered(false, songs(8), 2);
+        warmer.rendered(false, tracks(8), 2);
         assertEquals(2, calls.get());
     }
 
@@ -108,9 +108,9 @@ public class RecommendationPrefetchTest {
         var finish = new CountDownLatch(1);
         var transfers = new AtomicInteger();
         var cancelledOwners = new AtomicInteger();
-        var warmer = new RecommendationPrefetch(workers, (song, control) -> {
-            control.protect(() -> cache.hasOtherConsumers(song.url()));
-            try (var prepared = cache.acquire(song.url(), directory -> {
+        var warmer = new RecommendationPrefetch(workers, (track, control) -> {
+            control.protect(() -> cache.hasOtherConsumers(track.url()));
+            try (var prepared = cache.acquire(track.url(), directory -> {
                 transfers.incrementAndGet();
                 control.owner(cancelledOwners::incrementAndGet);
                 started.countDown();
@@ -121,7 +121,7 @@ public class RecommendationPrefetchTest {
                 } finally { control.owner(null); }
             })) { control.check(); }
         });
-        warmer.rendered(true, songs(1), 0);
+        warmer.rendered(true, tracks(1), 0);
         assertTrue(started.await(2, TimeUnit.SECONDS));
         var permanent = explicit.submit(() -> {
             try (var prepared = cache.acquire("u0", directory -> {
@@ -141,9 +141,9 @@ public class RecommendationPrefetchTest {
         var started = new CountDownLatch(1);
         var stopped = new CountDownLatch(1);
         var previewDisabled = new AtomicBoolean();
-        var warmer = new RecommendationPrefetch(workers, (song, control) -> {
-            control.protect(() -> cache.hasOtherConsumers(song.url()));
-            try (var prepared = cache.acquire(song.url(), directory -> {
+        var warmer = new RecommendationPrefetch(workers, (track, control) -> {
+            control.protect(() -> cache.hasOtherConsumers(track.url()));
+            try (var prepared = cache.acquire(track.url(), directory -> {
                 started.countDown();
                 try {
                     while (true) {
@@ -153,7 +153,7 @@ public class RecommendationPrefetchTest {
                 } finally { stopped.countDown(); }
             })) { fail("A retired unshared transfer must not complete."); }
         });
-        warmer.rendered(true, songs(1), 0);
+        warmer.rendered(true, tracks(1), 0);
         assertTrue(started.await(2, TimeUnit.SECONDS));
         var preview = explicit.submit(() -> {
             try (var prepared = cache.acquire("u0", (directory, progress) -> {
@@ -175,9 +175,9 @@ public class RecommendationPrefetchTest {
         return Files.write(new File(directory, "recording.m4a").toPath(), new byte[] {1, 2, 3}).toFile();
     }
 
-    private static List<OnlineSong> songs(int count) {
+    private static List<OnlineTrack> tracks(int count) {
         return IntStream.range(0, count).mapToObj(index ->
-                new OnlineSong("u" + index, "Song " + index, "Artist " + index, 200)).toList();
+                new OnlineTrack("u" + index, "Song " + index, "Artist " + index, 200)).toList();
     }
 
     private static void await(BooleanSupplier condition) throws Exception {

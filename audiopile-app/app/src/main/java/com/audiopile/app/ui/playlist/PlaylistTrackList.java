@@ -6,8 +6,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
-/** Keeps local song order and the playing occurrence stable across refreshes and drag moves. */
-final class PlaylistSongList {
+/** Keeps local track order and the playing occurrence stable across refreshes and drag moves. */
+final class PlaylistTrackList {
     private final List<PlaylistEntry> entries = new ArrayList<>();
     private String playingPath;
     private String playingId;
@@ -15,7 +15,7 @@ final class PlaylistSongList {
     private int playingOccurrence;
 
     /** Replace file-backed entries and relocate the same playing path/duplicate occurrence.
-     * Missing songs clear the visible highlight without selecting an unrelated row.
+     * Missing tracks clear the visible highlight without selecting an unrelated row.
      */
     public void submit(List<PlaylistEntry> updated) {
         entries.clear();
@@ -24,7 +24,7 @@ final class PlaylistSongList {
     }
 
     /** Select one occurrence from the current playback item, retaining local drag adjustments.
-     * Repeated player ticks do not reset a row that was moved while its song kept playing.
+     * Repeated player ticks do not reset a row that was moved while its track kept playing.
      */
     public int setPlaying(String path, String mediaId, int occurrence) {
         if (!Objects.equals(path, playingPath) || !Objects.equals(mediaId, playingId)) {
@@ -36,7 +36,7 @@ final class PlaylistSongList {
         return playingPosition;
     }
 
-    /** Move rather than swap rows so intermediate songs retain their relative order.
+    /** Move rather than swap rows so intermediate tracks retain their relative order.
      * The playing index follows its occurrence, including moves across repeated paths.
      */
     public boolean move(int from, int to) {

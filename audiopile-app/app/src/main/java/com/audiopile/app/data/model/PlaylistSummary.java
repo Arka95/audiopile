@@ -8,7 +8,7 @@ public final class PlaylistSummary {
     private final String name;
     private final String fileName;
     private final String documentUri;
-    private final int songCount;
+    private final int trackCount;
     private final long lastModified;
     private final StoredPlaylist remotePlaylist;
 
@@ -16,24 +16,24 @@ public final class PlaylistSummary {
             String name,
             String fileName,
             String documentUri,
-            int songCount,
+            int trackCount,
             long lastModified) {
-        this(name, fileName, documentUri, songCount, lastModified, null);
+        this(name, fileName, documentUri, trackCount, lastModified, null);
     }
 
-    private PlaylistSummary(String name, String fileName, String documentUri, int songCount,
+    private PlaylistSummary(String name, String fileName, String documentUri, int trackCount,
             long lastModified, StoredPlaylist remotePlaylist) {
         this.name = Objects.requireNonNull(name, "name");
         this.fileName = Objects.requireNonNull(fileName, "fileName");
         this.documentUri = Objects.requireNonNull(documentUri, "documentUri");
-        this.songCount = songCount;
+        this.trackCount = trackCount;
         this.lastModified = lastModified;
         this.remotePlaylist = remotePlaylist;
     }
 
-    public static PlaylistSummary remote(StoredPlaylist playlist, int songCount) {
+    public static PlaylistSummary remote(StoredPlaylist playlist, int trackCount) {
         return new PlaylistSummary(playlist.name(), playlist.name(), playlist.documentUri(),
-                songCount, playlist.updatedAt(), playlist);
+                trackCount, playlist.updatedAt(), playlist);
     }
 
     public boolean isRemote() { return remotePlaylist != null; }
@@ -52,8 +52,8 @@ public final class PlaylistSummary {
         return documentUri;
     }
 
-    public int getSongCount() {
-        return songCount;
+    public int getTrackCount() {
+        return trackCount;
     }
 
     public long getLastModified() {

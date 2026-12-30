@@ -13,7 +13,7 @@ import java.util.Map;
 import java.util.Set;
 
 /** Maintains library search results and selections independently of visible rows. */
-public final class LibrarySongList {
+public final class LibraryTrackList {
     private List<LibraryTrack> tracks = List.of();
     private List<LibraryTrack> visibleTracks = List.of();
     private final Set<String> availablePaths = new HashSet<>();
@@ -27,10 +27,10 @@ public final class LibrarySongList {
     private List<LibraryGroups.Group> groups = List.of();
     private String groupName = "";
 
-    /** A child music directory and the number of indexed songs beneath it. */
-    public record Folder(String name, String path, int songCount) {}
+    /** A child music directory and the number of indexed tracks beneath it. */
+    public record Folder(String name, String path, int trackCount) {}
 
-    public LibrarySongList(String query, List<String> selectedPaths) {
+    public LibraryTrackList(String query, List<String> selectedPaths) {
         this.query = query;
         this.selectedPaths.addAll(selectedPaths);
     }
@@ -64,7 +64,7 @@ public final class LibrarySongList {
     }
 
     /** Scope browsing to one Music directory using library-relative, case-sensitive paths.
-     * Only direct songs and immediate child folders are exposed at each level.
+     * Only direct tracks and immediate child folders are exposed at each level.
      */
     public void setFolder(String path) {
         if (path == null || !(path.equals("Music") || path.startsWith("Music/"))

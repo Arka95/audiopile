@@ -9,7 +9,7 @@ import com.audiopile.app.R;
 import com.audiopile.app.databinding.ActivityLibraryFoldersBinding;
 import com.audiopile.app.ui.common.NavigationActivity;
 
-/** Browses indexed Music directories in the selected library with shared song actions. */
+/** Browses indexed Music directories in the selected library with shared track actions. */
 public final class LibraryFoldersActivity extends NavigationActivity {
     private LibraryFoldersContent folders;
 
@@ -34,6 +34,6 @@ public final class LibraryFoldersActivity extends NavigationActivity {
     }
 
     @Override protected void onMiniPlayerPlayPause() {
-        folders.focusPlayingSong();
+        folders.focusPlayingTrack();
     }
 }

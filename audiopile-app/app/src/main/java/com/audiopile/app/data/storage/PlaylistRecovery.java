@@ -93,7 +93,7 @@ final class PlaylistRecovery {
         }
     }
 
-    /** Complete the local URI journal without mutating any remote catalog or initiating a sync. */
+    /** Complete the local URI journal without mutating any remote Store or initiating a sync. */
     void afterWrite(LibraryFiles files, String oldUri) {
         try {
             markLinked(files, oldUri);

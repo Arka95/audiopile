@@ -12,10 +12,10 @@ import com.audiopile.app.R;
 import com.audiopile.app.data.model.LibraryTrack;
 import com.audiopile.app.databinding.ActivitySongPickerBinding;
 import com.audiopile.app.ui.common.UiState;
-import com.audiopile.app.ui.common.LibrarySongsContent;
-import com.audiopile.app.ui.common.LibrarySongsViewModel;
+import com.audiopile.app.ui.common.LibraryTracksContent;
+import com.audiopile.app.ui.common.LibraryTracksViewModel;
 import com.audiopile.app.ui.common.NavigationActivity;
-import com.audiopile.app.ui.common.SongFileActions;
+import com.audiopile.app.ui.common.AudioFileActions;
 
 import java.util.List;
 
@@ -23,7 +23,7 @@ public final class SongPickerActivity extends NavigationActivity {
     public static final String EXTRA_SELECTED_PATHS = "selected_paths";
 
     private ActivitySongPickerBinding binding;
-    private LibrarySongsViewModel viewModel;
+    private LibraryTracksViewModel viewModel;
 
     public static Intent createIntent(Context context) {
         return new Intent(context, SongPickerActivity.class);
@@ -38,9 +38,9 @@ public final class SongPickerActivity extends NavigationActivity {
         setupBackNavigation();
         binding.addButton.setOnClickListener(view -> finishWithSelection());
 
-        viewModel = new ViewModelProvider(this).get(LibrarySongsViewModel.class);
-        LibrarySongsContent.bind(binding.librarySongs, this, viewModel, true, viewModel::toggleSelection);
-        SongFileActions.bind(this, binding.getRoot(), viewModel, viewModel::load);
+        viewModel = new ViewModelProvider(this).get(LibraryTracksViewModel.class);
+        LibraryTracksContent.bind(binding.libraryTracks, this, viewModel, true, viewModel::toggleSelection);
+        AudioFileActions.bind(this, binding.getRoot(), viewModel, viewModel::load);
         viewModel.getSelectedPaths().observe(this, paths -> renderSelectionCount(paths.size()));
         UiState<List<LibraryTrack>> currentState = viewModel.getTracks().getValue();
         if (currentState == null || currentState.getStatus() == UiState.Status.IDLE) {
@@ -49,8 +49,8 @@ public final class SongPickerActivity extends NavigationActivity {
     }
 
     private void setupBackNavigation() {
-        setTitle(R.string.select_songs);
-        var search = binding.librarySongs.searchBox;
+        setTitle(R.string.select_tracks);
+        var search = binding.libraryTracks.searchBox;
         var margins = (android.view.ViewGroup.MarginLayoutParams) search.getLayoutParams();
         margins.setMarginStart(Math.round(64 * getResources().getDisplayMetrics().density));
         search.setLayoutParams(margins);
