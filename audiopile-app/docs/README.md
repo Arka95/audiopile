@@ -236,7 +236,7 @@ their light/dark palettes, while expanded playback keeps its dark presentation.
 | Input | Processing | Result |
 |---|---|---|
 | Pull down in Local Playlists or a local playlist | Rescan the selected library's Playlists and Music folders, reconcile the song index and reload visible content. | Updated local playlists and music metadata |
-| Pull down in Remote Playlists or a remote playlist | Reload/reconcile CSV/database metadata, discover newly added catalog playlists, then check every catalog source with its provider. | Updated names, song order and membership in the selected backend and portable CSVs; no audio downloads |
+| Pull down in Remote Playlists or a remote playlist | Reload the CSV Store, discover newly added catalog playlists, then check every catalog source with its provider. | Updated names, song order and membership in the portable CSVs; no audio downloads |
 | Remote Sync button | Run the existing import/download workflow for that source. | New or reused local audio and updated download checkpoints |
 
 Remote refresh removes missing occurrences only when the provider supplies a
@@ -268,10 +268,8 @@ Audiopile vibrates directly, so feedback works even with Android touch feedback 
 Use **Remote Playlists > Sync** to download from all supported remote playlists,
 or the **Sync** header button in an open remote playlist for that source.
 Before downloading, Sync
-unions `data\amazonmusic.playlists.csv` and `data\all_songs.partial.csv` with the
-database, retaining additions from either side and existing download records.
-The merged catalog is written back to both representations. CSV row removal
-alone does not remove a database entry.
+reads `data\amazonmusic.playlists.csv` and `data\all_songs.partial.csv`,
+retaining existing download records, and writes updates back to the same CSV files.
 
 Import creates a local copy once. Local playlists have no Sync action; their
 membership and order are independent of later remote syncs. Editing or deleting
@@ -320,8 +318,7 @@ short usage notes for every section, filter shape and menu action.
 | Setting | Behavior |
 |---|---|
 | Library location | A writable folder with `Music`, `Playlists` and `data` subfolders. Finish or cancel queued jobs before changing an established root. |
-| Catalog persistence | SQLite by default, or CSV. Switching migrates the catalog and is disabled during queued jobs; both export portable CSVs. |
-| USB-C drive library | A root on a USB-C drive is marked in Settings with a red dot. Sync and root selection merge the library CSVs with the database, just as for internal storage and SD cards. Malformed files stop reconciliation without replacing the catalog. |
+| USB-C drive library | A root on a USB-C drive is marked in Settings with a red dot. Sync reads the library CSVs from the drive's `data` folder, just as for internal storage and SD cards. Malformed files stop the sync without replacing the catalog. |
 | Max parallel downloads | 1-10, default 3. Applies to the next job; a free slot starts the next unique song. |
 | Preferred download settings | M4A or WebM, with 96, 128, 160, 192, 256 or 320 kbps preferred. Default: M4A / 192 kbps. |
 | Download album art | Off by default. When enabled, available source artwork is embedded in new M4A files and can fill missing covers in existing M4A/MP3 files on sync. |
@@ -395,14 +392,9 @@ desktop tag-only discovery is MP3-based.
 
 Desktop playlist regeneration replaces matching M3Us, including Android edits.
 
-If the USB catalog contains invalid CSV, repair it before syncing. If the phone
-and drive catalogs both changed, Audiopile keeps both versions:
-
-1. Move both catalog CSV files from the drive's `data` folder to a backup.
-2. Reconnect the drive and reselect the library folder in Settings to export
-   the phone catalog into `data`.
-3. Compare the exported files with the backup, merge the desired records, and
-   place the valid merged CSV files in `data`. Sync again after queued jobs finish.
+If the USB catalog contains invalid CSV, Audiopile stops the sync and leaves the
+files unchanged. Copy both catalog CSV files from the drive's `data` folder to a
+backup, repair or restore the invalid file, and sync again after queued jobs finish.
 
 ## Troubleshooting
 
