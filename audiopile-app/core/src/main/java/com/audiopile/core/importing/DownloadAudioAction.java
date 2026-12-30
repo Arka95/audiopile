@@ -161,26 +161,21 @@ final class DownloadAudioAction implements IImportAction<ImportStages.Prepared, 
     }
 
     /**
-     * Mutable state of the retry loop for one occurrence: the current stored row, the chosen audio
-     * URL, the search variant, URLs excluded after auth failures or repeated access-denied failures, the URLs already
-     * retried with a new stream link, and whether the next download must be fresh. One instance is used per
-     * occurrence and is never shared between threads.
+     * Mutable state of the retry loop for one occurrence: the current stored row and the shared
+     * {@link AudioSourceRecovery} (chosen audio URL, search variant, exclusions, fresh-download flag).
+     * One instance is used per occurrence and is never shared between threads.
      */
     private final class TrackAttempt {
         private StoredTrack current;
         private final Scope scope;
         private final IAudioDownloader downloader;
-        private final Set<String> excluded = new java.util.HashSet<>();
-        private final Set<String> retriedWithNewLink = new java.util.HashSet<>();
-        private String url;
-        private int variant;
-        private boolean fresh;
+        private final AudioSourceRecovery source;
 
         private TrackAttempt(StoredTrack track, Scope scope, IAudioDownloader downloader) {
             current = track;
             this.scope = scope;
             this.downloader = downloader;
-            url = track.youtubeUrl();
+            source = new AudioSourceRecovery(track.youtubeUrl());
         }
 
         /**
@@ -201,7 +196,7 @@ final class DownloadAudioAction implements IImportAction<ImportStages.Prepared, 
                 progress(scope, current.track().title(), attempt);
             }, this::recover, run.cancellation);
             return outcome.failure() == null ? current
-                    : current.failed(url, outcome.failure().code().value(), outcome.failure().returnCode());
+                    : current.failed(source.url(), outcome.failure().code().value(), outcome.failure().returnCode());
         }
 
         /**
@@ -210,12 +205,10 @@ final class DownloadAudioAction implements IImportAction<ImportStages.Prepared, 
          * include it even if the workflow later fails. Returns the saved audio path.
          */
         private String execute() throws Exception {
-            if (url.isBlank()) {
-                url = run.metrics.measure("youtube_lookup",
-                        () -> downloader.search(current.track(), variant, excluded));
-            }
+            String url = source.resolve((variant, excluded) -> run.metrics.measure("youtube_lookup",
+                    () -> downloader.search(current.track(), variant, excluded)));
             File file = run.metrics.measure("audio_download",
-                    () -> downloader.download(current.track(), url, fresh));
+                    () -> downloader.download(current.track(), url, source.fresh()));
             String path = run.metrics.measure("music_publish",
                     () -> library.save(file, current.track(), url));
             current = current.completed(url, path);
@@ -224,40 +217,9 @@ final class DownloadAudioAction implements IImportAction<ImportStages.Prepared, 
             return path;
         }
 
-        /**
-         * Prepares the next attempt for the strategy chosen by the retry handler. AUDIO_SEARCH moves to the
-         * next search variant (dropping and excluding the URL when the source demanded sign-in).
-         * NEW_STREAM_LINK handles a refused stream link (HTTP 403): the first refusal keeps the URL so the
-         * downloader extracts a new link for the same video; a second refusal for the same URL excludes it
-         * and searches another video. FRESH_DOWNLOAD quarantines the invalid source and forces a fresh
-         * download, and BACKOFF just waits. Returns false when retrying cannot help (untitled Track in a
-         * search, nothing to quarantine).
-         */
+        /** Delegates the recovery decision for this occurrence's Track to the shared {@link AudioSourceRecovery}. */
         private boolean recover(DownloadRetryHandler.Strategy strategy, ImportFailure failure) throws Exception {
-            if (strategy == DownloadRetryHandler.Strategy.AUDIO_SEARCH) {
-                if (current.track().title().isBlank()) return false;
-                if (failure.code() == ImportFailure.Code.AUTH_REQUIRED && !url.isBlank()) {
-                    excluded.add(url);
-                    url = "";
-                    fresh = false;
-                }
-                variant++;
-                return true;
-            }
-            if (strategy == DownloadRetryHandler.Strategy.NEW_STREAM_LINK) {
-                if (!url.isBlank() && retriedWithNewLink.add(url)) return true;
-                if (current.track().title().isBlank()) return false;
-                if (!url.isBlank()) excluded.add(url);
-                url = "";
-                fresh = false;
-                variant++;
-                return true;
-            }
-            if (strategy == DownloadRetryHandler.Strategy.FRESH_DOWNLOAD) {
-                fresh = downloader.quarantineInvalidSource();
-                return fresh;
-            }
-            return strategy == DownloadRetryHandler.Strategy.BACKOFF;
+            return source.recover(strategy, failure, current.track(), downloader);
         }
     }
 }
