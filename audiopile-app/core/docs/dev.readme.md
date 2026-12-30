@@ -65,25 +65,34 @@ same `AudioSourceRecovery`, and copies the finished file into a caller-owned fol
 
 ### Multi-playlist run flow
 
-`MultiPlaylistImportJob.run` owns the job lifecycle and `MultiPlaylistWorkflow` the four stages. Both reuse the
-single-playlist actions: `ImportPlaylistAction.execute(ProviderPlaylist)` (the part of the single import that runs
-after the provider was read), `DownloadAudioAction.downloadGroups` and `PublishPlaylistsAction`.
+`MultiPlaylistImportJob.run` owns the job lifecycle and `MultiPlaylistWorkflow` the per-playlist pipeline. Both reuse
+the single-playlist actions: `ImportPlaylistAction.execute(ProviderPlaylist)` (the part of the single import that runs
+after the provider was read), `DownloadAudioAction.download` and `PublishPlaylistsAction`.
+
+A pool of workers (the configured parallel downloads, 1-10) each takes one playlist at a time and processes it
+completely before taking the next, so the waiting for slow providers overlaps and a playlist is published as soon as
+its own Tracks are done. A worker downloads its playlist's Tracks one after another. A Track that occurs in several
+playlists is fetched once: `DownloadAudioAction` keeps a lock per Track identity, so the other worker waits and then
+reuses the saved Audio (or the recorded failure).
 
 | Input | Step and responsibility | Output |
 |---|---|---|
 | Links | **Lifecycle**: open the recorder and staging, recover stale jobs, register the job (`RUNNING`), open the run wiring (shared with `PlaylistImportJob.open`) | A started job |
-| Links | **PARSE** (`parse_playlists`, `playlist_extract`): canonicalise, drop duplicates, read each link and write the playlist and Track rows to the staging with the parse time; a link that cannot be read becomes a failure row | Staged playlists |
-| Staged playlists | **STORE** (`import_playlist`): `ImportPlaylistAction.execute` per playlist; an `ImportFailure` (for example a name clash) fails only that playlist | Store rows |
-| Staged identities | **DOWNLOAD** (`download_audio`): page 500 distinct Track identities at a time from the staging, collect every stored occurrence of each identity across all playlists as one group, and hand the groups to `DownloadAudioAction`, which downloads a group once and checkpoints every occurrence | Audio files; per-occurrence outcome |
-| Stored playlists | **PUBLISH** (`publish_playlists`): per stored playlist, in a `finally` of the stage sequence; failures are collected, the first stays primary | M3U files, sync stamps |
+| Links | **Prepare** (`process_playlists`): canonicalise, drop duplicates, give each link its position; a link that cannot be canonicalised becomes a failure row | Links for the workers |
+| One link per worker | **PARSE** (`playlist_extract`): read the link and write the playlist and Track rows to the staging with the parse time; a link that cannot be read becomes a failure row and ends there | Staged playlist |
+| Parsed playlist | **STORE** (`import_playlist`): `ImportPlaylistAction.execute`, one playlist at a time; an `ImportFailure` (for example a name clash) fails only that playlist | Store rows |
+| Stored playlist | **DOWNLOAD** (`download_audio`): `DownloadAudioAction` downloads each distinct Track of the playlist once and checkpoints every occurrence | Audio files; per-occurrence outcome |
+| Downloaded playlist | **PUBLISH** (`publish_playlists`): one playlist at a time. Stored playlists that no worker published (after a failure or cancellation) are published at the end; failures are collected, the first stays primary | M3U files, sync stamps |
 | Outcome | **Lifecycle end** (`finally`): delete the job's staged rows, write the final stats record. `InterruptedException` gives `CANCELLED`, any other exception `FAILED` with its trace, otherwise `COMPLETED` or `PARTIAL` | `Report` |
 
-A playlist is stamped as synced only when the download stage finished and none of its own Tracks failed
-(`ImportRun.completedWithoutFailure`), so a failure in another playlist does not hide a failure in this one.
+A playlist is stamped as synced only when its own downloads finished and none of its own Tracks failed
+(`ImportRun.finishDownloads`, `ImportRun.completedWithoutFailure`), so a failure in another playlist does not hide a
+failure in this one. The total number of Tracks grows while more playlists are parsed, and `downloadMillis` is the
+sum of the per-playlist download times, which overlap in wall time.
 
 ### Staging
 
-`IImportStaging` holds the parsed playlists of a job so the download stage can page through distinct Tracks.
+`IImportStaging` holds the parsed playlists of a job, so the staged rows show what each link returned.
 `MemoryImportStaging` is used when database staging is off; `SqlImportStaging` keeps the rows in the
 `import-staging` database, keyed by job id. Rows are deleted when the job ends (including failure and
 cancellation). A row whose job was never registered with `begin` is rejected. When the process dies mid-job the rows

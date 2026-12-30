@@ -49,7 +49,7 @@ public final class MultiPlaylistImportJob {
      * @param failed occurrences that failed to download
      * @param totalMillis wall time of the whole job
      * @param parseMillisTotal sum of the per-playlist parse times
-     * @param downloadMillis wall time of the download stage
+     * @param downloadMillis sum of the per-playlist download times, which overlap in wall time
      */
     public record Report(String jobId, JobStatus status, List<MultiPlaylistWorkflow.PlaylistOutcome> playlists,
             int tracksTotal, int occurrences, int downloaded, int reused, int failed, long totalMillis,

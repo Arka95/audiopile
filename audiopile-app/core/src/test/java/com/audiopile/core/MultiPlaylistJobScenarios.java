@@ -35,6 +35,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.Test;
 
@@ -47,6 +49,7 @@ import org.junit.Test;
 public abstract class MultiPlaylistJobScenarios {
     protected static final String ONE = "https://music.amazon.in/playlists/ONE";
     protected static final String TWO = "https://music.amazon.in/playlists/TWO";
+    protected static final String THREE = "https://music.amazon.in/playlists/THREE";
     protected static final String MISSING = "https://music.amazon.in/playlists/MISSING";
     protected static final ProviderTrack A = track("a");
     protected static final ProviderTrack B = track("b");
@@ -58,6 +61,10 @@ public abstract class MultiPlaylistJobScenarios {
     protected final FakeDownloader downloader = new FakeDownloader();
     private final Map<String, ProviderPlaylist> source = new HashMap<>();
     private Exception openFailure;
+    /** Number of playlists the job processes at once; the default 1 keeps the scenarios deterministic. */
+    protected int parallelism = 1;
+    /** When set, every read waits until that many reads are in flight at once, proving they overlap. */
+    protected volatile CountDownLatch readsInFlight;
 
     /** The databases the job gets from its host. */
     protected abstract IStoreDatabases databases();
@@ -152,6 +159,41 @@ public abstract class MultiPlaylistJobScenarios {
         assertNoStagedRows();
     }
 
+    @Test public void playlistsAreProcessedConcurrentlyAndASharedTrackIsFetchedOnce() throws Exception {
+        provide(ONE, "One", A, B);
+        provide(TWO, "Two", A, B);
+        provide(THREE, "Three", C);
+        parallelism = 3;
+        readsInFlight = new CountDownLatch(3);
+
+        MultiPlaylistImportJob.Report report = run(ONE, TWO, THREE);
+
+        assertEquals(JobStatus.COMPLETED, report.status());
+        assertEquals(3, report.tracksTotal());
+        assertEquals(5, report.occurrences());
+        assertEquals(3, report.downloaded());
+        assertEquals(2, report.reused());
+        assertEquals(3, downloader.downloaded.size());
+        assertEquals(List.of(ONE, TWO, THREE), report.playlists().stream().map(outcome -> outcome.url()).toList());
+        assertEquals(Set.of("../Music/a.mp3", "../Music/b.mp3"), publishedPaths(ONE));
+        assertEquals(Set.of("../Music/a.mp3", "../Music/b.mp3"), publishedPaths(TWO));
+        assertEquals(Set.of("../Music/c.mp3"), publishedPaths(THREE));
+        assertNoStagedRows();
+    }
+
+    @Test public void aPlaylistThatFailsWhileOthersRunDoesNotStopThem() throws Exception {
+        provide(ONE, "One", A);
+        provide(TWO, "Two", B);
+        parallelism = 3;
+
+        MultiPlaylistImportJob.Report report = run(ONE, MISSING, TWO);
+
+        assertEquals(JobStatus.PARTIAL, report.status());
+        assertEquals(List.of(false, true, false), report.playlists().stream().map(outcome -> outcome.failed()).toList());
+        assertEquals(2, report.downloaded());
+        assertEquals(Set.of("../Music/b.mp3"), publishedPaths(TWO));
+    }
+
     @Test public void aJobWithoutLinksIsRejected() {
         assertThrows(IllegalArgumentException.class, () -> run());
     }
@@ -178,10 +220,15 @@ public abstract class MultiPlaylistJobScenarios {
         PlaylistImportJob.Host host = new PlaylistImportJob.Host(null, databases,
                 PlaylistImportJob.Host.NO_BROWSER, null);
         PlaylistImportJob.Options options = new PlaylistImportJob.Options(
-                new AudioSettings(AudioFormat.M4A, 192, false), 1, false);
+                new AudioSettings(AudioFormat.M4A, 192, false), parallelism, false);
         IPlaylistImporter importer = (link, stop) -> {
             ProviderPlaylist playlist = source.get(link.url());
             if (playlist == null) throw ImportFailure.sourceFormatChanged("The playlist could not be read.");
+            CountDownLatch overlap = readsInFlight;
+            if (overlap != null) {
+                overlap.countDown();
+                if (!overlap.await(5, TimeUnit.SECONDS)) throw new IllegalStateException("The reads did not overlap.");
+            }
             return playlist;
         };
         IAudioDownloaderFactory downloaders = new IAudioDownloaderFactory() {

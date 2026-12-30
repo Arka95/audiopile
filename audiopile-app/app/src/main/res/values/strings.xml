@@ -231,6 +231,8 @@
     <string name="developer_record_performance_detail">Saves timings and failure traces of each Sync in a statistics database in the app\'s private storage and deletes records older than 7 days. Takes effect on the next Sync.</string>
     <string name="job_queued">Queued / waiting for network</string>
     <string name="job_reading">Reading playlist</string>
+    <string name="job_reading_counted">Reading playlist (%1$d/%2$d)</string>
+    <string name="job_reading_named">Reading playlist (%1$d/%2$d): %3$s</string>
     <string name="job_downloading">Downloading audio</string>
     <string name="job_publishing">Updating playlist files and metadata</string>
     <string name="job_completed">Completed</string>

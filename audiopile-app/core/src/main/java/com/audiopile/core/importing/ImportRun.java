@@ -26,11 +26,12 @@ final class ImportRun {
     final AtomicInteger failed = new AtomicInteger();
     final Set<String> failedPlaylists = ConcurrentHashMap.newKeySet();
     final AtomicInteger completed = new AtomicInteger();
-    boolean downloadsCompleted;
+    volatile boolean downloadsCompleted;
+    private final Set<String> finishedPlaylists = ConcurrentHashMap.newKeySet();
     final Map<String, Integer> percentages = new ConcurrentHashMap<>();
     final Map<String, Integer> attempts = new ConcurrentHashMap<>();
     final Map<String, StoredTrack> committedTracks = new ConcurrentHashMap<>();
-    private StoredPlaylist playlist;
+    private volatile StoredPlaylist playlist;
 
     ImportRun(ImportMetrics metrics, ICancellation cancellation,
             IProgressListener listener, StoredPlaylist existing) {
@@ -42,6 +43,12 @@ final class ImportRun {
 
     /** Remembers the playlist produced by the import step so a later recovery publication can use it. */
     void prepared(ImportStages.Prepared prepared) { playlist = prepared.playlist(); }
+
+    /** Records that every download of the playlist {@code url} has ended, so its publication may stamp the sync time. */
+    void finishDownloads(String url) { finishedPlaylists.add(url); }
+
+    /** Whether the downloads of the playlist {@code url} (or of the whole run) ended without being cut short. */
+    boolean downloadsCompleted(String url) { return downloadsCompleted || finishedPlaylists.contains(url); }
 
     /** True when no Track of the playlist {@code url} failed to download in this run, which gates stamping its sync time. */
     boolean completedWithoutFailure(String url) { return !failedPlaylists.contains(url); }
@@ -66,6 +73,16 @@ final class ImportRun {
         listener.update(new ImportProgress(stage, name, total, completed.get(), downloaded.get(),
                 reused.get(), failed.get(), title, attempt,
                 percentages.values().stream().mapToInt(Integer::intValue).sum()));
+    }
+
+    /**
+     * Tells the listener which link a multi-playlist PARSE stage is reading: {@code position} is the 1-based
+     * place of the link among the {@code total} links of the job and {@code url} its canonical address. The
+     * playlist name is not known before the read, so it is left empty; a caller that already knows it can look it
+     * up by {@code url}. {@code completed} carries the position here instead of a Track count.
+     */
+    void reading(int position, int total, String url) {
+        listener.update(new ImportProgress("reading_playlist", "", total, position, 0, 0, 0, url, 0, 0));
     }
 
     /**

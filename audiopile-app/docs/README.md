@@ -323,7 +323,7 @@ short usage notes for every section, filter shape and menu action.
 |---|---|
 | Library location | A writable folder with `Music`, `Playlists` and `data` subfolders. Finish or cancel queued jobs before changing an established root. |
 | USB-C drive library | A root on a USB-C drive is marked in Settings with a red dot. Sync reads the library CSVs from the drive's `data` folder, just as for internal storage and SD cards. Malformed files stop the sync without replacing the catalog. |
-| Max parallel downloads | 1-10, default 3. Applies to the next job; a free slot starts the next unique song. |
+| Max parallel downloads | 1-10, default 3. Applies to the next job; a free slot starts the next unique song. Sync all remote playlists processes that many playlists at once, each downloading its songs one after another. |
 | Preferred download settings | M4A or WebM, with 96, 128, 160, 192, 256 or 320 kbps preferred. Default: M4A / 192 kbps. |
 | Download album art | Off by default. When enabled, available source artwork is embedded in new M4A files and can fill missing covers in existing M4A/MP3 files on sync. |
 | Recommendations | Enabled by default; **Recommended songs** accepts 3–8, default 5. Displayed songs prepare temporary audio in the background. Disabling preserves lists/audio and does not cancel queued adds. |

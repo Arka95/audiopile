@@ -60,6 +60,16 @@ public final class ImportWorkData {
         return new ImportProgress(value.stage(), "", 0, 0, 0, 0, 0, "", 0, 0);
     }
 
+    /**
+     * Adds which playlist an all-playlists sync is reading: its 1-based place ({@code reading_position}) among the
+     * links of the job ({@code reading_total}) and its name, which replaces the empty name of the stage data. The
+     * name may be empty when it is not known yet.
+     */
+    public static Data.Builder withReading(Data.Builder builder, String name, int position, int total) {
+        return builder.putString("name", bounded(name)).putInt("reading_position", position)
+                .putInt("reading_total", total);
+    }
+
     /** Like {@link #stage} for the all-playlists sync: also carries how many playlists the job covers ({@code playlists}). */
     public static Data.Builder syncStage(String stage, int parallelLimit, ImportProgress current, int playlists) {
         return stage(stage, parallelLimit, current).putInt("playlists", playlists);

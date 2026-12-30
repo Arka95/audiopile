@@ -39,7 +39,7 @@ public class MultiPlaylistImportJobTest extends MultiPlaylistJobScenarios {
                 .run(List.of(ONE), () -> {}, progress -> {}, metrics);
 
         assertEquals("caller-run", report.jobId());
-        assertTrue(metrics.snapshot().stages().containsKey("parse_playlists"));
+        assertTrue(metrics.snapshot().stages().containsKey("process_playlists"));
         assertTrue(metrics.snapshot().stages().containsKey("download_audio"));
     }
 }
