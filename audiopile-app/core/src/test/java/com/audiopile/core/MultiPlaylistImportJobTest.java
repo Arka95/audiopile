@@ -1,8 +1,12 @@
 package com.audiopile.core;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
+import com.audiopile.core.importing.ImportMetrics;
 import com.audiopile.core.interfaces.IStoreDatabases;
+import java.time.Clock;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.Test;
 
@@ -25,5 +29,17 @@ public class MultiPlaylistImportJobTest extends MultiPlaylistJobScenarios {
         run(ONE);
 
         assertEquals(0, opened.get());
+    }
+
+    @Test public void aCallerOwnedMetricsObjectReceivesTheTimingsAndNamesTheJob() throws Exception {
+        provide(ONE, "One", A);
+        ImportMetrics metrics = new ImportMetrics("caller-run");
+
+        MultiPlaylistImportJob.Report report = job(databases(), developer(), Clock.systemUTC(), STALE_AFTER)
+                .run(List.of(ONE), () -> {}, progress -> {}, metrics);
+
+        assertEquals("caller-run", report.jobId());
+        assertTrue(metrics.snapshot().stages().containsKey("parse_playlists"));
+        assertTrue(metrics.snapshot().stages().containsKey("download_audio"));
     }
 }
