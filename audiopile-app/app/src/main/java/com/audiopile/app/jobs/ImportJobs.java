@@ -1,6 +1,7 @@
 package com.audiopile.app.jobs;
 
 import android.content.Context;
+import android.net.Uri;
 
 import androidx.work.BackoffPolicy;
 import androidx.work.Constraints;
@@ -10,6 +11,8 @@ import androidx.work.NetworkType;
 import androidx.work.OneTimeWorkRequest;
 import androidx.work.WorkInfo;
 import androidx.work.WorkManager;
+import com.audiopile.app.data.storage.LibraryPreferences;
+import com.audiopile.app.data.storage.PlaylistActions;
 import com.audiopile.core.model.StableIds;
 import com.audiopile.core.model.PlaylistLink;
 
@@ -20,9 +23,17 @@ import java.io.IOException;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-/** Independent durable jobs: cancellation or failure of one playlist never cancels another. */
+/**
+ * Durable import jobs and their WorkManager identities: one {@link PlaylistImportWorker} job per playlist, whose
+ * cancellation or failure never cancels another, and one {@link MultiPlaylistImportWorker} job per library root for
+ * the "Sync all remote playlists" action, which reads the stored playlist links itself when it runs.
+ */
 public final class ImportJobs {
     public static final String TAG = "audiopile-playlist-import";
+    /** Marks the all-playlists sync job; the Downloads tab and retry use it to tell it from a single-playlist job. */
+    static final String MULTIPLE_TAG = "sync-all";
+    /** Stands in {@link #pendingSources} for "every stored remote playlist", because a sync-all job names no link. */
+    public static final String ALL_SOURCES = PlaylistActions.IJobs.ALL_SOURCES;
     private static final String SOURCE_TAG = "playlist:";
     private static final String JOB_TAG = "job:";
     private ImportJobs() {}
@@ -36,24 +47,42 @@ public final class ImportJobs {
         if (!jobs.isEmpty()) WorkManager.getInstance(context).enqueue(jobs);
     }
 
-    /** Refresh each remote source through the ordinary import/download worker.
-     * Unique pending refreshes suppress repeated Sync taps while later completed runs remain repeatable.
+    /**
+     * Queues one job that syncs every stored remote playlist of {@code libraryRoot} (Downloads tab: one item).
+     * The unique name is per library root and the policy KEEP, so repeated Sync taps while one is queued or running
+     * add nothing; a finished sync does not block the next one. The links are not passed here (WorkManager Data is
+     * limited to 10 KB); the worker reads them from the Store when it starts.
      */
-    public static void sync(Context context, List<PlaylistLink> playlists) {
-        WorkManager manager = WorkManager.getInstance(context);
-        long created = System.currentTimeMillis();
-        for (PlaylistLink playlist : playlists) {
-            manager.enqueueUniqueWork("audiopile-sync:" + StableIds.hash(playlist.url()), ExistingWorkPolicy.KEEP,
-                    request(playlist, false, java.util.UUID.randomUUID().toString(), created++));
-        }
+    public static void syncAll(Context context, Uri libraryRoot) {
+        WorkManager.getInstance(context).enqueueUniqueWork(syncAllName(libraryRoot), ExistingWorkPolicy.KEEP,
+                multipleRequest(libraryRoot, java.util.UUID.randomUUID().toString(), System.currentTimeMillis()));
     }
 
-    /** Read pending source identities off the UI thread with a bounded WorkManager wait.
+    /** The unique-work name that keeps one sync-all job per library root. */
+    static String syncAllName(Uri libraryRoot) {
+        return "audiopile-sync-all:" + StableIds.hash(libraryRoot.toString());
+    }
+
+    /** Whether the job is the all-playlists sync rather than the import of one playlist. */
+    public static boolean isMultiple(WorkInfo job) {
+        return job.getTags().contains(MULTIPLE_TAG);
+    }
+
+    /**
+     * Read pending source identities off the UI thread with a bounded WorkManager wait.
      * Deletion uses the complete set; individual sync suppresses already active sources.
      */
     public static Set<String> pendingSources(Context context) throws IOException {
-        return await(WorkManager.getInstance(context).getWorkInfosByTag(TAG)).stream()
-                .filter(job -> !job.getState().isFinished()).map(ImportJobs::source).collect(Collectors.toSet());
+        return activeSources(await(WorkManager.getInstance(context).getWorkInfosByTag(TAG)));
+    }
+
+    /**
+     * Maps the unfinished jobs to the playlist link each one imports; an unfinished sync-all job contributes
+     * {@link #ALL_SOURCES}, so the set is non-empty exactly when something is queued or running.
+     */
+    static Set<String> activeSources(List<WorkInfo> work) {
+        return work.stream().filter(job -> !job.getState().isFinished())
+                .map(job -> isMultiple(job) ? ALL_SOURCES : source(job)).collect(Collectors.toSet());
     }
 
     /** Persist an individual sync request before reporting it queued to the UI.
@@ -83,15 +112,24 @@ public final class ImportJobs {
     public static void retry(Context context, WorkInfo job) {
         if (!canRetry(job)) return;
         String identity = identity(job);
-        OneTimeWorkRequest attempt = request(new PlaylistLink(source(job)), hasImportedTracks(job), identity,
-                Math.max(System.currentTimeMillis(), created(job) + 1));
+        long created = Math.max(System.currentTimeMillis(), created(job) + 1);
+        OneTimeWorkRequest attempt;
+        if (isMultiple(job)) {
+            Uri root = new LibraryPreferences(context).getLibraryRoot();
+            if (root == null) return;
+            attempt = multipleRequest(root, identity, created);
+        } else {
+            attempt = request(new PlaylistLink(source(job)), hasImportedTracks(job), identity, created);
+        }
         WorkManager.getInstance(context).enqueueUniqueWork(
                 "audiopile-retry:" + identity, ExistingWorkPolicy.KEEP, attempt);
     }
 
+    /** Whether a finished job can be attempted again: it failed, or it finished with failed Tracks or playlists. */
     public static boolean canRetry(WorkInfo job) {
         return job.getState() == WorkInfo.State.FAILED
-                || (job.getState() == WorkInfo.State.SUCCEEDED && job.getOutputData().getInt("failed", 0) > 0);
+                || (job.getState() == WorkInfo.State.SUCCEEDED && (job.getOutputData().getInt("failed", 0) > 0
+                || job.getOutputData().getInt("playlists_failed", 0) > 0));
     }
 
     public static boolean hasImportedTracks(WorkInfo job) {
@@ -138,6 +176,15 @@ public final class ImportJobs {
                 .setInputData(new Data.Builder().putString("url", playlist.url())
                         .putString("playlist_type", playlist.type().name()).putBoolean("retry_only", retryOnly).build())
                 .addTag(TAG).addTag(SOURCE_TAG + playlist.url()).addTag(JOB_TAG + identity).addTag("created:" + created)
+                .setConstraints(new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .setBackoffCriteria(BackoffPolicy.LINEAR, 10, TimeUnit.SECONDS).build();
+    }
+
+    /** Builds the sync-all request: only the library root travels in Data, the links are read by the worker. */
+    private static OneTimeWorkRequest multipleRequest(Uri libraryRoot, String identity, long created) {
+        return new OneTimeWorkRequest.Builder(MultiPlaylistImportWorker.class)
+                .setInputData(new Data.Builder().putString("library_root", libraryRoot.toString()).build())
+                .addTag(TAG).addTag(MULTIPLE_TAG).addTag(JOB_TAG + identity).addTag("created:" + created)
                 .setConstraints(new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .setBackoffCriteria(BackoffPolicy.LINEAR, 10, TimeUnit.SECONDS).build();
     }

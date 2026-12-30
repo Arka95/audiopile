@@ -338,8 +338,10 @@ public final class MainActivity extends NavigationActivity {
             if (state.getStatus() == UiState.Status.SUCCESS) {
                 if (state.getData().isEmpty()) {
                     Snackbar.make(binding.getRoot(), R.string.no_remote_sync, Snackbar.LENGTH_LONG).show();
+                } else if (new LibraryPreferences(this).getLibraryRoot() == null) {
+                    Snackbar.make(binding.getRoot(), R.string.library_not_configured, Snackbar.LENGTH_LONG).show();
                 } else {
-                    ImportJobs.sync(this, state.getData());
+                    ImportJobs.syncAll(this, new LibraryPreferences(this).getLibraryRoot());
                     showQueuedDownloads(getString(R.string.remote_sync_queued));
                 }
             } else if (state.getStatus() == UiState.Status.ERROR) {

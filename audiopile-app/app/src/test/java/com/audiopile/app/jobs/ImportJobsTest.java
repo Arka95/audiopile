@@ -85,6 +85,27 @@ public class ImportJobsTest {
         }
     }
 
+    @Test public void aSyncAllJobIsRecognisedRetriableAfterFailedPlaylistsAndMarksEveryLinkActive() {
+        WorkInfo running = multiple(WorkInfo.State.RUNNING, new Data.Builder().build());
+        WorkInfo finishedWithFailures = multiple(WorkInfo.State.SUCCEEDED,
+                new Data.Builder().putInt("playlists_failed", 2).build());
+        WorkInfo finishedClean = multiple(WorkInfo.State.SUCCEEDED, new Data.Builder().build());
+        WorkInfo single = job(UUID.randomUUID(), WorkInfo.State.ENQUEUED, "", 1, 0);
+
+        assertTrue(ImportJobs.isMultiple(running));
+        assertFalse(ImportJobs.isMultiple(single));
+        assertTrue(ImportJobs.canRetry(finishedWithFailures));
+        assertFalse(ImportJobs.canRetry(finishedClean));
+        assertEquals(Set.of(ImportJobs.ALL_SOURCES, "https://music.amazon.in/playlists/SAME"),
+                ImportJobs.activeSources(List.of(running, single, finishedWithFailures)));
+        assertEquals(Set.of(), ImportJobs.activeSources(List.of(finishedClean, finishedWithFailures)));
+    }
+
+    private static WorkInfo multiple(WorkInfo.State state, Data output) {
+        return new WorkInfo(UUID.randomUUID(), state,
+                Set.of(ImportJobs.TAG, ImportJobs.MULTIPLE_TAG, "job:" + UUID.randomUUID(), "created:1"), output);
+    }
+
     private static WorkInfo job(UUID id, WorkInfo.State state, String identity, long created, int failures) {
         java.util.Set<String> tags = new java.util.HashSet<>(Set.of(
                 ImportJobs.TAG, "playlist:https://music.amazon.in/playlists/SAME", "created:" + created));
