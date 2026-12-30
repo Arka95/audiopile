@@ -1,6 +1,6 @@
 package com.audiopile.app.recommendations;
 
-import com.audiopile.app.importing.SongRetryHandler;
+import com.audiopile.core.interfaces.ICancellation;
 
 /** Bounds native recommendation transfers to three, reserving capacity and admission priority for user actions. */
 final class RecommendationTransferSlots {
@@ -11,7 +11,7 @@ final class RecommendationTransferSlots {
     private int explicitWaiting;
 
     /** Wait interruptibly for a transfer slot; cached and coalesced consumers never need one. */
-    synchronized Lease enter(boolean background, SongRetryHandler.Cancellation stop) throws Exception {
+    synchronized Lease enter(boolean background, ICancellation stop) throws Exception {
         if (!background) explicitWaiting++;
         try {
             while (true) {

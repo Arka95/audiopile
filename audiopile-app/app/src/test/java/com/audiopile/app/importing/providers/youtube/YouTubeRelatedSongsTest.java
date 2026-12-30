@@ -2,7 +2,7 @@ package com.audiopile.app.importing.providers.youtube;
 
 import static org.junit.Assert.*;
 
-import com.audiopile.app.importing.AudioCandidate;
+import com.audiopile.core.model.AudioCandidate;
 import com.audiopile.app.recommendations.OnlineSong;
 
 import org.junit.Test;
