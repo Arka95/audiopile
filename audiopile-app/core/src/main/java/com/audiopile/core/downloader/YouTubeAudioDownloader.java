@@ -60,8 +60,23 @@ public final class YouTubeAudioDownloader implements IAudioDownloader {
         this.cancellation = cancellation;
         this.progress = progress;
         root = new File(group.parent, "audiopile-" + StableIds.hash(group.runId).substring(0, 16) + "-" + UUID.randomUUID());
-        transfer = new HttpAudioDownloader(group.connections, this::check);
-        coverArt = new CoverArtLoader(group.connections, group.images, group.coverArtCache, this::check);
+        transfer = new HttpAudioDownloader(group.engines.connections(), this::check);
+        coverArt = new CoverArtLoader(group.engines.connections(), group.engines.images(), group.coverArtCache, this::check);
+    }
+
+    /** The replaceable collaborators a {@link Group} runs with: source lookup, HTTP, container preparation, image scaling. */
+    record Engines(IExtractor extractor, HttpAudioDownloader.IConnections connections,
+                   IContainerPreparer containers, CoverArtLoader.INormalizer images) {
+        Engines(IExtractor extractor, HttpAudioDownloader.IConnections connections, IContainerPreparer containers) {
+            this(extractor, connections, containers, CoverArtResizer::normalize);
+        }
+
+        /** The production collaborators: NewPipe, plain HTTP, the pure-Java M4A repackager and the pure-Java image scaler. */
+        static Engines standard() {
+            return new Engines(new NewPipeClient(),
+                    url -> (java.net.HttpURLConnection) java.net.URI.create(url).toURL().openConnection(),
+                    M4aRepackager::prepare);
+        }
     }
 
     /** Owns job-scoped downloads/settings while the Java SDK shares only stateless HTTP configuration.
@@ -71,11 +86,8 @@ public final class YouTubeAudioDownloader implements IAudioDownloader {
         private final File parent;
         private final String runId;
         private final AudioSettings settings;
-        private final IExtractor extractor;
         private final ICancellation stop;
-        private final HttpAudioDownloader.IConnections connections;
-        private final IContainerPreparer containers;
-        private final CoverArtLoader.INormalizer images;
+        private final Engines engines;
         private final CoverArtLoader.Cache coverArtCache;
         private final Set<YouTubeAudioDownloader> children = ConcurrentHashMap.newKeySet();
         private final AtomicBoolean cancelled = new AtomicBoolean();
@@ -83,47 +95,24 @@ public final class YouTubeAudioDownloader implements IAudioDownloader {
         private final AtomicInteger peak = new AtomicInteger();
         private final ImportMetrics metrics;
 
-        public Group(File parent, String runId, AudioSettings settings, ICancellation stop) {
-            this(parent, runId, settings, stop, new NewPipeClient(),
-                    url -> (java.net.HttpURLConnection) java.net.URI.create(url).toURL().openConnection(),
-                    M4aRepackager::prepare);
-        }
-
-        public Group(File parent, String runId, AudioSettings settings, ICancellation stop,
-                     ImportMetrics metrics) {
-            this(parent, runId, settings, stop, new NewPipeClient(),
-                    url -> (java.net.HttpURLConnection) java.net.URI.create(url).toURL().openConnection(),
-                    M4aRepackager::prepare, CoverArtResizer::normalize, metrics);
-        }
-
-        private <T> T measure(String stage, ImportMetrics.IOperation<T> operation) throws Exception {
-            return metrics == null ? operation.run() : metrics.measure(stage, operation);
+        /** Production group; {@code metrics} may be {@code null} when timings are not wanted. */
+        public Group(File parent, String runId, AudioSettings settings, ICancellation stop, ImportMetrics metrics) {
+            this(parent, runId, settings, stop, Engines.standard(), metrics);
         }
 
         Group(File parent, String runId, AudioSettings settings, ICancellation stop,
-                IExtractor extractor, HttpAudioDownloader.IConnections connections, IContainerPreparer containers) {
-            this(parent, runId, settings, stop, extractor, connections, containers, CoverArtResizer::normalize);
-        }
-
-        Group(File parent, String runId, AudioSettings settings, ICancellation stop,
-                IExtractor extractor, HttpAudioDownloader.IConnections connections, IContainerPreparer containers,
-                CoverArtLoader.INormalizer images) {
-            this(parent, runId, settings, stop, extractor, connections, containers, images, null);
-        }
-
-        Group(File parent, String runId, AudioSettings settings, ICancellation stop,
-                IExtractor extractor, HttpAudioDownloader.IConnections connections, IContainerPreparer containers,
-                CoverArtLoader.INormalizer images, ImportMetrics metrics) {
+                Engines engines, ImportMetrics metrics) {
             this.parent = parent;
             this.runId = runId;
             this.settings = settings;
             this.stop = stop;
-            this.extractor = extractor;
-            this.connections = connections;
-            this.containers = containers;
-            this.images = images;
+            this.engines = engines;
             this.coverArtCache = new CoverArtLoader.Cache(parent);
             this.metrics = metrics;
+        }
+
+        private <T> T measure(String stage, ImportMetrics.IOperation<T> operation) throws Exception {
+            return metrics == null ? operation.run() : metrics.measure(stage, operation);
         }
 
         private YouTubeAudioDownloader child(ICancellation stop, IntConsumer progress)
@@ -144,7 +133,7 @@ public final class YouTubeAudioDownloader implements IAudioDownloader {
             try (YouTubeAudioDownloader child = child(() -> { stop.check(); cancellation.check(); }, ignored -> {})) {
                 return child.run(() -> {
                     try {
-                        return extractor.playlist(playlist, child::check);
+                        return engines.extractor().playlist(playlist, child::check);
                     } catch (Exception error) {
                         if (NewPipeClient.isPlaylistParserFailure(error)) {
                             throw ImportFailure.sourceFormatChanged("The YouTube playlist data could not be parsed.");
@@ -194,7 +183,7 @@ public final class YouTubeAudioDownloader implements IAudioDownloader {
                 }
             }
             List<AudioCandidate> candidates = group.measure("source_search",
-                    () -> group.extractor.search(AudioMatcher.query(track, variant), this::check));
+                    () -> group.engines.extractor().search(AudioMatcher.query(track, variant), this::check));
             if (variant == 0 && candidates.size() > 1) candidates = candidates.subList(0, 1);
             AudioCandidate found = AudioMatcher.choose(track, candidates, variant, normalized);
             if (found == null) throw new ImportFailure(ImportFailure.Code.NO_MATCH, -1, "No matching recording was found.");
@@ -218,7 +207,7 @@ public final class YouTubeAudioDownloader implements IAudioDownloader {
             invalid = null;
             if (selected == null) {
                 List<AudioFormat.Stream> streams = group.measure("source_streams",
-                        () -> group.extractor.streams(canonical, this::check));
+                        () -> group.engines.extractor().streams(canonical, this::check));
                 try { selected = group.settings.format().select(streams, group.settings.bitrateKbps()); }
                 catch (IllegalArgumentException missing) {
                     throw ImportFailure.sourceUnavailable("The selected source audio format is unavailable.");
@@ -234,7 +223,7 @@ public final class YouTubeAudioDownloader implements IAudioDownloader {
                 check();
                 try {
                     group.measure("container_prepare", () -> {
-                        group.containers.prepare(output, selected.format(), this::check);
+                        group.engines.containers().prepare(output, selected.format(), this::check);
                         return null;
                     });
                     tagOutput(track, canonical);

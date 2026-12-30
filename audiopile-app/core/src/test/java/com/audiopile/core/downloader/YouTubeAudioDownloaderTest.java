@@ -51,9 +51,10 @@ public class YouTubeAudioDownloaderTest {
         File parent = temp.newFolder();
         byte[] source = AudioMetadataTest.m4a();
         ImportMetrics metrics = new ImportMetrics("test");
-        try (var group = new YouTubeAudioDownloader.Group(parent, "test", SETTINGS, () -> {}, extractor,
-                url -> new HttpAudioDownloaderTest.FakeConnection(200, source, source.length, null),
-                (file, format, stop) -> {}, image -> image, metrics);
+        try (var group = new YouTubeAudioDownloader.Group(parent, "test", SETTINGS, () -> {},
+                new YouTubeAudioDownloader.Engines(extractor,
+                        url -> new HttpAudioDownloaderTest.FakeConnection(200, source, source.length, null),
+                        (file, format, stop) -> {}, image -> image), metrics);
              var child = group.open(TRACK, ignored -> { throw new IllegalStateException("observer"); })) {
             File output = child.download(TRACK, VIDEO, false);
             assertTrue(output.getName().endsWith(".m4a"));
@@ -138,21 +139,23 @@ public class YouTubeAudioDownloaderTest {
     }
 
     private YouTubeAudioDownloader.Group group(FakeExtractor extractor, byte[] source) throws Exception {
-        return new YouTubeAudioDownloader.Group(temp.newFolder(), "test", SETTINGS, () -> {}, extractor,
-                url -> new HttpAudioDownloaderTest.FakeConnection(200, source, source.length, null),
-                (file, format, stop) -> {});
+        return new YouTubeAudioDownloader.Group(temp.newFolder(), "test", SETTINGS, () -> {},
+                new YouTubeAudioDownloader.Engines(extractor,
+                        url -> new HttpAudioDownloaderTest.FakeConnection(200, source, source.length, null),
+                        (file, format, stop) -> {}), null);
     }
 
     @Test public void containerPreparationRunsBeforeTaggingAndPublishesItsOutput() throws Exception {
         byte[] source = new byte[]{1, 2, 3};
         byte[] prepared = AudioMetadataTest.m4a();
         try (var group = new YouTubeAudioDownloader.Group(temp.newFolder(), "test", SETTINGS, () -> {},
-                new FakeExtractor(), url -> new HttpAudioDownloaderTest.FakeConnection(200, source, source.length, null),
+                new YouTubeAudioDownloader.Engines(new FakeExtractor(),
+                url -> new HttpAudioDownloaderTest.FakeConnection(200, source, source.length, null),
                 (file, format, stop) -> {
                     assertEquals(AudioFormat.M4A, format);
                     assertArrayEquals(source, Files.readAllBytes(file.toPath()));
                     Files.write(file.toPath(), prepared);
-                });
+                }), null);
              var child = group.open(TRACK, ignored -> {})) {
             File output = child.download(TRACK, VIDEO, false);
             try (var input = Files.newInputStream(output.toPath())) {
@@ -166,12 +169,12 @@ public class YouTubeAudioDownloaderTest {
         ProviderTrack original = TRACK.withCoverArt("https://images.example/original.jpg", "");
         List<String> reads = new java.util.ArrayList<>();
         try (var group = new YouTubeAudioDownloader.Group(temp.newFolder(), "no-cover", SETTINGS, () -> {},
-                new FakeExtractor(), url -> {
+                new YouTubeAudioDownloader.Engines(new FakeExtractor(), url -> {
                     reads.add(url);
                     return new HttpAudioDownloaderTest.FakeConnection(200, source, source.length, null);
                 }, (file, format, stop) -> {}, image -> {
                     throw new AssertionError("Cover art decoding must remain disabled.");
-                });
+                }), null);
              var child = group.open(original, ignored -> {})) {
             File output = child.download(original, VIDEO, false);
             assertNull(child.coverArt(original));
@@ -189,11 +192,11 @@ public class YouTubeAudioDownloaderTest {
         List<String> reads = new java.util.ArrayList<>();
         try (var group = new YouTubeAudioDownloader.Group(temp.newFolder(), "cover",
                 new AudioSettings(AudioFormat.M4A, 192, true), () -> {},
-                new FakeExtractor(), url -> {
+                new YouTubeAudioDownloader.Engines(new FakeExtractor(), url -> {
                     reads.add(url);
                     byte[] content = url.endsWith(".jpg") ? new byte[]{1} : source;
                     return new HttpAudioDownloaderTest.FakeConnection(200, content, content.length, null);
-                }, (file, format, stop) -> {}, image -> jpeg);
+                }, (file, format, stop) -> {}, image -> jpeg), null);
              var child = group.open(original, ignored -> {})) {
             File output = child.download(original, VIDEO, false);
             try (var input = Files.newInputStream(output.toPath())) {

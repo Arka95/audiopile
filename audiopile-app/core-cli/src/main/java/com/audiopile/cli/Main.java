@@ -79,7 +79,8 @@ public final class Main {
                         .digest(library.id().getBytes(java.nio.charset.StandardCharsets.UTF_8)), 0, 6) + ".properties"));
         Path work = Files.createTempDirectory("audiopile-import");
         PlaylistImportJob.Host host = new PlaylistImportJob.Host(
-                library, new JdbcStoreDatabases(arguments.stateDir()), state, null, work.toFile());
+                library, new JdbcStoreDatabases(arguments.stateDir()), state,
+                PlaylistImportJob.Host.NO_BROWSER, work.toFile());
         PlaylistImportJob.Options options = new PlaylistImportJob.Options(arguments.backend(),
                 new AudioSettings(arguments.format(), arguments.bitrate(), arguments.coverArt()),
                 arguments.parallel(), arguments.retryOnly());
