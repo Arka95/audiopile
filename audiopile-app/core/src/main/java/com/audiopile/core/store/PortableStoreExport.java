@@ -1,6 +1,6 @@
 package com.audiopile.core.store;
 
-import com.audiopile.core.importing.ImportIds;
+import com.audiopile.core.model.StableIds;
 import com.audiopile.core.interfaces.LibraryRoot;
 import com.audiopile.core.interfaces.StateStore;
 import java.io.IOException;
@@ -17,7 +17,7 @@ public final class PortableStoreExport {
     }
 
     public static String hash(String text) {
-        return ImportIds.hash(text);
+        return StableIds.hash(text);
     }
 
     /** Remember a file version before it is written, so an interrupted export stays recognisable. */
@@ -74,6 +74,6 @@ public final class PortableStoreExport {
 
     // The "phone" kind is a saved name: Android installs already store fingerprints under it.
     private static String key(LibraryRoot root, String file, String kind) {
-        return ImportIds.hash(root.id()) + ":" + file + ":" + kind;
+        return StableIds.hash(root.id()) + ":" + file + ":" + kind;
     }
 }

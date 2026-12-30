@@ -1,5 +1,7 @@
 package com.audiopile.core.importing;
 
+import com.audiopile.core.interfaces.Cancellation;
+
 import com.audiopile.core.model.StoredPlaylist;
 import com.audiopile.core.model.StoredTrack;
 import java.util.Map;

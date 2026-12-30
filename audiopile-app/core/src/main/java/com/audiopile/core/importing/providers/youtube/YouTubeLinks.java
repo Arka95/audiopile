@@ -1,6 +1,6 @@
 package com.audiopile.core.importing.providers.youtube;
 
-import com.audiopile.core.importing.ImportIds;
+import com.audiopile.core.model.StableIds;
 import com.audiopile.core.model.Provider;
 import java.io.UnsupportedEncodingException;
 import java.net.URI;
@@ -42,8 +42,8 @@ public final class YouTubeLinks {
         return normalized.substring(normalized.indexOf("list=") + 5);
     }
 
-    static String trackId(String id) {
-        return ImportIds.providerTrackId(Provider.YOUTUBE, videoId(id));
+    public static String trackId(String id) {
+        return StableIds.providerTrackId(Provider.YOUTUBE, videoId(id));
     }
 
     static String trackUrl(String id) {

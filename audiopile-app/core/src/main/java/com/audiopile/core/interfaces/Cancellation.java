@@ -1,4 +1,4 @@
-package com.audiopile.core.importing;
+package com.audiopile.core.interfaces;
 
 /** Lets long-running work stop when the caller cancels it. */
 @FunctionalInterface

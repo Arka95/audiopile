@@ -1,9 +1,9 @@
-package com.audiopile.core.importing.providers.youtube;
+package com.audiopile.core.downloader;
 
-import com.audiopile.core.downloader.YouTubeAudioDownloader;
-import com.audiopile.core.importing.Cancellation;
+import com.audiopile.core.interfaces.Cancellation;
 import com.audiopile.core.importing.DownloadRetryHandler;
 import com.audiopile.core.importing.ImportFailure;
+import com.audiopile.core.importing.providers.youtube.YouTubeLinks;
 import com.audiopile.core.model.AudioCandidate;
 import com.audiopile.core.model.AudioFormat;
 import com.audiopile.core.model.PlaylistLink;

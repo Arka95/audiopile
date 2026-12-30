@@ -1,5 +1,7 @@
 package com.audiopile.core.importing;
 
+import com.audiopile.core.interfaces.Cancellation;
+
 import com.audiopile.core.importing.providers.amazon.AmazonLinks;
 import com.audiopile.core.importing.providers.apple.AppleMusicLinks;
 import com.audiopile.core.importing.providers.apple.AppleMusicPlaylistImporter;

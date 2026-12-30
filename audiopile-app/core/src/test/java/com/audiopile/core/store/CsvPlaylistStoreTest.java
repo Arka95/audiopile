@@ -1,6 +1,6 @@
 package com.audiopile.core.store;
 
-import com.audiopile.core.importing.ImportIds;
+import com.audiopile.core.model.StableIds;
 import com.audiopile.core.interfaces.TextFiles;
 import com.audiopile.core.model.Provider;
 import com.audiopile.core.model.ProviderTrack;
@@ -81,8 +81,8 @@ public class CsvPlaylistStoreTest {
         try (CsvPlaylistStore store = new CsvPlaylistStore(files(disk, false))) {
             assertEquals(saved, store.tracks(url).get(0));
             assertEquals(original.identity(), decorated.identity());
-            assertEquals(ImportIds.metadataSignature(original),
-                    ImportIds.metadataSignature(decorated));
+            assertEquals(StableIds.metadataSignature(original),
+                    StableIds.metadataSignature(decorated));
             assertEquals(saved, store.downloaded(original));
         }
     }

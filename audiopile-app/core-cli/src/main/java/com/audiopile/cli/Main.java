@@ -1,7 +1,7 @@
 package com.audiopile.cli;
 
 import com.audiopile.core.PlaylistImportJob;
-import com.audiopile.core.importing.Cancellation;
+import com.audiopile.core.interfaces.Cancellation;
 import com.audiopile.core.importing.ImportFailure;
 import com.audiopile.core.importing.ImportWorkflow;
 import com.audiopile.core.model.AudioFormat;

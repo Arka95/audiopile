@@ -1,5 +1,7 @@
 package com.audiopile.core.importing;
 
+import com.audiopile.core.interfaces.Cancellation;
+
 import java.io.IOException;
 /** Per-track, persisted three-attempt policy shared by all download workflow adapters. */
 public final class DownloadRetryHandler {

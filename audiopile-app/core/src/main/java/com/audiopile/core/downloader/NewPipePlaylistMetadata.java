@@ -1,6 +1,7 @@
-package com.audiopile.core.importing.providers.youtube;
+package com.audiopile.core.downloader;
 
 import com.audiopile.core.importing.ImportFailure;
+import com.audiopile.core.importing.providers.youtube.YouTubeLinks;
 import com.audiopile.core.model.PlaylistLink;
 import com.audiopile.core.model.ProviderPlaylist;
 import com.audiopile.core.model.ProviderTrack;

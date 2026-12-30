@@ -1,5 +1,8 @@
 package com.audiopile.core.importing;
 
+import com.audiopile.core.interfaces.Cancellation;
+import com.audiopile.core.model.StableIds;
+
 import com.audiopile.core.model.ProviderPlaylist;
 import com.audiopile.core.model.ProviderTrack;
 import com.audiopile.core.model.StoredPlaylist;
@@ -86,7 +89,7 @@ final class ImportPlaylistAction implements ImportAction<ImportStages.Request, I
                 ProviderTrack appended = new ProviderTrack(track.trackId(), track.title(), track.artist(),
                         track.album(), ++nextPosition, track.durationSeconds(), track.trackUrl(),
                         track.coverArtUrl(), track.playlistCoverArtUrl());
-                String key = ImportIds.hash(remote.url() + "\n" + track.identity()) + ":" + occurrence;
+                String key = StableIds.hash(remote.url() + "\n" + track.identity()) + ":" + occurrence;
                 store.putTrack(StoredTrack.pending(key, remote.url(), appended));
             }
         }

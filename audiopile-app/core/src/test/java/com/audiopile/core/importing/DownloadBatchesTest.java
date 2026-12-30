@@ -1,5 +1,7 @@
 package com.audiopile.core.importing;
 
+import com.audiopile.core.interfaces.Cancellation;
+
 import java.io.IOException;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;

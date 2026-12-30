@@ -1,6 +1,6 @@
 package com.audiopile.cli;
 
-import com.audiopile.core.importing.Cancellation;
+import com.audiopile.core.interfaces.Cancellation;
 import com.audiopile.core.interfaces.LibraryRoot;
 import com.audiopile.core.interfaces.TextFiles;
 import com.audiopile.core.metadata.AudioMetadata;

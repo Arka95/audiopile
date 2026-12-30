@@ -1,14 +1,12 @@
-package com.audiopile.core.importing;
+package com.audiopile.core.model;
 
-import com.audiopile.core.model.Provider;
-import com.audiopile.core.model.ProviderTrack;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Locale;
-/** Stable identities and filename signatures compatible with Python download metadata. */
-public final class ImportIds {
-    private ImportIds() {}
+/** Stable identities and filename signatures shared by the store, library and downloader. */
+public final class StableIds {
+    private StableIds() {}
 
     /** Normalize whitespace and case for fallback title/artist identities.
      * Amazon track IDs remain the preferred cross-platform identity.
@@ -43,7 +41,7 @@ public final class ImportIds {
         return result.toString();
     }
 
-    /** Reproduce Python json.dumps((title, artist, album, song_id)) hashing.
+    /** Hash the JSON array [title, artist, album, track ID] into the 12-character filename signature.
      * ASCII JSON escapes and separator spaces preserve existing filename signatures.
      */
     public static String metadataSignature(ProviderTrack track) {

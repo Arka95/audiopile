@@ -1,6 +1,6 @@
 package com.audiopile.core.importing.providers.apple;
 
-import com.audiopile.core.importing.Cancellation;
+import com.audiopile.core.interfaces.Cancellation;
 import com.audiopile.core.importing.DownloadRetryHandler;
 import com.audiopile.core.importing.PlaylistPageReader;
 import com.audiopile.core.importing.ProviderPlaylistImporter;

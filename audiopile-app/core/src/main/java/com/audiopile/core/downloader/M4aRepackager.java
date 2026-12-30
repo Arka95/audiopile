@@ -1,6 +1,6 @@
 package com.audiopile.core.downloader;
 
-import com.audiopile.core.importing.Cancellation;
+import com.audiopile.core.interfaces.Cancellation;
 import com.audiopile.core.metadata.AudioMetadata.InvalidAudioException;
 import com.audiopile.core.model.AudioFormat;
 

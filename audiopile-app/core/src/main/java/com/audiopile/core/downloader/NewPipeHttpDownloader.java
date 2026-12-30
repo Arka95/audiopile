@@ -1,4 +1,4 @@
-package com.audiopile.core.importing.providers.youtube;
+package com.audiopile.core.downloader;
 
 import com.audiopile.core.importing.ImportFailure;
 import java.io.ByteArrayOutputStream;

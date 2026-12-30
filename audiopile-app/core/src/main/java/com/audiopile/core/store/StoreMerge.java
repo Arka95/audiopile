@@ -1,6 +1,6 @@
 package com.audiopile.core.store;
 
-import com.audiopile.core.importing.ImportIds;
+import com.audiopile.core.model.StableIds;
 import com.audiopile.core.model.StoredPlaylist;
 import com.audiopile.core.model.StoredTrack;
 import java.io.IOException;
@@ -56,7 +56,7 @@ public final class StoreMerge {
             List<StoredTrack> existing = identities.getOrDefault(track.track().identity(), List.of());
             if (occurrence > existing.size()) {
                 if (!keys.add(track.key())) {
-                    String key = ImportIds.hash(url + "\n" + track.track().identity()) + ":" + occurrence;
+                    String key = StableIds.hash(url + "\n" + track.track().identity()) + ":" + occurrence;
                     while (!keys.add(key)) key += ":merged";
                     track = new StoredTrack(key, url, track.track(), track.youtubeUrl(), track.localPath(),
                             track.status(), track.errorCode(), track.returnCode(), track.attemptRunId(),

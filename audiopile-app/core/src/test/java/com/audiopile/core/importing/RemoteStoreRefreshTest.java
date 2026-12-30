@@ -1,12 +1,14 @@
-package com.audiopile.core.store;
+package com.audiopile.core.importing;
 
-import com.audiopile.core.importing.ImportIds;
-import com.audiopile.core.importing.PlaylistImporter;
+import com.audiopile.core.model.StableIds;
 import com.audiopile.core.interfaces.TextFiles;
 import com.audiopile.core.model.ProviderPlaylist;
 import com.audiopile.core.model.ProviderTrack;
 import com.audiopile.core.model.StoredPlaylist;
 import com.audiopile.core.model.StoredTrack;
+import com.audiopile.core.store.CsvPlaylistStore;
+import com.audiopile.core.store.PlaylistStore;
+import com.audiopile.core.store.TrackBlacklist;
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.List;
@@ -143,7 +145,7 @@ public class RemoteStoreRefreshTest {
     @Test public void repeatedTracksRetainSeparateOccurrencesEvenWhenLegacyKeysHaveGaps() throws Exception {
         Fixture fixture = new Fixture();
         try (PlaylistStore store = fixture.open()) {
-            String gappedKey = ImportIds.hash(URL + "\n" + track("one").identity()) + ":2";
+            String gappedKey = StableIds.hash(URL + "\n" + track("one").identity()) + ":2";
             store.putTrack(StoredTrack.pending(gappedKey, URL, track("one"))
                     .completed("video", "../Music/one.mp3"));
             PlaylistImporter provider = (source, cancellation) ->
