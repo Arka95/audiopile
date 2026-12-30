@@ -6,14 +6,13 @@ import com.audiopile.core.model.StoredTrack;
 import java.io.IOException;
 import java.util.List;
 /**
- * Two-relation persistence contract shared by SQLite and portable CSV store adapters.
+ * Two-relation persistence contract for the playlist Store, kept as portable CSV files.
  *
  * <p>The two relations are playlists (keyed by source URL) and tracks (one row per track occurrence, keyed by
  * {@code StoredTrack.key()} and attributed to a playlist URL). Implemented in core by
- * {@link com.audiopile.core.store.SqlitePlaylistStore}, {@link com.audiopile.core.store.CsvPlaylistStore} and a
- * change-tracking decorator. Methods block on database or file I/O and report failures as {@link IOException};
- * the implementations in core are synchronized per instance, so callers may share one store across import
- * threads. Not for UI threads.
+ * {@link com.audiopile.core.store.CsvPlaylistStore}. Methods block on file I/O and report failures as
+ * {@link IOException}; the implementation in core is synchronized per instance, so callers may share one store
+ * across import threads. Not for UI threads.
  */
 public interface IPlaylistStore extends AutoCloseable {
     /** Returns all playlists in a stable order; the list is a copy the caller may modify. */
@@ -46,7 +45,7 @@ public interface IPlaylistStore extends AutoCloseable {
 
     /**
      * Replaces one provider snapshot while retaining other playlists and compensating failed writes.
-     * Persistent adapters override this boundary with their transaction or bulk-write mechanism. This default
+     * Persistent adapters override this boundary with a bulk-write mechanism. This default
      * deletes the playlist, writes the new one and re-adds the tracks; on any failure it restores the previous
      * playlist and tracks (best effort, recovery errors are attached as suppressed) and rethrows.
      *
@@ -73,10 +72,7 @@ public interface IPlaylistStore extends AutoCloseable {
         }
     }
 
-    /** Whether this store already keeps the portable CSV files up to date, so no separate export is needed; true only for the CSV store. */
-    default boolean writesPortableFiles() { return false; }
-
-    /** Releases the underlying database or files; the store must not be used afterwards. Does not throw. */
+    /** Releases the underlying files; the store must not be used afterwards. Does not throw. */
     @Override
     void close();
 }

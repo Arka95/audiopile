@@ -31,7 +31,6 @@ public class SettingsLayoutTest {
             for (int widthDp : List.of(320, 412)) {
                 var view = ActivitySettingsBinding.inflate(LayoutInflater.from(context));
                 view.chooseDirectoryButton.setText(R.string.change_directory);
-                view.backendButton.setText(R.string.backend_sqlite_short);
                 view.parallelButton.setText("10");
                 view.preferredFormatDropdown.setText("WebM (Opus/Vorbis)", false);
                 view.preferredBitrateDropdown.setText("192 kbps", false);
@@ -42,7 +41,6 @@ public class SettingsLayoutTest {
                         View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
                 view.getRoot().layout(0, 0, width, height);
                 for (View[] row : List.of(new View[] {view.libraryLabel, view.chooseDirectoryButton},
-                        new View[] {view.backendLabel, view.backendButton},
                         new View[] {view.parallelLabel, view.parallelButton},
                         new View[] {view.formatLabel, view.preferredFormatDropdown},
                         new View[] {view.bitrateLabel, view.preferredBitrateDropdown})) {
@@ -66,8 +64,6 @@ public class SettingsLayoutTest {
                 }
                 assertTrue(bounds(view.getRoot(), view.directoryStatus).bottom
                         <= bounds(view.getRoot(), view.libraryRootGuidance).top);
-                assertTrue(bounds(view.getRoot(), view.libraryRootGuidance).bottom
-                        <= bounds(view.getRoot(), view.backendButton).top);
             }
         });
     }

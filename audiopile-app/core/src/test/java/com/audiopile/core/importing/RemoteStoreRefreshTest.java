@@ -109,17 +109,16 @@ public class RemoteStoreRefreshTest {
         }
     }
 
-    @Test public void exportFailureRestoresPriorMembershipAndMetadataBeforeReturningFailure() throws Exception {
+    @Test public void failedPlaylistWriteRestoresPriorMembershipAndMetadataBeforeReturningFailure() throws Exception {
         Fixture fixture = new Fixture();
         try (IPlaylistStore store = fixture.open()) {
             store.putTrack(StoredTrack.pending("one", URL, track("one")));
             StoredPlaylist before = store.playlist(URL);
-            fixture.failNextExport = true;
+            fixture.failNextPlaylistWrite = true;
             assertThrows(IOException.class, () -> fixture.refresh(store, (source, cancellation) ->
                     new ProviderPlaylist(source, "Changed", List.of(), true, 0)));
             assertEquals(before, store.playlist(URL));
             assertEquals("one", store.tracks(URL).get(0).key());
-            assertEquals(2, fixture.exports);
         }
         try (IPlaylistStore reopened = fixture.open()) { assertEquals(1, reopened.tracks(URL).size()); }
     }
@@ -136,9 +135,8 @@ public class RemoteStoreRefreshTest {
             assertThrows(InterruptedException.class, () ->
                     new RemoteStoreRefresh(store, provider, fixture.blacklist, () -> {
                         if (cancelled.get()) throw new InterruptedException();
-                    }, fixture::export).run());
+                    }).run());
             assertEquals(1, store.tracks(URL).size());
-            assertEquals(0, fixture.exports);
         }
     }
 
@@ -168,8 +166,7 @@ public class RemoteStoreRefreshTest {
     private static final class Fixture {
         final Map<String, String> disk = new HashMap<>();
         final TrackBlacklist blacklist = new TrackBlacklist("");
-        boolean failNextExport;
-        int exports;
+        boolean failNextPlaylistWrite;
 
         Fixture() throws Exception {
             try (IPlaylistStore store = open()) {
@@ -181,21 +178,18 @@ public class RemoteStoreRefreshTest {
         IPlaylistStore open() throws IOException {
             return new CsvPlaylistStore(new ITextFiles() {
                 @Override public String read(String name) { return disk.getOrDefault(name, ""); }
-                @Override public void write(String name, String text) { disk.put(name, text); }
+                @Override public void write(String name, String text) throws IOException {
+                    if (failNextPlaylistWrite && CsvPlaylistStore.PLAYLIST_FILE.equals(name)) {
+                        failNextPlaylistWrite = false;
+                        throw new IOException("Write failed");
+                    }
+                    disk.put(name, text);
+                }
             });
         }
 
         RemoteStoreRefresh.Report refresh(IPlaylistStore store, IPlaylistImporter provider) throws Exception {
-            return new RemoteStoreRefresh(store, provider, blacklist,
-                    () -> {}, this::export).run();
-        }
-
-        void export(IPlaylistStore store) throws IOException {
-            exports++;
-            if (failNextExport) {
-                failNextExport = false;
-                throw new IOException("Export failed");
-            }
+            return new RemoteStoreRefresh(store, provider, blacklist, () -> {}).run();
         }
     }
 }

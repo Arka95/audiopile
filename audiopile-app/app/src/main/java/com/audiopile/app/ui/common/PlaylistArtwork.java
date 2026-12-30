@@ -55,7 +55,7 @@ public final class PlaylistArtwork {
     /** Display the provider's square drawable directly without decorative frames or insets.
      * The same full-size logo is used in playlist rows and headers.
      */
-    public static void bindRemote(ImageView view, com.audiopile.app.importing.PlaylistType type) {
+    public static void bindRemote(ImageView view, com.audiopile.core.model.Provider type) {
         view.setScaleType(ImageView.ScaleType.FIT_CENTER);
         view.setImageResource(PlaylistIcons.drawable(type));
         view.setContentDescription(view.getContext().getString(PlaylistIcons.label(type)));

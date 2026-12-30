@@ -22,6 +22,16 @@ public class CsvPlaylistStoreTest {
         assertThrows(IOException.class, () -> CsvCodec.read("song_title,song_title\r\none,two"));
     }
 
+    @Test public void invalidCsvIsReportedAsInvalidStoreNotAsAnUnreadableFile() {
+        ITextFiles files = new ITextFiles() {
+            @Override public String read(String name) {
+                return name.equals(CsvPlaylistStore.TRACK_FILE) ? "song_title,playlist_url\r\n\"unfinished" : "";
+            }
+            @Override public void write(String name, String text) {}
+        };
+        assertThrows(InvalidStoreException.class, () -> new CsvPlaylistStore(files));
+    }
+
     @Test public void readsLegacyAttributionAndRetainsRepeatedOccurrences() throws Exception {
         Map<String, String> disk = new HashMap<>();
         disk.put(CsvPlaylistStore.TRACK_FILE,

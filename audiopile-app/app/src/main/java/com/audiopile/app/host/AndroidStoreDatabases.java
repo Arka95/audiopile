@@ -10,13 +10,13 @@ import com.audiopile.core.interfaces.IStoreDatabases;
 import java.io.IOException;
 
 /**
- * Android implementation of {@link IStoreDatabases}: opens the playlist store's SQLite files in the app's private
- * {@code databases} folder.
+ * Android implementation of {@link IStoreDatabases}: opens the developer databases (import staging and performance
+ * stats) as SQLite files in the app's private {@code databases} folder.
  *
- * <p>Responsible only for opening. Core chooses the file name ({@code catalog-<hash>.sqlite}, the same name the app
- * has always used for the same library tree) and owns the schema and its {@code user_version}, which match the
- * layout created by the app's earlier {@code SQLiteOpenHelper}, so existing databases open unchanged. Foreign keys are
- * enabled on open, as that helper did. Each call returns a new independent database that the caller closes.
+ * <p>Responsible only for opening. Core chooses the file name ({@code import-staging.sqlite},
+ * {@code performance-stats.sqlite}) and owns the schema and its {@code user_version}. Foreign keys are
+ * enabled on open. Each call returns a new independent database that the caller closes. The Store itself is CSV and
+ * does not use a database.
  */
 public final class AndroidStoreDatabases implements IStoreDatabases {
     private final Context context;
@@ -39,7 +39,7 @@ public final class AndroidStoreDatabases implements IStoreDatabases {
             return new AndroidSqlDatabase(database);
         } catch (SQLiteException | IllegalArgumentException | IllegalStateException failure) {
             if (database != null) database.close();
-            throw new IOException("The playlist database could not be opened.", failure);
+            throw new IOException("The developer database could not be opened.", failure);
         }
     }
 }

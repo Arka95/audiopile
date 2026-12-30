@@ -20,9 +20,9 @@ import com.audiopile.app.R;
 import com.audiopile.app.AudiopileApplication;
 import com.audiopile.app.data.model.PlaylistDocument;
 import com.audiopile.app.data.model.PlaylistEntry;
-import com.audiopile.app.data.catalog.CatalogPlaylist;
+import com.audiopile.core.model.Provider;
+import com.audiopile.core.model.StoredPlaylist;
 import com.audiopile.app.data.storage.PlaylistActions;
-import com.audiopile.app.importing.PlaylistType;
 import com.audiopile.app.databinding.ActivityPlaylistBinding;
 import com.audiopile.app.ui.common.UiState;
 import com.audiopile.app.ui.common.PlaylistArtwork;
@@ -98,7 +98,7 @@ public final class PlaylistActivity extends NavigationActivity implements SongAd
                 .putExtra(EXTRA_PLAYLIST_NAME, playlistName);
     }
 
-    public static Intent createRemoteIntent(Context context, CatalogPlaylist playlist) {
+    public static Intent createRemoteIntent(Context context, StoredPlaylist playlist) {
         return new Intent(context, PlaylistActivity.class)
                 .putExtra(EXTRA_REMOTE_URL, playlist.url())
                 .putExtra(EXTRA_PLAYLIST_NAME, playlist.name())
@@ -131,9 +131,9 @@ public final class PlaylistActivity extends NavigationActivity implements SongAd
             binding.playlistActionButton.setContentDescription(getString(R.string.share_playlist));
             binding.emptyDetail.setText(R.string.no_remote_songs_detail);
             binding.providerIcon.setVisibility(View.VISIBLE);
-            PlaylistType type = PlaylistType.UNKNOWN;
+            Provider type = Provider.UNKNOWN;
             try {
-                type = PlaylistType.valueOf(getIntent().getStringExtra(EXTRA_PLAYLIST_TYPE));
+                type = Provider.valueOf(getIntent().getStringExtra(EXTRA_PLAYLIST_TYPE));
             } catch (IllegalArgumentException | NullPointerException ignored) {}
             PlaylistArtwork.bindRemote(binding.providerIcon, type);
         } else {

@@ -12,14 +12,12 @@ import java.io.IOException;
 /**
  * Builds the {@link PlaylistImportJob.Host} that lets core import playlists on Android.
  *
- * <p>Responsible only for wiring the Android adapters: the library folder ({@link AndroidLibraryRoot}), the SQLite
- * store files ({@link AndroidStoreDatabases}), the saved export state ({@link SharedPreferencesStateStore} over the
- * preference file the app already uses for it), the WebView browser and a work folder in the app cache.
+ * <p>Responsible only for wiring the Android adapters: the library folder ({@link AndroidLibraryRoot}), the
+ * developer databases ({@link AndroidStoreDatabases}, opened only when a developer option is on), the WebView
+ * browser and a work folder in the app cache. The Store itself is CSV and lives in the library folder.
  * Cancellation and progress are per-run arguments of {@code PlaylistImportJob.run}, so the caller supplies them.
  */
 public final class AndroidImportHost {
-    /** Preference file that holds the portable-export record; the same file and keys earlier app versions wrote. */
-    static final String EXPORT_STATE_PREFERENCES = "audiopile_portable_catalog_exports_v2";
     /** Cache sub-folder for temporary downloads, the one the earlier importer used. */
     static final String WORK_DIRECTORY = "audiopile-import";
 
@@ -43,8 +41,6 @@ public final class AndroidImportHost {
         return new PlaylistImportJob.Host(
                 new AndroidLibraryRoot(files, playlistLock),
                 new AndroidStoreDatabases(application),
-                new SharedPreferencesStateStore(
-                        application.getSharedPreferences(EXPORT_STATE_PREFERENCES, Context.MODE_PRIVATE)),
                 new WebViewBrowserSessionFactory(application),
                 new File(application.getCacheDir(), WORK_DIRECTORY));
     }

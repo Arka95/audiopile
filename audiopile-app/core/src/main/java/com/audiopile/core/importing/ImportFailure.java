@@ -13,8 +13,7 @@ public final class ImportFailure extends IOException {
     public enum Code {
         NO_MATCH, INVALID_SOURCE, AUTH_REQUIRED, ACCESS_DENIED, RATE_LIMITED,
         TRANSIENT, FILE_LOCKED, TOOL_MISSING, INVALID_INPUT, STORAGE, SOURCE_UNAVAILABLE,
-        SOURCE_FORMAT_CHANGED, SOURCE_INCOMPLETE, DRIVE_STORE_INVALID, DRIVE_STORE_CHANGED,
-        DRIVE_STORE_CONFLICT, UNKNOWN;
+        SOURCE_FORMAT_CHANGED, SOURCE_INCOMPLETE, DRIVE_STORE_INVALID, UNKNOWN;
 
         /** Returns the lower-case code name that is stored with a failed Track and shown to the user. */
         public String value() {

@@ -6,11 +6,8 @@ import com.audiopile.app.data.storage.LibraryPreferences;
 import com.audiopile.app.data.storage.LibraryAccess;
 import com.audiopile.app.data.storage.PlaylistRepository;
 import com.audiopile.app.data.storage.RemotePlaylistRepository;
-import com.audiopile.app.data.storage.LibraryFiles;
 import com.audiopile.app.data.storage.PlaylistActions;
-import com.audiopile.app.data.catalog.CatalogStore;
-import com.audiopile.app.data.catalog.CsvCatalogStore;
-import com.audiopile.app.data.catalog.CatalogStores;
+import com.audiopile.app.host.AndroidPlaylistStores;
 import com.audiopile.app.jobs.ImportJobs;
 import com.audiopile.core.PlaylistImportJob;
 import com.audiopile.core.importing.PlaylistImporterRegistry;
@@ -32,59 +29,19 @@ public final class AudiopileApplication extends Application implements androidx.
         return libraryConfigurationLock;
     }
 
-    /** Union the phone catalog with the selected library's data folder before sync or after a root change.
-     * Skipped while imports are unfinished, because workers write the same SQLite catalog.
-     */
-    public com.audiopile.app.data.catalog.DriveCatalogRefresh.Outcome refreshDriveCatalog()
-            throws java.io.IOException {
-        LibraryPreferences preferences = new LibraryPreferences(this);
-        android.net.Uri root = preferences.getLibraryRoot();
-        if (root == null) return com.audiopile.app.data.catalog.DriveCatalogRefresh.Outcome.NOT_APPLICABLE;
-        boolean acquired;
-        try {
-            acquired = libraryConfigurationLock.tryLock(5, java.util.concurrent.TimeUnit.SECONDS);
-        } catch (InterruptedException exception) {
-            Thread.currentThread().interrupt();
-            throw new java.io.IOException("The drive catalog refresh was interrupted.", exception);
-        }
-        if (!acquired) return com.audiopile.app.data.catalog.DriveCatalogRefresh.Outcome.SKIPPED_ACTIVE_IMPORTS;
-        try {
-            if (!ImportJobs.pendingSources(this).isEmpty()) {
-                return com.audiopile.app.data.catalog.DriveCatalogRefresh.Outcome.SKIPPED_ACTIVE_IMPORTS;
-            }
-            return com.audiopile.app.data.catalog.DriveCatalogRefresh.refresh(this, root, preferences.getBackend());
-        } finally {
-            libraryConfigurationLock.unlock();
-        }
-    }
-
     @Override
     public void onCreate() {
         super.onCreate();
         LibraryPreferences preferences = new LibraryPreferences(this);
         libraryAccess = new LibraryAccess(this, preferences, libraryConfigurationLock);
-        playlistRepository = new PlaylistRepository(
-                this, preferences, libraryConfigurationLock, this::refreshDriveCatalog);
-        remotePlaylistRepository = new RemotePlaylistRepository(() -> {
+        playlistRepository = new PlaylistRepository(this, preferences, libraryConfigurationLock);
+        PlaylistActions.Stores stores = () -> {
             android.net.Uri root = preferences.getLibraryRoot();
             if (root == null) throw new java.io.IOException("Choose a library folder first.");
-            return CatalogStores.open(this, root, preferences.getBackend(), new LibraryFiles(this, root));
-        });
-        playlistActions = new PlaylistActions(new PlaylistActions.Catalogs() {
-            @Override public CatalogStore open() throws java.io.IOException {
-                android.net.Uri root = preferences.getLibraryRoot();
-                if (root == null) throw new java.io.IOException("Choose a library folder first.");
-                return CatalogStores.open(AudiopileApplication.this, root, preferences.getBackend(),
-                        new LibraryFiles(AudiopileApplication.this, root));
-            }
-
-            @Override public void export(CatalogStore store) throws java.io.IOException {
-                if (!(store instanceof CsvCatalogStore)) {
-                    CatalogStores.exportPortable(store,
-                            new LibraryFiles(AudiopileApplication.this, preferences.getLibraryRoot()));
-                }
-            }
-        }, new PlaylistActions.LocalFiles() {
+            return AndroidPlaylistStores.open(this, root);
+        };
+        remotePlaylistRepository = new RemotePlaylistRepository(stores::open);
+        playlistActions = new PlaylistActions(stores, new PlaylistActions.LocalFiles() {
             @Override public com.audiopile.app.data.model.PlaylistDocument rename(String uri, String name)
                     throws com.audiopile.app.data.storage.StorageException {
                 return playlistRepository.renamePlaylist(uri, name);

@@ -8,13 +8,16 @@ import java.util.Optional;
 
 import static org.junit.Assert.*;
 
-/** Stored job error codes keep their meaning across the rename of the drive Store codes. */
+/** Stored job error codes keep their meaning across the rename of the drive Store code. */
 public class ImportErrorCodesTest {
-    @Test public void currentAndLegacyDriveStoreNamesMapToTheSameCodes() {
+    @Test public void currentAndLegacyDriveStoreNamesMapToTheSameCode() {
         assertEquals(Optional.of(ImportFailure.Code.DRIVE_STORE_INVALID), ImportErrorCodes.parse("drive_store_invalid"));
         assertEquals(Optional.of(ImportFailure.Code.DRIVE_STORE_INVALID), ImportErrorCodes.parse("drive_catalog_invalid"));
-        assertEquals(Optional.of(ImportFailure.Code.DRIVE_STORE_CHANGED), ImportErrorCodes.parse("drive_catalog_changed"));
-        assertEquals(Optional.of(ImportFailure.Code.DRIVE_STORE_CONFLICT), ImportErrorCodes.parse("drive_catalog_conflict"));
+    }
+
+    @Test public void legacyCodesOfTheRemovedSqliteStoreReadAsUnknown() {
+        assertEquals(Optional.empty(), ImportErrorCodes.parse("drive_catalog_changed"));
+        assertEquals(Optional.empty(), ImportErrorCodes.parse("drive_catalog_conflict"));
     }
 
     @Test public void everyCoreCodeRoundTripsThroughItsStoredValue() {

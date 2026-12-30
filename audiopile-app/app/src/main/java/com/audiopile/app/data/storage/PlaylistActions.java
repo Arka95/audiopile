@@ -1,9 +1,8 @@
 package com.audiopile.app.data.storage;
 
-import com.audiopile.app.data.catalog.CatalogPlaylist;
-import com.audiopile.app.data.catalog.CatalogSong;
-import com.audiopile.app.data.catalog.CatalogStore;
+import com.audiopile.core.interfaces.IPlaylistStore;
 import com.audiopile.core.model.PlaylistLink;
+import com.audiopile.core.model.StoredPlaylist;
 import com.audiopile.app.data.model.PlaylistDocument;
 
 import java.io.IOException;
@@ -23,9 +22,9 @@ public final class PlaylistActions {
         }
     }
 
-    public interface Catalogs {
-        CatalogStore open() throws IOException;
-        void export(CatalogStore store) throws IOException;
+    /** Opens the Store of the selected library; the caller closes it. */
+    public interface Stores {
+        IPlaylistStore open() throws IOException;
     }
 
     public interface LocalFiles {
@@ -43,13 +42,13 @@ public final class PlaylistActions {
         void sync(PlaylistLink playlist) throws IOException;
     }
 
-    private final Catalogs catalogs;
+    private final Stores stores;
     private final LocalFiles files;
     private final Jobs jobs;
     private final Lock libraryLock;
 
-    public PlaylistActions(Catalogs catalogs, LocalFiles files, Jobs jobs, Lock libraryLock) {
-        this.catalogs = catalogs;
+    public PlaylistActions(Stores stores, LocalFiles files, Jobs jobs, Lock libraryLock) {
+        this.stores = stores;
         this.files = files;
         this.jobs = jobs;
         this.libraryLock = libraryLock;
@@ -66,7 +65,7 @@ public final class PlaylistActions {
         }
     }
 
-    /** Check canonical links against the catalog and send new and existing sources to the same worker.
+    /** Check canonical links against the Store and send new and existing sources to the same worker.
      * Existing imports keep their checkpoints, and active sources are not queued twice.
      */
     public synchronized Outcome addOrSync(List<PlaylistLink> playlists) throws StorageException {
@@ -74,7 +73,7 @@ public final class PlaylistActions {
             Set<String> active = jobs.activeSources();
             List<PlaylistLink> pending = new ArrayList<>();
             boolean hasNewSource = false;
-            try (CatalogStore store = catalogs.open()) {
+            try (IPlaylistStore store = stores.open()) {
                 for (PlaylistLink playlist : new LinkedHashSet<>(playlists)) {
                     if (active.contains(playlist.url())) continue;
                     if (store.playlist(playlist.url()) == null) hasNewSource = true;
@@ -128,10 +127,10 @@ public final class PlaylistActions {
     private Outcome sync(Target target) throws IOException, StorageException {
         if (!target.remote()) throw new StorageException("Only remote playlists can be synced.");
         PlaylistLink source;
-        try (CatalogStore store = catalogs.open()) {
-            CatalogPlaylist linked = store.playlist(target.identity());
+        try (IPlaylistStore store = stores.open()) {
+            StoredPlaylist linked = store.playlist(target.identity());
             if (linked == null) {
-                throw new StorageException("The remote playlist is no longer in the catalog.");
+                throw new StorageException("The remote playlist is no longer in the Store.");
             }
             source = new PlaylistLink(linked.url());
         }
@@ -155,27 +154,12 @@ public final class PlaylistActions {
         }
     }
 
-    /** Preserve catalog checkpoints if portable export fails after a database deletion.
-     * Re-exporting the restored source also repairs a partially written portable snapshot.
+    /** Removes the playlist and its Tracks from the Store; the CSV Store writes through, so no export step follows.
+     * Downloaded Audio and M3U files are not touched.
      */
     private void deleteRemote(String url) throws IOException {
-        try (CatalogStore store = catalogs.open()) {
-            CatalogPlaylist original = store.playlist(url);
-            if (original == null) return;
-            List<CatalogSong> songs = store.songs(url);
+        try (IPlaylistStore store = stores.open()) {
             store.deletePlaylist(url);
-            try {
-                catalogs.export(store);
-            } catch (IOException | RuntimeException exception) {
-                try {
-                    store.putPlaylist(original);
-                    for (CatalogSong song : songs) store.putSong(song);
-                    catalogs.export(store);
-                } catch (IOException | RuntimeException recovery) {
-                    exception.addSuppressed(recovery);
-                }
-                throw exception;
-            }
         }
     }
 

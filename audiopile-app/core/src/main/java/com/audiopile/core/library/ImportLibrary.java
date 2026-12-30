@@ -8,14 +8,12 @@ import com.audiopile.core.interfaces.IAudioDownloader;
 import com.audiopile.core.interfaces.IImportLibrary;
 import com.audiopile.core.interfaces.ILibraryRoot;
 import com.audiopile.core.interfaces.IPlaylistStore;
-import com.audiopile.core.interfaces.IStateStore;
 import com.audiopile.core.metadata.AudioMetadata;
 import com.audiopile.core.model.ExistingAudio;
 import com.audiopile.core.model.PlaylistEntry;
 import com.audiopile.core.model.ProviderTrack;
 import com.audiopile.core.model.StoredPlaylist;
 import com.audiopile.core.model.StoredTrack;
-import com.audiopile.core.store.PlaylistStores;
 import com.audiopile.core.store.TrackBlacklist;
 import java.io.File;
 import java.io.IOException;
@@ -23,8 +21,8 @@ import java.io.InputStream;
 import java.io.StringWriter;
 import java.util.List;
 /**
- * Library-side implementation of {@link IImportLibrary}: commits downloaded audio, cover art, playlist files and
- * portable metadata to the one user-selected library root.
+ * Library-side implementation of {@link IImportLibrary}: commits downloaded audio, cover art and playlist files
+ * to the one user-selected library root.
  *
  * <p>Combines the root (file storage), a {@link PortableAudioIndex} of audio already saved, the library-wide
  * {@link TrackBlacklist} (read once at construction) and the shared {@code playlistLock} that serializes
@@ -37,7 +35,6 @@ public final class ImportLibrary implements IImportLibrary {
     private final Object playlistLock;
     private final TrackBlacklist blacklist;
     private final ImportMetrics metrics;
-    private final IStateStore exportState;
 
     /**
      * Opens the library for one import run: reads the blacklist from the root's CSV files and loads the audio
@@ -46,10 +43,9 @@ public final class ImportLibrary implements IImportLibrary {
      * @param playlistLock monitor shared by every job on this root, so playlist and cover art edits never interleave
      * @throws IOException if the blacklist is unreadable or invalid, or the index cannot be loaded
      */
-    public ImportLibrary(ILibraryRoot root, IStateStore exportState, Object playlistLock, ImportMetrics metrics)
+    public ImportLibrary(ILibraryRoot root, Object playlistLock, ImportMetrics metrics)
             throws IOException {
         this.root = root;
-        this.exportState = exportState;
         this.playlistLock = playlistLock;
         this.metrics = metrics;
         blacklist = new TrackBlacklist(root.csvFiles().read(TrackBlacklist.FILE));
@@ -140,11 +136,11 @@ public final class ImportLibrary implements IImportLibrary {
     }
 
     /**
-     * Finalizes metadata: reconciles the audio index with the store (so checkpoints skipped during import are
-     * recorded), then writes the portable CSV files unless the store already keeps them current.
+     * Finalizes the library: reconciles the audio index with the Store so checkpoints skipped during import are
+     * recorded. The CSV Store keeps its files current itself, so nothing else needs writing.
      */
-    @Override public void exportMetadata(IPlaylistStore store) throws IOException {
-        // The index is guarded by this library's monitor; the shared playlist lock orders the export with other jobs.
+    @Override public void reconcileAudioIndex(IPlaylistStore store) throws IOException {
+        // The index is guarded by this library's monitor; the shared playlist lock orders the work with other jobs.
         metrics.measureIo("tracker_reconcile", () -> {
             synchronized (playlistLock) {
                 synchronized (this) {
@@ -153,11 +149,5 @@ public final class ImportLibrary implements IImportLibrary {
             }
             return null;
         });
-        if (!store.writesPortableFiles()) {
-            metrics.measureIo("store_export", () -> {
-                PlaylistStores.exportPortable(store, root, exportState);
-                return null;
-            });
-        }
     }
 }

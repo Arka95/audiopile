@@ -58,10 +58,10 @@ public interface IImportLibrary {
     }
 
     /**
-     * Brings the portable files in step with the store at the end of an import: reconciles the audio index
-     * and, when the store does not keep CSV files itself, exports them.
+     * Brings the audio index in step with the Store at the end of an import, so Audio committed while its index
+     * checkpoint was skipped is recorded. The CSV Store already writes its files on every change.
      */
-    void exportMetadata(IPlaylistStore store) throws IOException;
+    void reconcileAudioIndex(IPlaylistStore store) throws IOException;
 
     /**
      * Adds cover art to audio that already exists in the library when it has none, without downloading the audio again.

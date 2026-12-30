@@ -12,7 +12,6 @@ import com.audiopile.core.model.AudioFormat;
 import com.audiopile.core.model.AudioSettings;
 import com.audiopile.core.model.ImportProgress;
 import com.audiopile.core.stats.JobStatus;
-import com.audiopile.core.store.PlaylistStores;
 import java.io.File;
 import java.io.IOException;
 import java.io.PrintStream;
@@ -20,7 +19,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -43,14 +41,13 @@ public final class Main {
                    core-cli import-many <playlist-url>... [--file <links.txt>] --root <folder> [options]
 
             Options:
-              --backend sqlite|csv   where playlists are recorded (default sqlite)
               --format m4a|webm      preferred audio container (default m4a)
               --bitrate <kbps>       preferred bitrate: 96, 128, 160, 192, 256 or 320 (default 192)
               --parallel <count>     simultaneous downloads (default 3)
               --cover-art            embed cover art in downloaded audio
               --retry-only           only retry tracks that failed earlier (import only)
               --verbose              print the full stack trace when an import fails
-              --state-dir <folder>   where databases and app state live (default ~/.audiopile-cli)
+              --state-dir <folder>   where the staging and performance-stats databases live (default ~/.audiopile-cli)
 
             Options for import-many:
               --file <links.txt>     read playlist links from a text file, one per line ('#' starts a comment)
@@ -162,23 +159,19 @@ public final class Main {
     }
 
     /**
-     * Builds the host for one library root and runs the command on the calling thread. State is kept in a
-     * properties file named from a SHA-256 prefix of the root id so each library has separate state; downloads
-     * use a temporary work folder that is always deleted. A shutdown hook is registered for the run so Ctrl+C
+     * Builds the host for one library root and runs the command on the calling thread. Downloads use a temporary
+     * work folder that is always deleted. A shutdown hook is registered for the run so Ctrl+C
      * cancels cleanly, and removed again afterwards.
      */
     private static int runWithHost(Arguments arguments, ICommand command) throws Exception {
         Path root = arguments.root();
         Files.createDirectories(arguments.stateDir());
         DirectoryLibraryRoot library = new DirectoryLibraryRoot(root);
-        FileStateStore state = new FileStateStore(arguments.stateDir().resolve(
-                "state-" + HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
-                        .digest(library.id().getBytes(java.nio.charset.StandardCharsets.UTF_8)), 0, 6) + ".properties"));
         Path work = Files.createTempDirectory("audiopile-import");
         PlaylistImportJob.Host host = new PlaylistImportJob.Host(
-                library, new JdbcStoreDatabases(arguments.stateDir()), state,
+                library, new JdbcStoreDatabases(arguments.stateDir()),
                 PlaylistImportJob.Host.NO_BROWSER, work.toFile());
-        PlaylistImportJob.Options options = new PlaylistImportJob.Options(arguments.backend(),
+        PlaylistImportJob.Options options = new PlaylistImportJob.Options(
                 new AudioSettings(arguments.format(), arguments.bitrate(), arguments.coverArt()),
                 arguments.parallel(), arguments.retryOnly());
         AtomicBoolean stopRequested = new AtomicBoolean();
@@ -243,7 +236,7 @@ public final class Main {
      * {@code import} (one link in {@code urls}) or {@code import-many} (links in {@code urls} and/or the lines of
      * {@code linksFile}, which is read when the command runs).
      */
-    record Arguments(String command, List<String> urls, Path linksFile, Path root, PlaylistStores.Backend backend,
+    record Arguments(String command, List<String> urls, Path linksFile, Path root,
                      AudioFormat format, int bitrate, int parallel, boolean coverArt, boolean retryOnly,
                      boolean verbose, Path stateDir, boolean databaseStaging, boolean recordPerformance) {
         /** Whether this is the multi-playlist command. */
@@ -276,7 +269,6 @@ public final class Main {
             Path root = null;
             Path linksFile = null;
             Path stateDir = Paths.get(System.getProperty("user.home"), ".audiopile-cli");
-            PlaylistStores.Backend backend = PlaylistStores.Backend.SQLITE;
             AudioFormat format = AudioFormat.M4A;
             int bitrate = AudioSettings.DEFAULT_BITRATE;
             int parallel = 3;
@@ -289,7 +281,6 @@ public final class Main {
                 switch (args[index]) {
                     case "--root" -> root = Paths.get(value(args, ++index));
                     case "--state-dir" -> stateDir = Paths.get(value(args, ++index));
-                    case "--backend" -> backend = PlaylistStores.Backend.parse(value(args, ++index));
                     case "--format" -> format = AudioFormat.restore(value(args, ++index).toLowerCase(Locale.ROOT));
                     case "--bitrate" -> bitrate = number(value(args, ++index));
                     case "--parallel" -> parallel = number(value(args, ++index));
@@ -309,7 +300,7 @@ public final class Main {
             if (!AudioSettings.BITRATES.contains(bitrate)) {
                 throw new IllegalArgumentException("--bitrate must be one of " + AudioSettings.BITRATES);
             }
-            return new Arguments(command, urls, linksFile, root, backend, format, bitrate, parallel, coverArt,
+            return new Arguments(command, urls, linksFile, root, format, bitrate, parallel, coverArt,
                     retryOnly, verbose, stateDir, databaseStaging, recordPerformance);
         }
 

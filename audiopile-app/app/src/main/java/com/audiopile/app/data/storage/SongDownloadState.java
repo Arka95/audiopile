@@ -4,9 +4,7 @@ import android.content.Context;
 
 import com.audiopile.app.data.catalog.CatalogSong;
 import com.audiopile.app.data.catalog.CatalogStore;
-import com.audiopile.app.data.catalog.CatalogStores;
 import com.audiopile.app.data.catalog.CsvCatalogStore;
-import com.audiopile.app.data.catalog.DriveCatalogRefresh;
 import com.audiopile.app.data.catalog.SongBlacklist;
 import com.audiopile.app.importing.RemoteTrack;
 import com.audiopile.app.importing.audio.AudioMetadata;
@@ -36,14 +34,10 @@ final class SongDownloadState implements AutoCloseable {
         this.path = path;
         this.blacklistDeletedSong = blacklistDeletedSong;
         files = new LibraryFiles(context, preferences.getLibraryRoot());
-        if (DriveCatalogRefresh.refresh(context, preferences.getLibraryRoot(), preferences.getBackend())
-                == DriveCatalogRefresh.Outcome.INVALID_DRIVE_CATALOG) {
-            throw new IOException("Repair the library CSV files before deleting songs.");
-        }
         csvFiles = files.csvFiles();
         previousBlacklist = csvFiles.read(SongBlacklist.FILE);
         blacklist = new SongBlacklist(previousBlacklist);
-        catalog = CatalogStores.open(context, preferences.getLibraryRoot(), preferences.getBackend(), files);
+        catalog = new CsvCatalogStore(csvFiles);
         try {
             List<CatalogSong> allSongs = new ArrayList<>();
             List<RemoteTrack> identities = new ArrayList<>();
@@ -94,7 +88,6 @@ final class SongDownloadState implements AutoCloseable {
                 files.writeMetadata(tracker.getKey(), "downloaded.json",
                         PortableAudioIndex.withoutPath(tracker.getValue(), path));
             }
-            export();
         } catch (IOException | SecurityException failure) {
             throw new StorageException("Unable to clear the song's download records.", failure);
         }
@@ -118,15 +111,7 @@ final class SongDownloadState implements AutoCloseable {
                 if (error == null) error = failure; else error.addSuppressed(failure);
             }
         }
-        try { export(); }
-        catch (IOException failure) {
-            if (error == null) error = failure; else error.addSuppressed(failure);
-        }
         if (error != null) throw new StorageException("Unable to restore all download records.", error);
-    }
-
-    private void export() throws IOException {
-        if (preferences.getBackend() == CatalogStores.Backend.SQLITE) CatalogStores.exportPortable(catalog, files);
     }
 
     @Override public void close() { catalog.close(); }

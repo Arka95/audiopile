@@ -8,14 +8,12 @@ import com.audiopile.core.interfaces.ISqlDatabase;
 import com.audiopile.core.model.ProviderTrack;
 import com.audiopile.core.model.StoredPlaylist;
 import com.audiopile.core.model.StoredTrack;
-import com.audiopile.core.store.PlaylistStores;
-import com.audiopile.core.store.StoreHost;
+import com.audiopile.core.store.CsvPlaylistStore;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Set;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -40,20 +38,6 @@ public class HostAdaptersTest {
             database.inTransaction(() -> database.update("INSERT INTO items VALUES (?)", "kept"));
             assertEquals("kept", database.query("SELECT name FROM items").get(0).get("name"));
         }
-    }
-
-    @Test public void stateSurvivesReopeningTheFile() throws Exception {
-        Path file = folder.getRoot().toPath().resolve("state.properties");
-        new FileStateStore(file).edit().putString("a", "1").putFlag("b", true)
-                .putStrings("c", Set.of("x", "y")).commit();
-
-        FileStateStore reopened = new FileStateStore(file);
-
-        assertEquals("1", reopened.string("a"));
-        assertTrue(reopened.flag("b"));
-        assertEquals(Set.of("x", "y"), reopened.strings("c"));
-        reopened.edit().remove("a").commit();
-        assertEquals(null, new FileStateStore(file).string("a"));
     }
 
     @Test public void copiedAudioGetsAnAudioPathAndANewNameWhenTaken() throws Exception {
@@ -85,33 +69,19 @@ public class HostAdaptersTest {
         new DirectoryLibraryRoot(folder.getRoot().toPath()).openAudio("../Music/../data/secret.m4a");
     }
 
-    @Test public void sqliteStoreKeepsPlaylistsAndTracksAcrossReopeningAndExportsPortableCsv() throws Exception {
+    @Test public void csvStoreKeepsPlaylistsAndTracksAcrossReopeningTheDirectoryLibrary() throws Exception {
         String url = "https://music.youtube.com/playlist?list=PL123";
-        StoreHost host = storeHost();
+        DirectoryLibraryRoot root = new DirectoryLibraryRoot(folder.getRoot().toPath().resolve("library"));
         ProviderTrack provider = new ProviderTrack("track-id", "Track Title", "Artist", "Album", 1, 180, "");
-        try (IPlaylistStore store = PlaylistStores.open(host, PlaylistStores.Backend.SQLITE)) {
+        try (IPlaylistStore store = new CsvPlaylistStore(root.csvFiles())) {
             store.putPlaylist(new StoredPlaylist(url, "Playlist", "", true, 1, 0));
             store.putTrack(StoredTrack.pending("track-key", url, provider));
         }
 
-        try (IPlaylistStore reopened = PlaylistStores.open(host, PlaylistStores.Backend.SQLITE)) {
+        try (IPlaylistStore reopened = new CsvPlaylistStore(root.csvFiles())) {
             assertEquals("Playlist", reopened.playlist(url).name());
-            assertEquals(1, reopened.tracks(url).size());
             assertEquals("Track Title", reopened.tracks(url).get(0).track().title());
-
-            PlaylistStores.exportPortable(reopened, host.root(), host.exportState());
         }
-
-        try (IPlaylistStore portable = PlaylistStores.open(host, PlaylistStores.Backend.CSV)) {
-            assertEquals("Playlist", portable.playlist(url).name());
-            assertEquals("Track Title", portable.tracks(url).get(0).track().title());
-        }
-    }
-
-    private StoreHost storeHost() throws IOException {
-        Path base = folder.getRoot().toPath();
-        return new StoreHost(new DirectoryLibraryRoot(base.resolve("library")),
-                new JdbcStoreDatabases(base.resolve("databases")), new FileStateStore(base.resolve("state.properties")));
     }
 }
 

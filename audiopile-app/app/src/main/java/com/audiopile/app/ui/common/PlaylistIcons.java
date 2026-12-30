@@ -4,13 +4,13 @@ import androidx.annotation.DrawableRes;
 import androidx.annotation.StringRes;
 
 import com.audiopile.app.R;
-import com.audiopile.app.importing.PlaylistType;
+import com.audiopile.core.model.Provider;
 
 /** Maps persisted provider types to the same logos in playlist lists and headers. */
 public final class PlaylistIcons {
     private PlaylistIcons() {}
 
-    @DrawableRes public static int drawable(PlaylistType type) {
+    @DrawableRes public static int drawable(Provider type) {
         return switch (type) {
             case APPLE -> R.drawable.ic_provider_apple_music;
             case AMAZON -> R.drawable.ic_provider_amazon_music;
@@ -20,7 +20,7 @@ public final class PlaylistIcons {
         };
     }
 
-    @StringRes public static int label(PlaylistType type) {
+    @StringRes public static int label(Provider type) {
         return switch (type) {
             case APPLE -> R.string.provider_apple_music;
             case AMAZON -> R.string.provider_amazon_music;

@@ -36,12 +36,23 @@ public final class CsvPlaylistStore implements IPlaylistStore {
      * {@code hash(playlistUrl, songId, title):occurrence}, where occurrence counts repeats of the same identity so
      * duplicate rows stay distinct and stable across loads. A track whose playlist is not listed synthesizes one.
      *
-     * @throws IOException on malformed CSV, a blank playlist URL, or a track with no playlist or a duplicate key
+     * @throws InvalidStoreException on malformed CSV, a blank playlist URL, or a track with no playlist or a duplicate key
+     * @throws IOException if a file cannot be read
      */
     public CsvPlaylistStore(ITextFiles files) throws IOException {
         this.files = files;
-        for (Map<String, String> row : CsvCodec.read(
-                files.read(PLAYLIST_FILE), List.of("playlist_name", "playlist_url"))) {
+        String playlistsText = files.read(PLAYLIST_FILE);
+        String tracksText = files.read(TRACK_FILE);
+        try {
+            load(playlistsText, tracksText);
+        } catch (IOException invalid) {
+            throw new InvalidStoreException(invalid);
+        }
+    }
+
+    /** Parses both file texts into the in-memory maps, failing with an {@link IOException} on the first invalid row. */
+    private void load(String playlistsText, String tracksText) throws IOException {
+        for (Map<String, String> row : CsvCodec.read(playlistsText, List.of("playlist_name", "playlist_url"))) {
             StoredPlaylist playlist = StoreColumns.playlist(row);
             if (playlist.url().isBlank()) {
                 throw new IOException("CSV playlist URL is empty.");
@@ -49,8 +60,7 @@ public final class CsvPlaylistStore implements IPlaylistStore {
             playlists.put(playlist.url(), playlist);
         }
         Map<String, Integer> occurrences = new LinkedHashMap<>();
-        for (Map<String, String> row : CsvCodec.read(
-                files.read(TRACK_FILE), List.of("song_title", "playlist_url"))) {
+        for (Map<String, String> row : CsvCodec.read(tracksText, List.of("song_title", "playlist_url"))) {
             String identity = row.getOrDefault("playlist_url", "") + "\n"
                     + row.getOrDefault("song_id", "") + "\n" + row.getOrDefault("song_title", "");
             int occurrence = occurrences.merge(identity, 1, Integer::sum);
@@ -198,42 +208,6 @@ public final class CsvPlaylistStore implements IPlaylistStore {
         tracks.putAll(updated);
     }
 
-    /**
-     * Replaces this store's contents with a complete copy of another store (used to export SQLite data to the
-     * portable files). Writes playlists, then tracks, and restores the previous playlists text if the track write
-     * fails; memory is swapped only after both succeed.
-     */
-    public synchronized void copyFrom(IPlaylistStore source) throws IOException {
-        Map<String, StoredPlaylist> updatedPlaylists = new LinkedHashMap<>();
-        Map<String, StoredTrack> updatedTracks = new LinkedHashMap<>();
-        for (StoredPlaylist playlist : source.playlists()) {
-            updatedPlaylists.put(playlist.url(), playlist);
-            for (StoredTrack track : source.tracks(playlist.url())) {
-                updatedTracks.put(track.key(), track);
-            }
-        }
-        List<Map<String, String>> rows = new ArrayList<>();
-        for (StoredPlaylist playlist : updatedPlaylists.values()) {
-            rows.add(StoreColumns.row(playlist));
-        }
-        String previousPlaylists = files.read(PLAYLIST_FILE);
-        files.write(PLAYLIST_FILE, CsvCodec.write(StoreColumns.PLAYLISTS, rows));
-        try {
-            writeTracks(updatedTracks, updatedPlaylists);
-        } catch (IOException | RuntimeException failure) {
-            try {
-                files.write(PLAYLIST_FILE, previousPlaylists);
-            } catch (IOException restoreFailure) {
-                failure.addSuppressed(restoreFailure);
-            }
-            throw failure;
-        }
-        playlists.clear();
-        playlists.putAll(updatedPlaylists);
-        tracks.clear();
-        tracks.putAll(updatedTracks);
-    }
-
     /** Renders the tracks file from the given maps; each row carries its playlist's name (looked up in {@code updatedPlaylists}, empty if missing) for readers that see only this file. */
     private void writeTracks(
             Map<String, StoredTrack> updatedTracks, Map<String, StoredPlaylist> updatedPlaylists)
@@ -245,8 +219,6 @@ public final class CsvPlaylistStore implements IPlaylistStore {
         }
         files.write(TRACK_FILE, CsvCodec.write(StoreColumns.TRACKS, rows));
     }
-
-    @Override public boolean writesPortableFiles() { return true; }
 
     @Override public void close() {}
 }
