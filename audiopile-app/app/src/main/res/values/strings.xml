@@ -105,10 +105,10 @@
     <string name="playlist_refresh_failed">Playlist refresh failed. Check folder access, connectivity and the library CSV files, then try again.</string>
     <string name="yes">Yes</string>
     <string name="no">No</string>
-    <string name="playlist_artwork">Artwork for %1$s</string>
-    <string name="change_playlist_artwork">Change playlist artwork</string>
+    <string name="playlist_cover_art">Artwork for %1$s</string>
+    <string name="change_playlist_cover_art">Change playlist artwork</string>
     <string name="play_playlist">Play playlist</string>
-    <string-array name="playlist_artwork_choices">
+    <string-array name="playlist_cover_art_choices">
         <item>Carnival</item>
         <item>Dance</item>
         <item>Depression</item>
@@ -239,7 +239,7 @@
     <string name="max_parallel_downloads">Max parallel downloads</string>
     <string name="job_parallel_limit">Up to %1$d downloads in parallel</string>
     <string name="preferred_download_settings">Download preferences</string>
-    <string name="download_album_art">Download album art</string>
+    <string name="download_cover_art">Download album art</string>
     <string name="preferred_audio_format">Preferred format</string>
     <string name="preferred_audio_bitrate">Preferred bitrate</string>
     <string name="audio_bitrate_kbps">%1$d kbps</string>

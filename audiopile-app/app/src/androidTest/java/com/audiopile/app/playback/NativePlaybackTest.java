@@ -154,7 +154,7 @@ public class NativePlaybackTest {
             assertEquals("Adding a song must not interrupt the current track.", currentId,
                     main(() -> player.getCurrentMediaItem().mediaId));
             main(() -> { player.removeMediaItem(2); return null; });
-            verifyArtworkTransport(screen, player);
+            verifyCoverArtTransport(screen, player);
             main(() -> {
                 player.addMediaItem(original.get(0).buildUpon().setMediaId("duplicate-occurrence").build());
                 return screen.findViewById(R.id.queue).performClick();
@@ -184,10 +184,10 @@ public class NativePlaybackTest {
         }
     }
 
-    private static void verifyArtworkTransport(android.app.Activity screen, MediaController player) {
+    private static void verifyCoverArtTransport(android.app.Activity screen, MediaController player) {
         android.graphics.Rect cover = main(() -> {
             var bounds = new android.graphics.Rect();
-            assertTrue(screen.findViewById(R.id.artwork).getGlobalVisibleRect(bounds));
+            assertTrue(screen.findViewById(R.id.cover_art).getGlobalVisibleRect(bounds));
             return bounds;
         });
         touch(cover.centerX(), cover.centerY(), cover.right - 8, cover.centerY(), false, null);

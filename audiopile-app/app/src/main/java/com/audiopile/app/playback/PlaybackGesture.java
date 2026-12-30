@@ -1,6 +1,6 @@
 package com.audiopile.app.playback;
 
-/** Converts artwork-relative drags into axis-locked transport or precise volume changes. */
+/** Converts cover art-relative drags into axis-locked transport or precise volume changes. */
 public final class PlaybackGesture {
     public enum Transport { NONE, PREVIOUS, NEXT }
     public record Geometry(float height, float touchSlop, float swipeDistance) {}
@@ -41,7 +41,7 @@ public final class PlaybackGesture {
     }
 
     /** Horizontal travel from the start point once the drag is locked horizontal, otherwise zero.
-     * Lets the artwork follow the finger only for transport swipes.
+     * Lets the cover art follow the finger only for transport swipes.
      */
     public float horizontalOffset(float x, float y) {
         lockAxis(x, y);

@@ -138,9 +138,9 @@ public final class LibrarySongsViewModel extends AndroidViewModel {
         executor.execute(() -> {
             try {
                 List<LibraryTrack> cached = repository.getCachedLibraryTracks();
-                long cachedArtworkGeneration = repository.getLibraryIndexGeneration();
-                mainExecutor.execute(() -> ((AudiopileApplication) getApplication()).getSongArtwork()
-                        .updateLibraryGeneration(cachedArtworkGeneration));
+                long cachedCoverArtGeneration = repository.getLibraryIndexGeneration();
+                mainExecutor.execute(() -> ((AudiopileApplication) getApplication()).getSongCoverArt()
+                        .updateLibraryGeneration(cachedCoverArtGeneration));
                 if (!cached.isEmpty()) {
                     mainExecutor.execute(() -> {
                         if (generation != loadGeneration) return;
@@ -149,14 +149,14 @@ public final class LibrarySongsViewModel extends AndroidViewModel {
                     });
                 }
                 List<LibraryTrack> loaded = repository.loadLibraryTracks();
-                long artworkGeneration = repository.getLibraryIndexGeneration();
+                long coverArtGeneration = repository.getLibraryIndexGeneration();
                 mainExecutor.execute(() -> {
                     if (generation != loadGeneration) return;
                     songList.setTracks(loaded);
                     selectedPaths.setValue(songList.getSelectedPaths());
                     loading = false;
-                    ((AudiopileApplication) getApplication()).getSongArtwork()
-                            .updateLibraryGeneration(artworkGeneration);
+                    ((AudiopileApplication) getApplication()).getSongCoverArt()
+                            .updateLibraryGeneration(coverArtGeneration);
                     publishTracks();
                     reloadIfRequested();
                 });
@@ -270,7 +270,7 @@ public final class LibrarySongsViewModel extends AndroidViewModel {
                 if (completed.getStatus() == UiState.Status.SUCCESS
                         && action == LocalSongMenu.Action.DELETE) {
                     var application = (AudiopileApplication) getApplication();
-                    application.getSongArtwork().invalidate();
+                    application.getSongCoverArt().invalidate();
                     Uri selected = new LibraryPreferences(application).getLibraryRoot();
                     String root = expectedRoot != null ? expectedRoot
                             : selected == null ? null : selected.toString();

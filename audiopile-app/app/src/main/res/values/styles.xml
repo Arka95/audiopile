@@ -47,7 +47,7 @@
     <style name="Widget.Audiopile.BottomSheet" parent="Widget.Material3.BottomSheet.Modal">
         <item name="shapeAppearance">@null</item>
         <item name="backgroundTint">@null</item>
-        <item name="android:background">@drawable/bg_artwork_dialog</item>
+        <item name="android:background">@drawable/bg_cover_art_dialog</item>
     </style>
     <style name="Widget.Audiopile.Snackbar" parent="Widget.Material3.Snackbar">
         <item name="backgroundTint">@null</item>

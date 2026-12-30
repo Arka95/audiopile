@@ -71,7 +71,7 @@ public final class SettingsActivity extends AppCompatActivity {
         AudioSettings audio = preferences.getAudioSettings();
         binding.preferredFormatDropdown.setText(audioFormatLabel(audio.format()), false);
         binding.preferredBitrateDropdown.setText(getString(R.string.audio_bitrate_kbps, audio.bitrateKbps()), false);
-        binding.downloadArtworkSwitch.setChecked(audio.downloadCoverArt());
+        binding.downloadCoverArtSwitch.setChecked(audio.downloadCoverArt());
         var recommendations = preferences.getRecommendationSettings();
         binding.recommendationsEnabledSwitch.setChecked(recommendations.enabled());
         binding.recommendationCountButton.setEnabled(recommendations.enabled());
@@ -120,7 +120,7 @@ public final class SettingsActivity extends AppCompatActivity {
                 }).setNegativeButton(android.R.string.cancel, null).show();
     }
 
-    /** Bind format, bitrate and optional artwork controls to next-job preferences.
+    /** Bind format, bitrate and optional cover art controls to next-job preferences.
      * Each job captures immutable settings so active imports keep their original choices.
      */
     private void configureAudioSettings() {
@@ -145,7 +145,7 @@ public final class SettingsActivity extends AppCompatActivity {
                     current.format(), AudioSettings.BITRATES.get(index), current.downloadCoverArt()));
             render();
         });
-        binding.downloadArtworkSwitch.setOnCheckedChangeListener((button, enabled) -> {
+        binding.downloadCoverArtSwitch.setOnCheckedChangeListener((button, enabled) -> {
             AudioSettings current = preferences.getAudioSettings();
             if (current.downloadCoverArt() != enabled) {
                 preferences.setAudioSettings(new AudioSettings(current.format(), current.bitrateKbps(), enabled));

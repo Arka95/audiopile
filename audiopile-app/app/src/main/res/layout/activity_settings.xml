@@ -88,9 +88,9 @@
                 </com.google.android.material.textfield.TextInputLayout>
             </LinearLayout>
             <com.google.android.material.materialswitch.MaterialSwitch
-                android:id="@+id/download_artwork_switch" android:layout_width="match_parent"
+                android:id="@+id/download_cover_art_switch" android:layout_width="match_parent"
                 android:layout_height="wrap_content" android:minHeight="64dp"
-                android:text="@string/download_album_art" android:textAppearance="?attr/textAppearanceTitleMedium"
+                android:text="@string/download_cover_art" android:textAppearance="?attr/textAppearanceTitleMedium"
                 android:textColor="@color/audiopile_on_surface" />
             </LinearLayout>
             </com.google.android.material.card.MaterialCardView>

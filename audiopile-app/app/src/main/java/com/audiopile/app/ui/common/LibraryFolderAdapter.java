@@ -57,9 +57,9 @@ public final class LibraryFolderAdapter extends ListAdapter<LibrarySongList.Fold
             this.binding = binding;
             binding.trackNumber.setVisibility(View.GONE);
             binding.songMenu.setVisibility(View.GONE);
-            binding.albumArt.setVisibility(View.VISIBLE);
-            binding.albumArt.setImageResource(R.drawable.ic_folder);
-            binding.albumArt.setImageTintList(android.content.res.ColorStateList.valueOf(
+            binding.coverArt.setVisibility(View.VISIBLE);
+            binding.coverArt.setImageResource(R.drawable.ic_folder);
+            binding.coverArt.setImageTintList(android.content.res.ColorStateList.valueOf(
                     androidx.core.content.ContextCompat.getColor(itemView.getContext(), R.color.audiopile_primary)));
         }
     }

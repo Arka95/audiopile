@@ -25,7 +25,7 @@ import com.audiopile.core.model.StoredPlaylist;
 import com.audiopile.app.data.storage.PlaylistActions;
 import com.audiopile.app.databinding.ActivityPlaylistBinding;
 import com.audiopile.app.ui.common.UiState;
-import com.audiopile.app.ui.common.PlaylistArtwork;
+import com.audiopile.app.ui.common.PlaylistCoverArt;
 import com.audiopile.app.ui.common.PlaylistActionsViewModel;
 import com.audiopile.app.ui.common.PlaylistRefreshControl;
 import com.audiopile.app.ui.common.PlayingSongRows;
@@ -135,12 +135,12 @@ public final class PlaylistActivity extends NavigationActivity implements SongAd
             try {
                 type = Provider.valueOf(getIntent().getStringExtra(EXTRA_PLAYLIST_TYPE));
             } catch (IllegalArgumentException | NullPointerException ignored) {}
-            PlaylistArtwork.bindRemote(binding.providerIcon, type);
+            PlaylistCoverArt.bindRemote(binding.providerIcon, type);
         } else {
-            PlaylistArtwork.bindLocal(binding.providerIcon, playlistName);
-            binding.providerIcon.setContentDescription(getString(R.string.change_playlist_artwork));
+            PlaylistCoverArt.bindLocal(binding.providerIcon, playlistName);
+            binding.providerIcon.setContentDescription(getString(R.string.change_playlist_cover_art));
             binding.providerIcon.setOnClickListener(view ->
-                    PlaylistArtwork.choose(binding.providerIcon, binding.playlistName.getText().toString()));
+                    PlaylistCoverArt.choose(binding.providerIcon, binding.playlistName.getText().toString()));
         }
         setupList();
         binding.playlistAppBar.addOnOffsetChangedListener(
@@ -196,7 +196,7 @@ public final class PlaylistActivity extends NavigationActivity implements SongAd
                 }
             });
             SongFileActions.bind(this, binding.getRoot(), localFiles, () -> viewModel.load(playlistUri));
-            ((com.audiopile.app.AudiopileApplication) getApplication()).getSongArtwork().observe(this, adapter);
+            ((com.audiopile.app.AudiopileApplication) getApplication()).getSongCoverArt().observe(this, adapter);
             new PlaybackObserver(this, ((AudiopileApplication) getApplication()).getPlayback(), player -> {
                 playingPlayer = player;
                 if (player != null && player.isPlaying() && recommendations != null) recommendations.stopPreview();
@@ -440,7 +440,7 @@ public final class PlaylistActivity extends NavigationActivity implements SongAd
                 }
                 if (remotePlaylistUrl == null) updatePlayingSong();
                 binding.playlistName.setText(playlist.getName());
-                if (remotePlaylistUrl == null) PlaylistArtwork.bindLocal(binding.providerIcon, playlist.getName());
+                if (remotePlaylistUrl == null) PlaylistCoverArt.bindLocal(binding.providerIcon, playlist.getName());
                 binding.songCount.setText(getResources().getQuantityString(
                         R.plurals.songs,
                         playlist.getEntries().size(),

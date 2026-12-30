@@ -26,9 +26,9 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.Assert.*;
 
-/** Verifies actual picker artwork, captured-root identity and recycled selection binding without library I/O. */
+/** Verifies actual picker cover art, captured-root identity and recycled selection binding without library I/O. */
 @RunWith(AndroidJUnit4.class)
-public class AddToPlaylistArtworkTest {
+public class AddToPlaylistCoverArtTest {
     @Test public void chosenCoversMatchHomeAndStayIsolatedByRootWhenRowsAreRecycled() {
         var instrumentation = InstrumentationRegistry.getInstrumentation();
         instrumentation.runOnMainSync(() -> {
@@ -63,7 +63,7 @@ public class AddToPlaylistArtworkTest {
                 PlaylistRows.bind(home, second, rootA);
                 assertArrayEquals(pixels(home.providerIcon.getDrawable()), pixels(holder.binding.providerIcon.getDrawable()));
                 assertEquals(second.getName(), holder.binding.name.getText().toString());
-                assertEquals(context.getString(R.string.playlist_artwork, second.getName()),
+                assertEquals(context.getString(R.string.playlist_cover_art, second.getName()),
                         holder.binding.providerIcon.getContentDescription());
                 assertTrue(holder.itemView.performClick());
                 assertSame(second, selected.get());
@@ -101,7 +101,7 @@ public class AddToPlaylistArtworkTest {
                 adapter.onViewRecycled(holder);
                 adapter.onBindViewHolder(holder, 1);
                 assertArrayEquals(cover, pixels(holder.binding.providerIcon.getDrawable()));
-                assertEquals(context.getString(R.string.playlist_artwork, fallback.getName()),
+                assertEquals(context.getString(R.string.playlist_cover_art, fallback.getName()),
                         holder.binding.providerIcon.getContentDescription());
             } finally {
                 preferences.edit().remove(key(root, favourites)).remove(key(root, fallback)).commit();
@@ -113,7 +113,7 @@ public class AddToPlaylistArtworkTest {
         return "cover:" + root + "\n" + playlist.getName();
     }
 
-    /** Compare rendered artwork rather than resource identifiers or drawable implementation details. */
+    /** Compare rendered cover art rather than resource identifiers or drawable implementation details. */
     private static int[] pixels(Drawable drawable) {
         assertNotNull(drawable);
         Bitmap bitmap = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888);

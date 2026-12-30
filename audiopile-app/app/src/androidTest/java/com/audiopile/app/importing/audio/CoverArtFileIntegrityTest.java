@@ -35,7 +35,7 @@ import static org.junit.Assert.*;
 
 /** Explicitly opted-in SAF checks modify only synthetic audio in a newly owned hidden test folder. */
 @RunWith(AndroidJUnit4.class)
-public class ArtworkFileIntegrityTest {
+public class CoverArtFileIntegrityTest {
     private static final ProviderTrack TRACK = new ProviderTrack(
             "artwork-fixture", "Artwork fixture", "Synthetic artist", "Synthetic album", 1, 2, "");
     private Context context;

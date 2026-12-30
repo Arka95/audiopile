@@ -63,7 +63,7 @@ public final class PlaylistActionsViewModel extends AndroidViewModel {
         String root = String.valueOf(new LibraryPreferences(getApplication()).getLibraryRoot());
         runAction(() -> {
             renamedPlaylist = actions.rename(target, name);
-            PlaylistArtwork.rename(getApplication(), root, originalName, renamedPlaylist.getName());
+            PlaylistCoverArt.rename(getApplication(), root, originalName, renamedPlaylist.getName());
             return PlaylistActions.Outcome.RENAMED;
         });
     }
