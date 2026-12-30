@@ -6,15 +6,12 @@ import android.os.Bundle;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
-import android.view.WindowManager;
-import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 
 import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
-import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.widget.PopupMenu;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.lifecycle.Lifecycle;
@@ -30,9 +27,9 @@ import com.audiopile.app.data.storage.LibraryPreferences;
 import com.audiopile.app.data.storage.PlaylistActions;
 import com.audiopile.app.databinding.ActivityMainBinding;
 import com.audiopile.app.databinding.ActivityLibraryFoldersBinding;
-import com.audiopile.app.databinding.DialogAddDownloadBinding;
 import com.audiopile.app.importing.Playlist;
 import com.audiopile.app.jobs.ImportJobs;
+import com.audiopile.app.ui.common.AddDownloadDialog;
 import com.audiopile.app.ui.common.PlaylistActionsViewModel;
 import com.audiopile.app.ui.common.PlaylistRefreshControl;
 import com.audiopile.app.ui.common.UiState;
@@ -52,6 +49,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 public final class MainActivity extends NavigationActivity {
+    private static final String STATE_PENDING_DOWNLOADS = "pending_downloads";
+    private static final String STATE_PICKING_DIRECTORY = "picking_directory";
+
     private ActivityMainBinding binding;
     private MainViewModel viewModel;
     private LibrarySongsViewModel librarySongs;
@@ -67,6 +67,8 @@ public final class MainActivity extends NavigationActivity {
     private int selectedDestination = R.id.nav_home;
     private boolean destinationShown;
     private LibraryFoldersContent folders;
+    private final ArrayList<String> pendingDownloadUrls = new ArrayList<>();
+    private boolean pickingDirectory;
     private final ActivityResultLauncher<String> notificationPermission = registerForActivityResult(
             new ActivityResultContracts.RequestPermission(), granted -> {});
 
@@ -105,9 +107,15 @@ public final class MainActivity extends NavigationActivity {
             initialDestination = savedInstanceState.getInt("destination",
                     savedInstanceState.getBoolean("show_downloads", false)
                             ? R.id.nav_downloads : initialDestination);
+            var pending = savedInstanceState.getStringArrayList(STATE_PENDING_DOWNLOADS);
+            if (pending != null) pendingDownloadUrls.addAll(pending);
+            pickingDirectory = savedInstanceState.getBoolean(STATE_PICKING_DIRECTORY);
         }
         showDestination(initialDestination);
         if (savedInstanceState == null) acceptShare(getIntent());
+        else if (!pickingDirectory && !pendingDownloadUrls.isEmpty() && !viewModel.isConfigured()) {
+            showDirectoryPrompt(R.string.library_not_configured);
+        }
     }
 
     @Override
@@ -115,6 +123,7 @@ public final class MainActivity extends NavigationActivity {
         super.onResume();
         selectNavigationDestination(selectedDestination);
         if (viewModel != null && viewModel.isConfigured()) {
+            if (!pickingDirectory) queuePendingDownloads();
             viewModel.refresh();
             if (adapter != null) adapter.notifyItemRangeChanged(0, adapter.getItemCount());
         }
@@ -216,8 +225,15 @@ public final class MainActivity extends NavigationActivity {
                     viewModel::refreshRemotePlaylists);
         });
         binding.newPlaylistButton.setOnClickListener(view -> {
-            if (viewModel.isConfigured()) AddToPlaylistSheet.promptName(this,
-                    name -> addToPlaylist.createPlaylist(name, null));
+            if (viewModel.isShowingRemotePlaylists()) {
+                com.audiopile.app.ui.common.TapFeedback.click(view);
+                showAddDownloadDialog(playlists -> {
+                    if (viewModel.isConfigured()) playlistActions.addOrSync(playlists);
+                    else queueDownloads(playlists);
+                });
+            } else if (viewModel.isConfigured()) {
+                AddToPlaylistSheet.promptName(this, name -> addToPlaylist.createPlaylist(name, null));
+            }
         });
         binding.sortButton.setOnClickListener(view -> {
             viewModel.toggleSort();
@@ -257,8 +273,9 @@ public final class MainActivity extends NavigationActivity {
         binding.syncPlaylistsButton.setEnabled(remote && viewModel.isConfigured()
                 && !viewModel.isPreparingSync() && !playlistActions.isBusy());
         binding.syncPlaylistsButton.setAlpha(binding.syncPlaylistsButton.isEnabled() ? 1f : 0.38f);
-        binding.newPlaylistButton.setVisibility(remote ? View.GONE : View.VISIBLE);
-        binding.newPlaylistButton.setEnabled(viewModel.isConfigured());
+        binding.newPlaylistButton.setContentDescription(getString(remote ? R.string.add_download : R.string.new_playlist));
+        binding.newPlaylistButton.setEnabled(remote
+                ? !viewModel.isPreparingSync() && !playlistActions.isBusy() : viewModel.isConfigured());
     }
 
     private void updateSortButton() {
@@ -268,22 +285,26 @@ public final class MainActivity extends NavigationActivity {
     }
 
     private void launchDirectoryPicker() {
+        if (pickingDirectory) return;
         if (viewModel.isConfigured() && (!jobsLoaded || unfinishedJobs)) {
             Snackbar.make(binding.getRoot(), R.string.configuration_locked, Snackbar.LENGTH_LONG).show();
             return;
         }
+        pickingDirectory = true;
         directoryPicker.launch(LibraryPreferences.defaultRootUri());
     }
 
     private void onDirectorySelected(Uri uri) {
+        pickingDirectory = false;
         if (uri == null) {
+            if (!pendingDownloadUrls.isEmpty()) showDirectoryPrompt(R.string.library_not_configured);
             return;
         }
         int flags = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
         java.util.concurrent.locks.ReentrantLock lock =
                 ((AudiopileApplication) getApplication()).getLibraryConfigurationLock();
         if (!lock.tryLock()) {
-            Snackbar.make(binding.getRoot(), R.string.configuration_locked, Snackbar.LENGTH_LONG).show();
+            showDirectoryResultError(R.string.configuration_locked);
             return;
         }
         try {
@@ -294,10 +315,12 @@ public final class MainActivity extends NavigationActivity {
             getContentResolver().takePersistableUriPermission(uri, flags);
             viewModel.configureDirectory(uri);
         } catch (SecurityException exception) {
-            Snackbar.make(binding.getRoot(), R.string.storage_error, Snackbar.LENGTH_LONG).show();
+            showDirectoryResultError(R.string.storage_error);
+            return;
         } finally {
             lock.unlock();
         }
+        queuePendingDownloads();
     }
 
     private void openPlaylist(PlaylistSummary playlist) {
@@ -409,7 +432,7 @@ public final class MainActivity extends NavigationActivity {
         downloadJobs = new DownloadJobAdapter(actions);
         binding.jobsList.setLayoutManager(new LinearLayoutManager(this));
         binding.jobsList.setAdapter(downloadJobs);
-        binding.addDownloadButton.setOnClickListener(view -> showAddDownloadDialog());
+        binding.addDownloadButton.setOnClickListener(view -> showAddDownloadDialog(this::queueDownloads));
         new ItemTouchHelper(new DownloadJobSwipeCallback(downloadJobs, actions,
                 job -> ImportJobs.canRemove(downloadWork, job))).attachToRecyclerView(binding.jobsList);
         manager.getWorkInfosByTagLiveData(ImportJobs.TAG).observe(this, work -> {
@@ -497,6 +520,8 @@ public final class MainActivity extends NavigationActivity {
 
     @Override protected void onSaveInstanceState(@NonNull Bundle outState) {
         outState.putInt("destination", selectedDestination);
+        outState.putStringArrayList(STATE_PENDING_DOWNLOADS, new ArrayList<>(pendingDownloadUrls));
+        outState.putBoolean(STATE_PICKING_DIRECTORY, pickingDirectory);
         super.onSaveInstanceState(outState);
     }
 
@@ -526,38 +551,9 @@ public final class MainActivity extends NavigationActivity {
                 }).show();
     }
 
-    /** Validate pasted playlist links while keeping invalid input available for correction.
-     * Valid links enter the same background queue as links received through Android sharing.
-     */
-    private void showAddDownloadDialog() {
-        var builder = UiPrompts.dialog(this);
-        DialogAddDownloadBinding form = DialogAddDownloadBinding.inflate(
-                android.view.LayoutInflater.from(builder.getContext()));
-        AlertDialog dialog = builder
-                .setTitle(R.string.add_download)
-                .setView(form.getRoot())
-                .setNegativeButton(R.string.cancel, null)
-                .setPositiveButton(R.string.download, null)
-                .create();
-        dialog.show();
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
-            CharSequence text = form.playlistLink.getText();
-            List<Playlist> playlists = ((AudiopileApplication) getApplication())
-                    .getPlaylistImporters().fromText(List.of(text == null ? "" : text));
-            if (playlists.isEmpty()) {
-                form.getRoot().setError(getString(R.string.invalid_share));
-                return;
-            }
-            dialog.dismiss();
-            queueDownloads(playlists);
-        });
-        form.playlistLink.setOnEditorActionListener((view, action, event) -> {
-            if (action != EditorInfo.IME_ACTION_DONE) return false;
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
-            return true;
-        });
-        form.playlistLink.requestFocus();
-        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+    /** Use the same playlist URL prompt from either tab, keeping each queue action at its caller. */
+    private void showAddDownloadDialog(java.util.function.Consumer<List<Playlist>> submit) {
+        AddDownloadDialog.show(this, ((AudiopileApplication) getApplication()).getPlaylistImporters(), submit);
     }
 
     private void acceptShare(Intent intent) {
@@ -586,12 +582,45 @@ public final class MainActivity extends NavigationActivity {
         queueDownloads(urls);
     }
 
-    /** Queue validated playlists with the same permissions and storage prompts for every entry point.
-     * WorkManager retains responsibility for execution, progress and retry identity.
+    /** Queue validated playlists once a library is available.
+     * First-time shares and pasted links use the existing picker before WorkManager starts.
      */
     private void queueDownloads(List<Playlist> playlists) {
+        if (!viewModel.isConfigured()) {
+            for (Playlist playlist : playlists) pendingDownloadUrls.add(playlist.url());
+            showDownloads(true);
+            launchDirectoryPicker();
+            return;
+        }
         ImportJobs.enqueue(this, playlists, false);
         showQueuedDownloads(getString(R.string.jobs_queued, playlists.size()));
+    }
+
+    /** Submit the deferred links once the selected folder is accessible.
+     * Clear the pending list so later lifecycle callbacks cannot queue it again.
+     */
+    private void queuePendingDownloads() {
+        if (pendingDownloadUrls.isEmpty()) return;
+        List<Playlist> playlists = pendingDownloadUrls.stream().map(Playlist::new).toList();
+        pendingDownloadUrls.clear();
+        queueDownloads(playlists);
+    }
+
+    /** Report a folder setup error and offer another attempt when downloads are waiting. */
+    private void showDirectoryResultError(int message) {
+        if (pendingDownloadUrls.isEmpty()) {
+            Snackbar.make(binding.getRoot(), message, Snackbar.LENGTH_LONG).show();
+        } else {
+            showDirectoryPrompt(message);
+        }
+    }
+
+    /** Keep the one-time folder prompt actionable so retrying needs no new share or paste.
+     * The same picker is reopened and the pending links are retained.
+     */
+    private void showDirectoryPrompt(int message) {
+        Snackbar.make(binding.getRoot(), message, Snackbar.LENGTH_INDEFINITE)
+                .setAction(R.string.choose_directory, view -> launchDirectoryPicker()).show();
     }
 
     private void showQueuedDownloads(String message) {
@@ -601,10 +630,6 @@ public final class MainActivity extends NavigationActivity {
                 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
                 != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS);
-        }
-        if (!viewModel.isConfigured()) {
-            Snackbar.make(binding.downloadsContent, R.string.library_not_configured, Snackbar.LENGTH_LONG)
-                    .setAction(R.string.choose_directory, view -> launchDirectoryPicker()).show();
         }
     }
 

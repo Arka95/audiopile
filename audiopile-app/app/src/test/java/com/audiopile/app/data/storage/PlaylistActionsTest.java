@@ -46,6 +46,24 @@ public class PlaylistActionsTest {
         assertTrue(fixture.queued.isEmpty());
     }
 
+    @Test public void pastedCatalogLinkSyncsTheMatchingSource() throws Exception {
+        Fixture fixture = new Fixture();
+        assertEquals(PlaylistActions.Outcome.SYNC_QUEUED, fixture.actions.addOrSync(List.of(new Playlist(URL))));
+        assertEquals(List.of(URL), fixture.queued);
+    }
+
+    @Test public void pastedNewLinkQueuesDownloadWithoutRepeatingAnActiveSource() throws Exception {
+        Fixture fixture = new Fixture();
+        fixture.active.add(URL);
+        String newUrl = "https://open.spotify.com/playlist/New";
+        var existing = new Playlist(URL);
+        var newPlaylist = new Playlist(newUrl);
+        assertEquals(PlaylistActions.Outcome.SYNC_ALREADY_ACTIVE, fixture.actions.addOrSync(List.of(existing)));
+        assertEquals(PlaylistActions.Outcome.DOWNLOAD_QUEUED,
+                fixture.actions.addOrSync(List.of(existing, newPlaylist, newPlaylist)));
+        assertEquals(List.of(newUrl), fixture.queued);
+    }
+
     @Test public void unlinkedLocalAndDeletedRemoteSourcesCannotBeQueued() throws Exception {
         Fixture fixture = new Fixture();
         assertThrows(StorageException.class, () -> fixture.actions.perform(PlaylistActions.Action.SYNC,

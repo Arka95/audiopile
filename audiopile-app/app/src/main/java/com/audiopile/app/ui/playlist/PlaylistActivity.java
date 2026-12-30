@@ -48,6 +48,7 @@ import com.google.android.material.snackbar.Snackbar;
 import com.audiopile.app.ui.common.UiPrompts;
 
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 
 public final class PlaylistActivity extends NavigationActivity implements SongAdapter.Listener {
@@ -125,7 +126,7 @@ public final class PlaylistActivity extends NavigationActivity implements SongAd
         setupHeader(playlistName);
         if (remotePlaylistUrl != null) {
             binding.syncPlaylistButton.setVisibility(View.VISIBLE);
-            binding.changeArtworkButton.setVisibility(View.GONE);
+            binding.playPlaylistButton.setVisibility(View.GONE);
             binding.playlistActionButton.setImageResource(R.drawable.ic_share);
             binding.playlistActionButton.setContentDescription(getString(R.string.share_playlist));
             binding.emptyDetail.setText(R.string.no_remote_songs_detail);
@@ -335,8 +336,10 @@ public final class PlaylistActivity extends NavigationActivity implements SongAd
                     getString(R.string.sync_playlist_question, binding.playlistName.getText()),
                     R.string.sync, () -> playlistActions.perform(PlaylistActions.Action.SYNC, target));
         });
-        binding.changeArtworkButton.setOnClickListener(
-                view -> PlaylistArtwork.choose(binding.providerIcon, binding.playlistName.getText().toString()));
+        binding.playPlaylistButton.setOnClickListener(view -> {
+            TapFeedback.click(view);
+            playPlaylist(adapter.snapshot(), 0);
+        });
         binding.playlistActionButton.setOnClickListener(view -> {
             TapFeedback.click(view);
             if (remotePlaylistUrl != null) shareRemotePlaylist();
@@ -423,6 +426,9 @@ public final class PlaylistActivity extends NavigationActivity implements SongAd
             binding.playlistActionButton.setEnabled(
                     remotePlaylistUrl != null || state.getStatus() != UiState.Status.LOADING);
             PlaylistDocument playlist = state.getData();
+            binding.playPlaylistButton.setEnabled(remotePlaylistUrl == null
+                    && state.getStatus() == UiState.Status.SUCCESS
+                    && playlist != null && !playlist.getEntries().isEmpty());
             if (playlist != null && state.getStatus() != UiState.Status.LOADING) {
                 if (remotePlaylistUrl == null && state.getStatus() == UiState.Status.SUCCESS) {
                     playlistUri = playlist.getDocumentUri();
@@ -501,6 +507,14 @@ public final class PlaylistActivity extends NavigationActivity implements SongAd
         if (remotePlaylistUrl != null) return;
         var entries = adapter.snapshot();
         if (!adapter.isSongPosition(position) || entries.get(position) != entry) return;
+        playPlaylist(entries, position);
+    }
+
+    /** Replace the playback queue with the current playlist order and start at the selected track.
+     * An empty playlist leaves the current queue unchanged.
+     */
+    private void playPlaylist(List<PlaylistEntry> entries, int position) {
+        if (entries.isEmpty()) return;
         focusPlayingPending = true;
         ((AudiopileApplication) getApplication()).getPlayback().play(PlaybackQueue.playlist(entries, position));
     }

@@ -107,6 +107,7 @@
     <string name="no">No</string>
     <string name="playlist_artwork">Artwork for %1$s</string>
     <string name="change_playlist_artwork">Change playlist artwork</string>
+    <string name="play_playlist">Play playlist</string>
     <string-array name="playlist_artwork_choices">
         <item>Carnival</item>
         <item>Dance</item>
@@ -120,6 +121,7 @@
         <item>Royal opera</item>
     </string-array>
     <string name="playlist_sync_queued">Playlist sync queued</string>
+    <string name="playlist_download_queued">Playlist downloads queued</string>
     <string name="playlist_sync_active">This playlist already has a queued or running download</string>
     <string name="no_remote_songs_detail">Pull down to refresh the song list. Use Sync to download songs.</string>
     <string name="provider_apple_music">Apple Music</string>

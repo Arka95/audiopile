@@ -66,7 +66,7 @@ public class PlaylistLayoutTest {
                 for (int action : new int[] {R.drawable.ic_add, R.drawable.ic_share}) {
                     boolean remote = action == R.drawable.ic_share;
                     binding.syncPlaylistButton.setVisibility(remote ? View.VISIBLE : View.GONE);
-                    binding.changeArtworkButton.setVisibility(remote ? View.GONE : View.VISIBLE);
+                    binding.playPlaylistButton.setVisibility(remote ? View.GONE : View.VISIBLE);
                     binding.playlistActionButton.setImageResource(action);
                     layout(binding, width);
                     Rect artwork = bounds(binding, binding.providerIcon);
@@ -98,7 +98,7 @@ public class PlaylistLayoutTest {
                     assertEquals(Math.round(48 * density), button.width());
                     assertEquals(button.width(), button.height());
                     Rect first = bounds(binding, remote ? binding.syncPlaylistButton : binding.playlistActionButton);
-                    Rect last = bounds(binding, remote ? binding.playlistActionButton : binding.changeArtworkButton);
+                    Rect last = bounds(binding, remote ? binding.playlistActionButton : binding.playPlaylistButton);
                     assertEquals(first.width(), last.width());
                     Rect insets = new Rect();
                     binding.playlistActionButton.getBackground().getPadding(insets);
@@ -113,7 +113,7 @@ public class PlaylistLayoutTest {
                     assertTrue("All actions must fit beside the artwork.", options.right <= title.right);
                     for (var headerButton : new androidx.appcompat.widget.AppCompatImageButton[] {
                             binding.syncPlaylistButton, binding.playlistActionButton,
-                            binding.changeArtworkButton, binding.playlistOptionsButton}) {
+                            binding.playPlaylistButton, binding.playlistOptionsButton}) {
                         assertEquals(downloadsButton.getBackgroundTintList().getDefaultColor(),
                                 headerButton.getBackgroundTintList().getDefaultColor());
                         assertEquals(downloadsButton.getImageTintList().getDefaultColor(),
