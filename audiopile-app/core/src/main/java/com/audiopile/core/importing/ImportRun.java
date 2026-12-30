@@ -11,6 +11,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.IntSupplier;
+
 /**
  * State shared by the three workflow steps of one import run: the metrics and cancellation handle,
  * the progress listener, thread-safe counters and per-Track progress/attempt maps updated by parallel
@@ -32,6 +34,8 @@ final class ImportRun {
     final Map<String, Integer> attempts = new ConcurrentHashMap<>();
     final Map<String, StoredTrack> committedTracks = new ConcurrentHashMap<>();
     private volatile StoredPlaylist playlist;
+    /** When set, the job-wide Track total reported by every progress update, instead of the per-step value. */
+    volatile IntSupplier jobTotal;
 
     ImportRun(ImportMetrics metrics, ICancellation cancellation,
             IProgressListener listener, StoredPlaylist existing) {
@@ -67,10 +71,13 @@ final class ImportRun {
     /**
      * Sends the listener a progress snapshot of the current stage, the counters and the Track being
      * worked on. The percentage is the plain sum of the in-flight per-Track percentages; it is not
-     * averaged across parallel downloads.
+     * averaged across parallel downloads. A multi-playlist job sets {@code jobTotal}, so a step that knows only
+     * its own playlist (publishing) cannot replace the job-wide total.
      */
     void progress(String stage, String name, int total, String title, int attempt) {
-        listener.update(new ImportProgress(stage, name, total, completed.get(), downloaded.get(),
+        IntSupplier overall = jobTotal;
+        listener.update(new ImportProgress(stage, name, overall == null ? total : overall.getAsInt(),
+                completed.get(), downloaded.get(),
                 reused.get(), failed.get(), title, attempt,
                 percentages.values().stream().mapToInt(Integer::intValue).sum()));
     }

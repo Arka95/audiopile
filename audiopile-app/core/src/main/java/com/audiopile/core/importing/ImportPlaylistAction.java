@@ -118,7 +118,8 @@ final class ImportPlaylistAction implements IImportAction<ImportStages.Request, 
      * Merges the provider's Track list into the Store by identity and occurrence number, so a Track
      * listed twice stays two rows. Existing rows only get refreshed CoverArt references; unseen
      * occurrences are appended as pending rows after the highest stored position with a stable key
-     * derived from the playlist URL, identity and occurrence. Nothing is ever removed here.
+     * derived from the playlist URL, identity and occurrence. Nothing is ever removed here. All changed rows
+     * are saved with one Store write.
      */
     private void append(ProviderPlaylist remote, List<StoredTrack> previous) throws Exception {
         Map<String, List<StoredTrack>> occurrences = new HashMap<>();
@@ -126,6 +127,7 @@ final class ImportPlaylistAction implements IImportAction<ImportStages.Request, 
             occurrences.computeIfAbsent(track.track().identity(), ignored -> new ArrayList<>()).add(track);
         }
         Map<String, Integer> seen = new HashMap<>();
+        List<StoredTrack> changes = new ArrayList<>();
         int nextPosition = previous.stream().mapToInt(track -> track.track().position()).max().orElse(0);
         for (ProviderTrack track : remote.tracks()) {
             if (library.blacklisted(track)) continue;
@@ -134,14 +136,15 @@ final class ImportPlaylistAction implements IImportAction<ImportStages.Request, 
             if (occurrence <= existing.size()) {
                 StoredTrack original = existing.get(occurrence - 1);
                 StoredTrack updated = original.withCoverArt(track);
-                if (!updated.equals(original)) store.putTrack(updated);
+                if (!updated.equals(original)) changes.add(updated);
             } else {
                 ProviderTrack appended = new ProviderTrack(track.trackId(), track.title(), track.artist(),
                         track.album(), ++nextPosition, track.durationSeconds(), track.trackUrl(),
                         track.coverArtUrl(), track.playlistCoverArtUrl());
                 String key = StableIds.hash(remote.url() + "\n" + track.identity()) + ":" + occurrence;
-                store.putTrack(StoredTrack.pending(key, remote.url(), appended));
+                changes.add(StoredTrack.pending(key, remote.url(), appended));
             }
         }
+        store.putTracks(changes);
     }
 }

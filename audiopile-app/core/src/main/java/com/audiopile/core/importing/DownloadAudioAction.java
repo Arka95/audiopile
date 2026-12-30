@@ -19,8 +19,9 @@ import java.util.Set;
  * Workflow step 2: downloads the audio for every Track in the {@code Prepared} stage and hands a
  * {@code Downloaded} stage (the same prepared data plus the run summary) to the publish step.
  * Occurrences of the same Track identity are grouped so each identity is downloaded once, groups run
- * in bounded parallel batches, and every occurrence's outcome (downloaded, reused or failed) is
- * checkpointed to the Store as soon as it is known so an interrupted run can resume.
+ * in bounded parallel batches, and the outcomes (downloaded, reused or failed) that changed a row are saved to
+ * the Store in one write per download call, also after a failure or cancellation. If that write is lost, audio
+ * saved in the call is found again through the library's audio index on the next run.
  */
 final class DownloadAudioAction implements IImportAction<ImportStages.Prepared, ImportStages.Downloaded> {
     private final IPlaylistStore store;
@@ -33,6 +34,7 @@ final class DownloadAudioAction implements IImportAction<ImportStages.Prepared, 
     private final Map<String, java.util.concurrent.locks.ReentrantLock> identityLocks =
             new java.util.concurrent.ConcurrentHashMap<>();
     private final Map<String, StoredTrack> failedOutcomes = new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<String, StoredTrack> savedOutcomes = new java.util.concurrent.ConcurrentHashMap<>();
 
     DownloadAudioAction(IPlaylistStore store, IAudioDownloaderFactory downloaders, int parallelism,
             IImportLibrary library, DownloadRetryHandler retry, ImportRun run) {
@@ -78,35 +80,68 @@ final class DownloadAudioAction implements IImportAction<ImportStages.Prepared, 
 
     /**
      * Downloads already grouped occurrences (one group per Track identity, which may span several
-     * playlists) through {@code DownloadBatches}, so each identity is fetched once and every occurrence is
-     * checkpointed. Counters in the run accumulate across calls, which lets the multi-playlist job feed
-     * the identities page by page.
+     * playlists) through {@code DownloadBatches}, so each identity is fetched once. Rows whose outcome changed
+     * are saved to the Store in one write when the call ends. Counters in the run accumulate across calls,
+     * which lets the multi-playlist job feed the identities page by page.
      */
     void downloadGroups(List<List<StoredTrack>> groups, Scope scope) throws Exception {
-        DownloadBatches.run(groups, parallelism, group -> processGroup(group, scope), downloaders::cancel);
+        Map<String, StoredTrack> changed = new java.util.concurrent.ConcurrentHashMap<>();
+        Throwable failure = null;
+        try {
+            DownloadBatches.run(groups, parallelism, group -> processGroup(group, scope, changed), downloaders::cancel);
+        } catch (Exception | Error error) {
+            failure = error;
+            throw error;
+        } finally {
+            flush(changed, failure);
+        }
+    }
+
+    /**
+     * Writes the rows whose outcome changed during this call to the Store in one write, also after a failure or
+     * cancellation so finished Tracks are kept. Runs after every download task has stopped. The thread's interrupt
+     * flag is cleared during the write and restored afterwards, because the Store write refuses to run while it is
+     * set. A write failure is thrown, or added as suppressed to the failure already in flight.
+     */
+    private void flush(Map<String, StoredTrack> changed, Throwable failure) throws Exception {
+        if (changed.isEmpty()) return;
+        boolean interrupted = Thread.interrupted();
+        try {
+            run.metrics.measureIo("store_checkpoint", () -> {
+                store.putTracks(new ArrayList<>(changed.values()));
+                return null;
+            });
+        } catch (Exception | Error writeFailure) {
+            if (failure == null) throw writeFailure;
+            failure.addSuppressed(writeFailure);
+        } finally {
+            if (interrupted) Thread.currentThread().interrupt();
+        }
     }
 
     /**
      * Processes the occurrences of one Track identity sequentially with a single downloader that is
-     * closed afterwards. Each result is written to the Store before the next occurrence starts, and
-     * later duplicates reuse earlier outcomes from this group, so audio is fetched at most once. A lock per
-     * identity makes a worker that reaches a Track another worker is already fetching wait for it, then
-     * reuse the saved audio (or its failure) instead of fetching it again.
+     * closed afterwards. Each changed result is recorded in {@code changed}, which {@link #downloadGroups}
+     * saves to the Store in one write, and later duplicates reuse earlier outcomes from this group, so audio is
+     * fetched at most once. A lock per identity makes a worker that reaches a Track another worker is already
+     * fetching wait for it, then reuse the saved audio (or its failure) instead of fetching it again.
      */
-    private void processGroup(List<StoredTrack> group, Scope scope) throws Exception {
+    private void processGroup(List<StoredTrack> group, Scope scope, Map<String, StoredTrack> changed)
+            throws Exception {
         ProviderTrack track = group.get(0).track();
         java.util.concurrent.locks.ReentrantLock identityLock =
                 identityLocks.computeIfAbsent(track.identity(), ignored -> new java.util.concurrent.locks.ReentrantLock());
         identityLock.lockInterruptibly();
         try {
-            processLockedGroup(group, scope, track);
+            processLockedGroup(group, scope, track, changed);
         } finally {
             identityLock.unlock();
         }
     }
 
     /** The body of {@link #processGroup}, run while this thread holds the lock of the group's identity. */
-    private void processLockedGroup(List<StoredTrack> group, Scope scope, ProviderTrack track) throws Exception {
+    private void processLockedGroup(List<StoredTrack> group, Scope scope, ProviderTrack track,
+            Map<String, StoredTrack> changed) throws Exception {
         Map<String, StoredTrack> outcomes = new HashMap<>();
         IAudioDownloader downloader = downloaders.open(track, percent -> {
             run.percentages.put(track.identity(), Math.max(0, Math.min(100, percent)));
@@ -118,11 +153,9 @@ final class DownloadAudioAction implements IImportAction<ImportStages.Prepared, 
                 run.cancellation.check();
                 progress(scope, original.track().title(), 0);
                 StoredTrack result = process(original, outcomes, scope, downloader);
-                run.metrics.measureIo("store_checkpoint", () -> {
-                    store.putTrack(result);
-                    return null;
-                });
+                if (!result.equals(original)) changed.put(result.key(), result);
                 outcomes.put(result.track().identity(), result);
+                if (StoredTrack.DOWNLOADED.equals(result.status())) savedOutcomes.put(result.track().identity(), result);
                 if (StoredTrack.FAILED.equals(result.status())) {
                     failedOutcomes.put(result.track().identity(), result);
                     run.failed.incrementAndGet();
@@ -149,6 +182,7 @@ final class DownloadAudioAction implements IImportAction<ImportStages.Prepared, 
         }
         StoredTrack shared = outcomes.get(original.track().identity());
         if (shared == null) shared = failedOutcomes.get(original.track().identity());
+        if (shared == null) shared = savedOutcomes.get(original.track().identity());
         if (shared != null) {
             if (StoredTrack.DOWNLOADED.equals(shared.status())) run.reused.incrementAndGet();
             return new StoredTrack(original.key(), original.playlistUrl(), original.track(),

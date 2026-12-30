@@ -100,7 +100,7 @@ final class PublishPlaylistsAction
             }
             playlist = playlist.withDocument(document);
             store.putPlaylist(playlist);
-            for (StoredTrack track : pending) store.putTrack(track.markPublished());
+            store.putTracks(pending.stream().map(StoredTrack::markPublished).toList());
             published = pending.size();
         }
         if (run.downloadsCompleted(playlist.url()) && run.completedWithoutFailure(playlist.url())) {

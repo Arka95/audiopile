@@ -37,6 +37,17 @@ public interface IPlaylistStore extends AutoCloseable {
      */
     void putTrack(StoredTrack track) throws IOException;
 
+    /**
+     * Inserts or replaces several track occurrences by key as one write. Persistent adapters override this
+     * with a single file write; this default calls {@link #putTrack} for each track in order and stops at the
+     * first failure.
+     *
+     * @throws IOException if a track's playlist is not stored or the write fails
+     */
+    default void putTracks(List<StoredTrack> tracks) throws IOException {
+        for (StoredTrack track : tracks) putTrack(track);
+    }
+
     /** Removes one track occurrence by key; a key that is not stored is not an error. */
     void deleteTrack(String key) throws IOException;
 

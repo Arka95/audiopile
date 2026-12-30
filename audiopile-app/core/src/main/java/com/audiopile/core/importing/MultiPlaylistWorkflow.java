@@ -109,6 +109,7 @@ public final class MultiPlaylistWorkflow {
         this.staging = staging;
         this.jobId = jobId;
         this.run = new ImportRun(metrics, cancellation, listener, null);
+        this.run.jobTotal = expectedOccurrences::get;
         this.importing = new ImportPlaylistAction(store, importer, library, run);
         this.downloading = new DownloadAudioAction(store, downloaders, 1, library, retry, run);
         this.publishing = new PublishPlaylistsAction(store, library, run);
@@ -219,9 +220,24 @@ public final class MultiPlaylistWorkflow {
         ImportStages.Prepared prepared = store(item, playlist);
         if (prepared == null) return;
         download(prepared, item.link().url());
-        String url = item.link().url();
         synchronized (publishLock) {
+            publishOrRecordFailure(item.ordinal(), item.link().url());
+        }
+    }
+
+    /**
+     * Publishes one stored playlist. A failure of this playlist's publication (for example a previously published
+     * document that no longer exists) is recorded as that playlist's failure and does not stop the job; only
+     * cancellation ends it. The caller holds {@code publishLock}.
+     */
+    private void publishOrRecordFailure(int ordinal, String url) throws Exception {
+        try {
             published.put(url, publishOne(url));
+        } catch (InterruptedException cancelled) {
+            throw cancelled;
+        } catch (Exception failure) {
+            published.put(url, 0);
+            storeFailures.put(ordinal, ImportFailure.classify(failure).code().value());
         }
     }
 
@@ -312,17 +328,17 @@ public final class MultiPlaylistWorkflow {
 
     /**
      * Publishes every stored playlist that no worker published, regardless of how the processing ended, so Audio
-     * that was downloaded before a failure or cancellation is published. A failure does not stop the remaining
-     * playlists; the primary failure (or else the first publication failure) is returned with the others added
-     * as suppressed.
+     * that was downloaded before a failure or cancellation is published. A failure of one playlist's publication
+     * is recorded as that playlist's failure; any other failure does not stop the remaining playlists, and the
+     * primary failure (or else the first of these failures) is returned with the others added as suppressed.
      */
     private Throwable publishRemaining(Throwable primary) {
         Throwable failure = primary;
         synchronized (publishLock) {
-            for (String url : new ArrayList<>(storedUrls.values())) {
-                if (published.containsKey(url)) continue;
+            for (Map.Entry<Integer, String> stored : new ArrayList<>(storedUrls.entrySet())) {
+                if (published.containsKey(stored.getValue())) continue;
                 try {
-                    published.put(url, publishOne(url));
+                    publishOrRecordFailure(stored.getKey(), stored.getValue());
                 } catch (Exception | Error exception) {
                     if (failure == null) failure = exception;
                     else failure.addSuppressed(exception);
