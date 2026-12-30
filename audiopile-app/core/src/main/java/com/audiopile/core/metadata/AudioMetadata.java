@@ -43,7 +43,7 @@ public final class AudioMetadata {
         }
     }
 
-    /** Inspect existing M4A or MP3 cover data before fetching an optional replacement.
+    /** Inspect existing M4A or MP3 cover art before fetching an optional replacement.
      * Other containers return empty cover art without attempting an incompatible parser.
      */
     public static byte[] readCoverArt(InputStream input, String path) throws IOException {
@@ -58,14 +58,14 @@ public final class AudioMetadata {
         return lower.endsWith(".m4a") || lower.endsWith(".mp3");
     }
 
-    /** Fill a missing cover on a private staging copy without rewriting the existing text tags.
+    /** Fill missing cover art on a private staging copy without rewriting the existing text tags.
      * Existing embedded cover art and all encoded media bytes are preserved.
      */
     public static void addMissingCoverArt(File file, byte[] coverArt) throws IOException {
         String lower = file.getName().toLowerCase(Locale.ROOT);
         if (lower.endsWith(".mp3")) Mp3AudioMetadata.addMissingCoverArt(file, coverArt);
         else if (lower.endsWith(".m4a")) Mp4AudioMetadata.write(file, null, coverArt);
-        else throw new IOException("The audio format does not support cover enrichment.");
+        else throw new IOException("The audio format does not support cover art enrichment.");
     }
 
     /** Select a bounded container reader by extension, keeping legacy ID3 attribution discoverable.

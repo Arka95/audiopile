@@ -7,7 +7,7 @@ import com.audiopile.core.model.StoredTrack;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-/** Stable Python-compatible CSV columns plus Android checkpoint fields for both backends. */
+/** Stable CSV columns shared with the desktop tool, plus checkpoint fields for both backends. */
 public final class StoreColumns {
     public static final List<String> PLAYLISTS = List.of(
             "playlist_name", "playlist_url", "document_uri", "count_verified", "expected_count", "updated_at",
@@ -53,7 +53,7 @@ public final class StoreColumns {
         return StoredPlaylist.inferType(value(row, "playlist_url"));
     }
 
-    /** Read Python rows as pending imports when Android-specific columns are absent.
+    /** Read legacy rows as pending imports when the checkpoint columns are absent.
      * The caller supplies an occurrence key so repeated tracks retain distinct membership.
      */
     public static StoredTrack track(Map<String, String> row, String defaultKey) {

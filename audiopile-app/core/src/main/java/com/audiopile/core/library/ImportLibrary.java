@@ -63,7 +63,7 @@ public final class ImportLibrary implements IImportLibrary {
         return path;
     }
 
-    /** Add a missing cover on sync without replacing existing cover art or downloading audio again.
+    /** Add missing cover art on sync without replacing existing cover art or downloading audio again.
      * The storage layer stages and safely replaces the same path after metadata tagging succeeds.
      */
     @Override public void enrichCoverArt(ExistingAudio audio, ProviderTrack track,
@@ -74,11 +74,11 @@ public final class ImportLibrary implements IImportLibrary {
                 if (AudioMetadata.readCoverArt(input, audio.path()).length > 0) return;
             }
         }
-        byte[] cover = downloader.coverArt(track);
-        if (cover == null) return;
+        byte[] coverArt = downloader.coverArt(track);
+        if (coverArt == null) return;
         stop.check();
         synchronized (playlistLock) {
-            root.addMissingCoverArt(audio.path(), cover, stop);
+            root.addMissingCoverArt(audio.path(), coverArt, stop);
         }
     }
 

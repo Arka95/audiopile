@@ -11,7 +11,6 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Matcher;
@@ -66,7 +65,7 @@ public final class PortableAudioIndex {
         }
     }
 
-    /** Trust existing attributed downloads by the same ID-first policy as Python.
+    /** Trust existing attributed downloads, matching tracks by ID first.
      * Tracker hits do not trigger downloads, tag changes, or existence checks.
      */
     public Cached find(ProviderTrack track) {
@@ -100,56 +99,6 @@ public final class PortableAudioIndex {
             }
         }
         save();
-    }
-
-    /** Remove every attribution for a deleted file without rediscovering or reading audio.
-     * Other records and their extra metadata remain intact in the portable tracker.
-     */
-    static String withoutPath(String text, String playlistPath) throws IOException {
-        if (!playlistPath.regionMatches(true, 0, "../Music/", 0, "../Music/".length())) {
-            throw new IOException("The deleted track is outside Music.");
-        }
-
-        String path = playlistPath.substring("../Music/".length());
-        validate(path);
-        try {
-            JSONArray records = new JSONArray(text);
-            JSONArray retained = new JSONArray();
-            for (int index = 0; index < records.length(); index++) {
-                JSONObject record = records.getJSONObject(index);
-                if (!pathKey(record.getString("path")).equals(pathKey(path))) {
-                    retained.put(record);
-                }
-            }
-            return retained.toString(2);
-        } catch (JSONException exception) {
-            throw new IOException("The download tracker cannot be updated.", exception);
-        }
-    }
-
-    /** Recover all source identities attributed to a file before its tracker records are removed.
-     * Both current and legacy tracker snapshots can supply IDs when store membership is gone.
-     */
-    static List<ProviderTrack> tracksAtPath(String text, String playlistPath) throws IOException {
-        if (!playlistPath.regionMatches(true, 0, "../Music/", 0, "../Music/".length())) {
-            throw new IOException("The deleted track is outside Music.");
-        }
-        String path = playlistPath.substring("../Music/".length());
-        validate(path);
-        List<ProviderTrack> tracks = new ArrayList<>();
-        try {
-            JSONArray records = new JSONArray(text);
-            for (int index = 0; index < records.length(); index++) {
-                JSONObject record = records.getJSONObject(index);
-                if (!pathKey(record.getString("path")).equals(pathKey(path))) continue;
-                JSONObject saved = record.getJSONObject(TRACK_KEY);
-                tracks.add(new ProviderTrack(saved.optString("song_id"), saved.optString("title"),
-                        saved.optString("artist"), saved.optString("album"), 0, -1, ""));
-            }
-            return tracks;
-        } catch (JSONException exception) {
-            throw new IOException("The download tracker cannot be read.", exception);
-        }
     }
 
     private void load(String text) throws IOException {
@@ -214,11 +163,6 @@ public final class PortableAudioIndex {
         } catch (JSONException exception) {
             throw new IOException("Unable to serialize download attribution.", exception);
         }
-    }
-
-    /** Compares library paths ignoring case, slash direction and surrounding whitespace. */
-    public static String pathKey(String path) {
-        return path.replace('\\', '/').strip().toLowerCase(Locale.ROOT);
     }
 
     private static void validate(String path) throws IOException {

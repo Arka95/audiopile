@@ -12,7 +12,7 @@ import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
-/** Reads/writes iTunes M4A tags and covers while preserving media bytes and absolute chunk offsets. */
+/** Reads/writes iTunes M4A tags and cover art while preserving media bytes and absolute chunk offsets. */
 final class Mp4AudioMetadata {
     private static final int MAX_METADATA = 32 * 1024 * 1024;
     private record Atom(String type, long size, int header) {}
@@ -55,7 +55,7 @@ final class Mp4AudioMetadata {
                 position += atom.size();
             }
             if (!brand || !media || moov == null) throw new AudioMetadata.InvalidAudioException("Incomplete M4A audio container.");
-            if (tags == null && cover(moov).length > 0) return;
+            if (tags == null && embeddedCoverArt(moov).length > 0) return;
             byte[] updated = box("moov", updateMovie(moov, tags, coverArt));
             audio.seek(audio.length());
             audio.write(updated);
@@ -142,7 +142,7 @@ final class Mp4AudioMetadata {
         return result.toByteArray();
     }
 
-    /** Read the first standard embedded cover without interpreting image bytes as text.
+    /** Read the first standard embedded cover art without interpreting image bytes as text.
      * Unsupported paths are filtered by the facade before bounded M4A metadata traversal.
      */
     static byte[] readCoverArt(InputStream source) throws IOException {
@@ -155,17 +155,17 @@ final class Mp4AudioMetadata {
                 if (atom.size() > MAX_METADATA) throw new IOException("M4A metadata is too large.");
                 byte[] movie = new byte[(int) atom.size() - atom.header()];
                 input.readFully(movie);
-                return cover(movie);
+                return embeddedCoverArt(movie);
             }
             if (atom.size() == Long.MAX_VALUE) return new byte[0];
             AudioMetadata.skip(input, atom.size() - atom.header());
         }
     }
 
-    /** Traverse only metadata containers to find the native iTunes cover data.
-     * Existing JPEG or PNG cover art is retained unchanged during missing-cover enrichment.
+    /** Traverse only metadata containers to find the native iTunes cover art data.
+     * Existing JPEG or PNG cover art is retained unchanged during missing-cover-art enrichment.
      */
-    private static byte[] cover(byte[] containers) throws IOException {
+    private static byte[] embeddedCoverArt(byte[] containers) throws IOException {
         for (var entry : children(containers).entrySet()) {
             String type = entry.getKey().split(":", 2)[0];
             byte[] content = payload(entry.getValue());
@@ -177,7 +177,7 @@ final class Mp4AudioMetadata {
                     }
                 }
             } else if (type.equals("udta") || type.equals("ilst") || type.equals("meta")) {
-                byte[] found = cover(type.equals("meta") ? metaChildren(content) : content);
+                byte[] found = embeddedCoverArt(type.equals("meta") ? metaChildren(content) : content);
                 if (found.length > 0) return found;
             }
         }
