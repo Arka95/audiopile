@@ -301,5 +301,7 @@ required.
 |---|---|---|
 | [Android app setup](audiopile-app/README.md) | [Android development](audiopile-app/docs/dev.readme.md) | Build, install and understand the Android app. |
 | [Android user guide](audiopile-app/docs/README.md) | [Android development](audiopile-app/docs/dev.readme.md) | Playback, playlists, downloads, equalizer, settings and recovery. |
+| [Playlist recommender research](docs/research/playlist-recommendations.md) | [Recommendation internals](audiopile-app/docs/dev.readme.md#online-recommendations) | Design alternatives, ranking signals, implemented outcome and evaluation limits. |
+| [Equalizer research](docs/research/equalizer.md) | [Android development](audiopile-app/docs/dev.readme.md) | DSP approaches, implemented equalizer features and proposed extensions. |
 | [Desktop companion](#desktop-companion) | [Desktop development](dev.readme.md) | Python setup, playlist export, downloads and portable-library interchange. |
 | [Debugging and TODO](debug.readme.md) | [Desktop development](dev.readme.md) | Desktop troubleshooting and known limitations. |
