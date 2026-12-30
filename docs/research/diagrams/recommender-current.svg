@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1536" height="880" viewBox="0 0 1536 880" role="img" aria-labelledby="title description" font-family="Segoe UI, Arial, sans-serif">
+  <title id="title">Audiopile: implemented recommendation cycle</title>
+  <desc id="description">Read clockwise: playlist context, provider discovery, filtering and fixed-weight ranking, suggestions, user actions, and retained playlist state. Reopening restores saved suggestions locally. No model training occurs.</desc>
+  <rect x="0" y="0" width="1536" height="880" fill="#ffffff"/>
+  <text x="64" y="62" font-size="38" font-weight="700" fill="#0b2545">Audiopile recommendation cycle</text>
+  <text x="64" y="104" font-size="23" fill="#475569">IMPLEMENTED TODAY   /   Fixed ranking weights, local playlist context</text>
+
+  <line x1="464" y1="250" x2="552" y2="250" stroke="#64748b" stroke-width="3"/>
+  <polygon points="568,250 550,242 550,258" fill="#64748b"/>
+  <line x1="968" y1="250" x2="1056" y2="250" stroke="#64748b" stroke-width="3"/>
+  <polygon points="1072,250 1054,242 1054,258" fill="#64748b"/>
+  <line x1="1272" y1="340" x2="1272" y2="454" stroke="#64748b" stroke-width="3"/>
+  <polygon points="1272,470 1264,452 1280,452" fill="#64748b"/>
+  <line x1="1072" y1="560" x2="984" y2="560" stroke="#64748b" stroke-width="3"/>
+  <polygon points="968,560 986,552 986,568" fill="#64748b"/>
+  <line x1="568" y1="560" x2="480" y2="560" stroke="#64748b" stroke-width="3"/>
+  <polygon points="464,560 482,552 482,568" fill="#64748b"/>
+  <line x1="264" y1="470" x2="264" y2="356" stroke="#64748b" stroke-width="3"/>
+  <polygon points="264,340 256,358 272,358" fill="#64748b"/>
+
+  <rect x="64" y="160" width="400" height="180" rx="16" fill="#d6f5df" stroke="#2f855a" stroke-width="2"/>
+  <text x="88" y="205" font-size="27" font-weight="700" fill="#12351f">1  Playlist context</text>
+  <text x="88" y="246" font-size="23" fill="#12351f">Current M3U songs + local library</text>
+  <text x="88" y="279" font-size="23" fill="#12351f">Up to six artist/title seed queries</text>
+  <text x="88" y="312" font-size="23" fill="#12351f">Root + exact playlist document</text>
+
+  <rect x="568" y="160" width="400" height="180" rx="16" fill="#e6dcff" stroke="#6b46c1" stroke-width="2"/>
+  <text x="592" y="205" font-size="27" font-weight="700" fill="#2d1b52">2  Provider discovery</text>
+  <text x="592" y="246" font-size="23" fill="#2d1b52">YouTube through NewPipe</text>
+  <text x="592" y="279" font-size="23" fill="#2d1b52">Search match, then related songs</text>
+  <text x="592" y="312" font-size="23" fill="#2d1b52">Radio mix fallback if sparse</text>
+
+  <rect x="1072" y="160" width="400" height="180" rx="16" fill="#cfe3ff" stroke="#2b6cb0" stroke-width="2"/>
+  <text x="1096" y="205" font-size="27" font-weight="700" fill="#0b2545">3  Filter and score</text>
+  <text x="1096" y="246" font-size="23" fill="#0b2545">Exclude owned / non-music items</text>
+  <text x="1096" y="279" font-size="23" fill="#0b2545">Merge uploads; normalize signals</text>
+  <text x="1096" y="312" font-size="23" fill="#0b2545">Fixed weights: 1.0 / 0.5 / 0.6 / 0.4</text>
+
+  <text x="768" y="392" text-anchor="middle" font-size="24" font-weight="700" fill="#475569">Reopen: restore saved suggestions locally.</text>
+  <text x="768" y="427" text-anchor="middle" font-size="22" fill="#475569">Refresh: advance saved candidates before fetching another round.</text>
+
+  <rect x="1072" y="470" width="400" height="180" rx="16" fill="#2d3748" stroke="#1a202c" stroke-width="2"/>
+  <text x="1096" y="515" font-size="27" font-weight="700" fill="#ffffff">4  Playlist suggestions</text>
+  <text x="1096" y="556" font-size="23" fill="#ffffff">3-8 songs; default 5</text>
+  <text x="1096" y="589" font-size="23" fill="#ffffff">Prefer artist diversity</text>
+  <text x="1096" y="622" font-size="23" fill="#ffffff">Keep seen / dismissed songs out</text>
+
+  <rect x="568" y="470" width="400" height="180" rx="16" fill="#cfe3ff" stroke="#2b6cb0" stroke-width="2"/>
+  <text x="592" y="515" font-size="27" font-weight="700" fill="#0b2545">5  Playback and actions</text>
+  <text x="592" y="556" font-size="23" fill="#0b2545">Preview / add / dismiss / refresh</text>
+  <text x="592" y="589" font-size="23" fill="#0b2545">Shared temporary audio: 20 songs</text>
+  <text x="592" y="622" font-size="23" fill="#0b2545">WorkManager adds to chosen list</text>
+
+  <rect x="64" y="470" width="400" height="180" rx="16" fill="#d6f5df" stroke="#2f855a" stroke-width="2"/>
+  <text x="88" y="515" font-size="27" font-weight="700" fill="#12351f">6  Retain playlist state</text>
+  <text x="88" y="556" font-size="23" fill="#12351f">Saved order + seen/dismissed IDs</text>
+  <text x="88" y="589" font-size="23" fill="#12351f">Successful adds update ownership</text>
+  <text x="88" y="622" font-size="23" fill="#12351f">No automatic weight learning</text>
+
+  <rect x="64" y="717" width="1408" height="119" rx="12" fill="#f7f7f7" stroke="#999999" stroke-width="1"/>
+  <text x="88" y="751" font-size="22" font-weight="700" fill="#222222">Figure 1 - Current app. Read clockwise; the full discovery path is for initial loads and exhausted refreshes.</text>
+  <text x="88" y="785" font-size="21" fill="#222222">Colors: blue = logic; green = data; purple = provider; slate = displayed result.</text>
+  <text x="88" y="815" font-size="20" fill="#222222">Source: OnlineRecommender.java:39-119; PlaylistRecommendationsViewModel.java:178-322. No training pipeline is implemented.</text>
+</svg>
