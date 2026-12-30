@@ -1,6 +1,6 @@
 package com.audiopile.core.importing.providers.youtube;
 
-import com.audiopile.core.importing.Cancellation;
+import com.audiopile.core.interfaces.Cancellation;
 import com.audiopile.core.importing.DownloadRetryHandler;
 import com.audiopile.core.importing.PlaylistImporter;
 import com.audiopile.core.importing.ProviderPlaylistImporter;

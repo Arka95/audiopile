@@ -1,6 +1,5 @@
 package com.audiopile.core.model;
 
-import com.audiopile.core.importing.ImportIds;
 /** Canonical Audiopile track metadata, independent of provider, persistence and download adapters. */
 public record ProviderTrack(
         String trackId, String title, String artist, String album,
@@ -34,15 +33,15 @@ public record ProviderTrack(
      */
     public String identity() {
         return trackId.isBlank()
-                ? "title:" + ImportIds.normalized(title) + "\n" + ImportIds.normalized(artist)
+                ? "title:" + StableIds.normalized(title) + "\n" + StableIds.normalized(artist)
                 : "id:" + trackId.strip().toLowerCase(java.util.Locale.ROOT);
     }
 
     public boolean matches(ProviderTrack requested) {
         return requested.trackId().isBlank()
                 ? !requested.title().isBlank()
-                    && ImportIds.normalized(title).equals(ImportIds.normalized(requested.title()))
-                    && ImportIds.normalized(artist).equals(ImportIds.normalized(requested.artist()))
+                    && StableIds.normalized(title).equals(StableIds.normalized(requested.title()))
+                    && StableIds.normalized(artist).equals(StableIds.normalized(requested.artist()))
                 : !trackId.isBlank() && trackId.strip().equalsIgnoreCase(requested.trackId().strip());
     }
 }

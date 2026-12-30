@@ -30,3 +30,40 @@ tasks.register('checkPlatformNeutral') {
     }
 }
 check.dependsOn 'checkPlatformNeutral'
+
+// Package layering: each package may import only the packages listed for it, which keeps the graph acyclic.
+tasks.register('checkPackageDependencies') {
+    def sources = fileTree('src/main/java') { include '**/*.java' }
+    doLast {
+        def base = 'com.audiopile.core'
+        def providers = ['amazon', 'apple', 'spotify', 'youtube']
+        def allowed = [
+                'model'      : [],
+                'interfaces' : ['model'],
+                'image'      : [],
+                'metadata'   : ['model'],
+                'store'      : ['model', 'interfaces'],
+                'importing'  : ['model', 'interfaces', 'store'],
+                'downloader' : ['model', 'interfaces', 'image', 'metadata', 'importing', 'importing.providers.youtube'],
+                'library'    : ['model', 'interfaces', 'metadata', 'store', 'importing'],
+        ]
+        providers.each { allowed["importing.providers.${it}"] = ['model', 'interfaces', 'importing'] }
+        def violations = [] as SortedSet
+        sources.files.each { file ->
+            def text = file.text
+            def pkg = (text =~ /(?m)^package\s+([\w.]+);/)[0][1]
+            if (pkg == base) return // the facade may use every package
+            def own = pkg.substring(base.length() + 1)
+            (text =~ /(?m)^import\s+(?:static\s+)?${base.replace('.', '\\.')}\.([a-z][\w.]*?)\.[A-Z]/).each { m ->
+                def target = m[1]
+                if (target != own && !(allowed[own] ?: []).contains(target)) {
+                    violations << "${own} -> ${target} (${file.name})".toString()
+                }
+            }
+        }
+        if (!violations.isEmpty()) {
+            throw new GradleException("Package dependency violations in core:\n  " + violations.join('\n  '))
+        }
+    }
+}
+check.dependsOn 'checkPackageDependencies'

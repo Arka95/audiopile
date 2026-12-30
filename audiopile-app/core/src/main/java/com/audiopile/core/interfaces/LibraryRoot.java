@@ -1,6 +1,5 @@
 package com.audiopile.core.interfaces;
 
-import com.audiopile.core.importing.Cancellation;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;

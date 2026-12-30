@@ -1,7 +1,7 @@
 package com.audiopile.core.importing.providers.spotify;
 
 import com.audiopile.core.importing.ImportFailure;
-import com.audiopile.core.importing.ImportIds;
+import com.audiopile.core.model.StableIds;
 import com.audiopile.core.model.Provider;
 import java.net.URI;
 import java.util.regex.Matcher;
@@ -50,7 +50,7 @@ public final class SpotifyLinks {
      * Lowercase hexadecimal preserves every original ID byte; the source URL retains the native ID.
      */
     static String trackId(String uri) {
-        return ImportIds.providerTrackId(Provider.SPOTIFY, nativeTrackId(uri));
+        return StableIds.providerTrackId(Provider.SPOTIFY, nativeTrackId(uri));
     }
 
     static String trackUrl(String uri) {

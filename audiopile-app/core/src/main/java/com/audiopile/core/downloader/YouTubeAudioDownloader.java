@@ -2,13 +2,12 @@ package com.audiopile.core.downloader;
 
 import com.audiopile.core.image.CoverArtResizer;
 import com.audiopile.core.importing.AudioMatcher;
-import com.audiopile.core.importing.Cancellation;
+import com.audiopile.core.interfaces.Cancellation;
 import com.audiopile.core.importing.DownloadRetryHandler;
 import com.audiopile.core.importing.ImportFailure;
-import com.audiopile.core.importing.ImportIds;
+import com.audiopile.core.model.StableIds;
 import com.audiopile.core.importing.ImportMetrics;
 import com.audiopile.core.importing.ImportWorkflow;
-import com.audiopile.core.importing.providers.youtube.NewPipeClient;
 import com.audiopile.core.importing.providers.youtube.YouTubeLinks;
 import com.audiopile.core.metadata.AudioMetadata;
 import com.audiopile.core.model.AudioCandidate;
@@ -59,7 +58,7 @@ public final class YouTubeAudioDownloader implements ImportWorkflow.Downloader {
         this.group = group;
         this.cancellation = cancellation;
         this.progress = progress;
-        root = new File(group.parent, "audiopile-" + ImportIds.hash(group.runId).substring(0, 16) + "-" + UUID.randomUUID());
+        root = new File(group.parent, "audiopile-" + StableIds.hash(group.runId).substring(0, 16) + "-" + UUID.randomUUID());
         transfer = new HttpAudioDownloader(group.connections, this::check);
         coverArt = new CoverArtLoader(group.connections, group.images, group.coverArtCache, this::check);
     }
@@ -208,7 +207,7 @@ public final class YouTubeAudioDownloader implements ImportWorkflow.Downloader {
     @Override public synchronized File download(ProviderTrack track, String url, boolean fresh) throws Exception {
         return run(() -> {
             String canonical = YouTubeLinks.canonicalVideo(url);
-            String key = canonical + "\n" + ImportIds.metadataSignature(track);
+            String key = canonical + "\n" + StableIds.metadataSignature(track);
             if (fresh || completed || !sourceKey.equals(key)) {
                 clearOutput();
                 selected = null;
@@ -281,7 +280,7 @@ public final class YouTubeAudioDownloader implements ImportWorkflow.Downloader {
         if (title.length() > 140) title = title.substring(0, 140);
         if (title.isBlank()) title = "Audio";
         return title + " [" + url.substring(url.lastIndexOf('=') + 1) + "] ["
-                + ImportIds.metadataSignature(track) + "]." + format.extension();
+                + StableIds.metadataSignature(track) + "]." + format.extension();
     }
 
     @Override public synchronized boolean quarantineInvalidSource() throws Exception {

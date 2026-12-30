@@ -1,14 +1,14 @@
-package com.audiopile.core.store;
+package com.audiopile.core.importing;
 
-import com.audiopile.core.importing.Cancellation;
-import com.audiopile.core.importing.DownloadRetryHandler;
-import com.audiopile.core.importing.ImportIds;
-import com.audiopile.core.importing.PlaylistImporter;
+import com.audiopile.core.interfaces.Cancellation;
+import com.audiopile.core.model.StableIds;
 import com.audiopile.core.model.PlaylistLink;
 import com.audiopile.core.model.ProviderPlaylist;
 import com.audiopile.core.model.ProviderTrack;
 import com.audiopile.core.model.StoredPlaylist;
 import com.audiopile.core.model.StoredTrack;
+import com.audiopile.core.store.PlaylistStore;
+import com.audiopile.core.store.TrackBlacklist;
 import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -128,7 +128,7 @@ public final class RemoteStoreRefresh {
     }
 
     private static String newKey(String url, ProviderTrack track, int occurrence, Set<String> keys) {
-        String base = ImportIds.hash(url + "\n" + track.identity()) + ":" + occurrence;
+        String base = StableIds.hash(url + "\n" + track.identity()) + ":" + occurrence;
         String key = base;
         int suffix = 0;
         while (!keys.add(key)) key = base + ":" + ++suffix;

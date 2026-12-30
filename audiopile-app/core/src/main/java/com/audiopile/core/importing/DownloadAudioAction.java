@@ -1,5 +1,7 @@
 package com.audiopile.core.importing;
 
+import com.audiopile.core.interfaces.Cancellation;
+
 import com.audiopile.core.model.ProviderTrack;
 import com.audiopile.core.model.StoredTrack;
 import com.audiopile.core.store.PlaylistStore;

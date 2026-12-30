@@ -1,6 +1,6 @@
 package com.audiopile.core.importing.providers.amazon;
 
-import com.audiopile.core.importing.Cancellation;
+import com.audiopile.core.interfaces.Cancellation;
 import com.audiopile.core.importing.ImportFailure;
 import com.audiopile.core.importing.ProviderPlaylistImporter;
 import com.audiopile.core.interfaces.BrowserSession;

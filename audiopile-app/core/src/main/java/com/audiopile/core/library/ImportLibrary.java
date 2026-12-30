@@ -1,6 +1,6 @@
 package com.audiopile.core.library;
 
-import com.audiopile.core.importing.Cancellation;
+import com.audiopile.core.interfaces.Cancellation;
 import com.audiopile.core.importing.DownloadRetryHandler;
 import com.audiopile.core.importing.ImportMetrics;
 import com.audiopile.core.importing.ImportWorkflow;

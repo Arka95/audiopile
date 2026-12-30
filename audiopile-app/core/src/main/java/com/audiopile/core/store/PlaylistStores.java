@@ -1,6 +1,6 @@
 package com.audiopile.core.store;
 
-import com.audiopile.core.importing.ImportIds;
+import com.audiopile.core.model.StableIds;
 import com.audiopile.core.interfaces.LibraryRoot;
 import com.audiopile.core.interfaces.StateStore;
 import com.audiopile.core.interfaces.TextFiles;
@@ -68,7 +68,7 @@ public final class PlaylistStores {
 
     // The "catalog-" prefix is a saved name: existing Android installs keep their database under it.
     static SqlitePlaylistStore sqlite(StoreHost host) throws IOException {
-        String name = "catalog-" + ImportIds.hash(host.root().id()).substring(0, 20) + ".sqlite";
+        String name = "catalog-" + StableIds.hash(host.root().id()).substring(0, 20) + ".sqlite";
         return new SqlitePlaylistStore(host.databases().open(name));
     }
 

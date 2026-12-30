@@ -1,9 +1,12 @@
 package com.audiopile.core.importing;
 
+import com.audiopile.core.interfaces.Cancellation;
+
 import com.audiopile.core.importing.providers.amazon.AmazonLinks;
 import com.audiopile.core.importing.providers.spotify.SpotifyPlaylistImporter;
 import com.audiopile.core.importing.providers.spotify.SpotifyPlaylistImporterTest;
 import com.audiopile.core.importing.providers.youtube.YouTubePlaylistImporter;
+import com.audiopile.core.downloader.NewPipePlaylistMetadataTest;
 import com.audiopile.core.importing.providers.youtube.YouTubePlaylistImporterTest;
 import com.audiopile.core.interfaces.TextFiles;
 import com.audiopile.core.model.PlaylistEntry;
@@ -164,8 +167,8 @@ public class ImportWorkflowTest {
         String sourceUrl = YouTubePlaylistImporterTest.URL;
         try (PlaylistStore store = new CsvPlaylistStore(new MemoryFiles())) {
             ProviderPlaylistImporter importer = new YouTubePlaylistImporter((playlist, stop) ->
-                    YouTubePlaylistImporterTest.page(playlist, 5,
-                            YouTubePlaylistImporterTest.video(YouTubePlaylistImporterTest.FIRST)));
+                    NewPipePlaylistMetadataTest.page(playlist, 5,
+                            NewPipePlaylistMetadataTest.video(YouTubePlaylistImporterTest.FIRST)));
             FakeLibrary library = new FakeLibrary();
             FakeDownloader downloader = new FakeDownloader();
             ImportWorkflow workflow = new ImportWorkflow(store, new PlaylistImporterRegistry(List.of(importer)),

@@ -1,7 +1,7 @@
 package com.audiopile.core;
 
 import com.audiopile.core.downloader.YouTubeAudioDownloader;
-import com.audiopile.core.importing.Cancellation;
+import com.audiopile.core.interfaces.Cancellation;
 import com.audiopile.core.importing.DownloadRetryHandler;
 import com.audiopile.core.importing.HttpPlaylistPageReader;
 import com.audiopile.core.importing.ImportFailure;

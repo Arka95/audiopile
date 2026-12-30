@@ -1,6 +1,6 @@
 package com.audiopile.core.store;
 
-import com.audiopile.core.importing.ImportIds;
+import com.audiopile.core.model.StableIds;
 import com.audiopile.core.interfaces.TextFiles;
 import com.audiopile.core.model.ProviderTrack;
 import com.audiopile.core.model.StoredPlaylist;
@@ -36,7 +36,7 @@ public final class CsvPlaylistStore implements PlaylistStore {
             String identity = row.getOrDefault("playlist_url", "") + "\n"
                     + row.getOrDefault("song_id", "") + "\n" + row.getOrDefault("song_title", "");
             int occurrence = occurrences.merge(identity, 1, Integer::sum);
-            StoredTrack track = StoreColumns.track(row, ImportIds.hash(identity) + ":" + occurrence);
+            StoredTrack track = StoreColumns.track(row, StableIds.hash(identity) + ":" + occurrence);
             if (track.playlistUrl().isBlank() || tracks.containsKey(track.key())) {
                 throw new IOException("CSV track attribution is missing or duplicated.");
             }

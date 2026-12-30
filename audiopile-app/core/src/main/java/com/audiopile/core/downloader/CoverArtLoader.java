@@ -1,9 +1,9 @@
 package com.audiopile.core.downloader;
 
 import com.audiopile.core.image.CoverArtResizer;
-import com.audiopile.core.importing.Cancellation;
+import com.audiopile.core.interfaces.Cancellation;
 import com.audiopile.core.importing.DownloadRetryHandler;
-import com.audiopile.core.importing.ImportIds;
+import com.audiopile.core.model.StableIds;
 import com.audiopile.core.model.ProviderTrack;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -41,7 +41,7 @@ final class CoverArtLoader implements AutoCloseable {
 
         byte[] get(String key, DownloadRetryHandler.Operation<byte[]> operation,
                 Cancellation check) throws Exception {
-            String name = ImportIds.hash(key);
+            String name = StableIds.hash(key);
             File entry;
             synchronized (this) {
                 while (inFlight.contains(name)) {
