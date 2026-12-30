@@ -16,6 +16,7 @@ import com.audiopile.app.R;
 import com.audiopile.app.data.storage.LibraryLocation;
 import com.audiopile.app.data.storage.LibraryPreferences;
 import com.audiopile.app.databinding.ActivitySettingsBinding;
+import com.audiopile.core.DeveloperOptions;
 import com.audiopile.core.importing.DownloadBatches;
 import com.audiopile.core.model.AudioFormat;
 import com.audiopile.core.model.AudioSettings;
@@ -50,6 +51,7 @@ public final class SettingsActivity extends AppCompatActivity {
         binding.parallelButton.setOnClickListener(view -> chooseParallelDownloads());
         configureAudioSettings();
         configureRecommendationSettings();
+        configureDeveloperOptions();
         WorkManager.getInstance(this).getWorkInfosByTagLiveData(ImportJobs.TAG).observe(this, work -> {
             jobsLoaded = true;
             unfinishedJobs = work.stream().anyMatch(job -> !job.getState().isFinished());
@@ -79,6 +81,9 @@ public final class SettingsActivity extends AppCompatActivity {
                 NumberFormat.getIntegerInstance().format(recommendations.trackCount()));
         ViewCompat.setStateDescription(binding.recommendationCountButton,
                 binding.recommendationCountButton.getText());
+        DeveloperOptions developer = preferences.getDeveloperOptions();
+        binding.developerDatabaseStagingSwitch.setChecked(developer.databaseStaging());
+        binding.developerRecordPerformanceSwitch.setChecked(developer.recordPerformance());
         binding.configurationStatus.setVisibility(unfinishedJobs ? View.VISIBLE : View.GONE);
     }
 
@@ -177,6 +182,22 @@ public final class SettingsActivity extends AppCompatActivity {
                                 dialog.dismiss();
                                 render();
                             }).setNegativeButton(android.R.string.cancel, null).show();
+        });
+    }
+
+    /** Binds the two Developer option switches; each persists only when its value changes, for the next Sync. */
+    private void configureDeveloperOptions() {
+        binding.developerDatabaseStagingSwitch.setOnCheckedChangeListener((button, enabled) -> {
+            DeveloperOptions current = preferences.getDeveloperOptions();
+            if (current.databaseStaging() != enabled) {
+                preferences.setDeveloperOptions(new DeveloperOptions(enabled, current.recordPerformance()));
+            }
+        });
+        binding.developerRecordPerformanceSwitch.setOnCheckedChangeListener((button, enabled) -> {
+            DeveloperOptions current = preferences.getDeveloperOptions();
+            if (current.recordPerformance() != enabled) {
+                preferences.setDeveloperOptions(new DeveloperOptions(current.databaseStaging(), enabled));
+            }
         });
     }
 
