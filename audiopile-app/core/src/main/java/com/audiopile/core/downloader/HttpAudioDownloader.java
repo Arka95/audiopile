@@ -13,8 +13,14 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.IntConsumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-/** Downloads one direct source stream with validated range resume and owned-connection cancellation. */
+/**
+ * Downloads one direct Audio stream over HTTPS into a local file in 10 MiB range requests.
+ * Responsible for validating every range response (Content-Range must start at the requested offset and the total must stay
+ * constant), resuming a partial file for the same URL, mapping HTTP statuses to {@link ImportFailure} codes, and aborting
+ * promptly when cancelled by disconnecting the connection it owns.
+ */
 final class HttpAudioDownloader implements AutoCloseable {
+    /** Opens (but does not connect) a connection for a URL; replaceable so tests can serve canned responses. */
     interface IConnections { HttpURLConnection open(String url) throws IOException; }
     private static final long CHUNK_BYTES = 10L * 1024 * 1024;
     private static final Pattern RANGE = Pattern.compile("bytes (\\d+)-(\\d+)/(\\d+)");
@@ -23,6 +29,7 @@ final class HttpAudioDownloader implements AutoCloseable {
     private final AtomicBoolean cancelled = new AtomicBoolean();
     private volatile HttpURLConnection active;
     private String previousUrl = "";
+    // total is the full resource length (-1 if unknown); end is the exclusive end offset of this response body.
     private record ResponseLength(long total, long end) {}
 
     /** The production connection opener: a plain {@link HttpURLConnection} for the URL. */
@@ -30,6 +37,7 @@ final class HttpAudioDownloader implements AutoCloseable {
         return (HttpURLConnection) URI.create(url).toURL().openConnection();
     }
 
+    /** Bind the downloader to its connection factory and the job's cancellation check. */
     HttpAudioDownloader(IConnections connections, ICancellation stop) {
         this.connections = connections;
         this.stop = stop;
@@ -85,6 +93,11 @@ final class HttpAudioDownloader implements AutoCloseable {
         }
     }
 
+    /**
+     * Append one response body to the file (truncating when offset is 0), reporting progress capped at 99 so the caller owns 100.
+     * The file is fsynced before returning so a later resume sees the bytes; read errors become transient failures
+     * unless the job was cancelled, in which case the cancellation wins. Returns the new total byte count in the file.
+     */
     private long transfer(HttpURLConnection connection, File file, long offset, long total,
             IntConsumer progress) throws Exception {
         InputStream response;
@@ -112,6 +125,11 @@ final class HttpAudioDownloader implements AutoCloseable {
         }
     }
 
+    /**
+     * Validate a response status and derive its length. A 200 means the server ignored the range and sent the whole resource;
+     * a 206 must carry a Content-Range starting at the requested offset, ending within the requested range and below the total,
+     * with a matching Content-Length. Other statuses are mapped to the matching failure code.
+     */
     private static ResponseLength responseLength(HttpURLConnection connection, int status, long offset,
             long requestedEnd) throws ImportFailure {
         if (status == HttpURLConnection.HTTP_OK) {
@@ -142,15 +160,18 @@ final class HttpAudioDownloader implements AutoCloseable {
         throw new ImportFailure(code, status, "The audio request failed: " + code.value() + ".");
     }
 
+    /** The retryable failure used for any network interruption mid-transfer, so the retry handler can resume the file. */
     private static ImportFailure transientFailure() {
         return new ImportFailure(ImportFailure.Code.TRANSIENT, -1, "The audio transfer was interrupted.");
     }
 
+    /** Throw InterruptedException if this downloader was closed or the thread interrupted, then defer to the job's cancellation check. */
     private void check() throws InterruptedException {
         if (cancelled.get() || Thread.currentThread().isInterrupted()) throw new InterruptedException();
         stop.check();
     }
 
+    /** Cancel the downloader and disconnect the in-flight connection so a blocked read or response wait aborts at once. */
     @Override public void close() {
         cancelled.set(true);
         HttpURLConnection connection = active;

@@ -8,14 +8,21 @@ import java.nio.file.Path;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 
-/** Keeps each named playlist database as a SQLite file in one directory. */
+/**
+ * Command-line implementation of {@link IStoreDatabases}: one SQLite file per database name in a single directory.
+ *
+ * <p>Responsible only for opening files (creating the directory and an empty database when missing); each
+ * call returns a new connection that the caller closes.
+ */
 final class JdbcStoreDatabases implements IStoreDatabases {
     private final Path directory;
 
+    /** Remembers the directory; it is created lazily on the first {@link #open}. */
     JdbcStoreDatabases(Path directory) {
         this.directory = directory;
     }
 
+    /** Ensures the directory exists, then connects to {@code <directory>/<name>}, which SQLite creates empty if absent; driver errors become {@link IOException}. */
     @Override public ISqlDatabase open(String name) throws IOException {
         Files.createDirectories(directory);
         try {

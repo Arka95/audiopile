@@ -4,8 +4,12 @@ import java.io.IOException;
 import java.util.Arrays;
 /** Decodes baseline and extended-sequential Huffman JPEGs: 8-bit grayscale or YCbCr/RGB, any subsampling,
  * restart intervals, single interleaved scan. Progressive, arithmetic-coded and CMYK files are rejected.
+ * It walks the marker segments, collects the frame, quantization and Huffman tables, then entropy-decodes the
+ * scan block by block (Huffman, dequantize, inverse DCT) into per-component planes and converts them to RGB.
+ * Every malformed or truncated input fails with an {@link IOException}; instances are single-use.
  */
 final class JpegDecoder {
+    // Marker codes: the byte that follows 0xFF in a marker.
     private static final int EOI = 0xD9;
     private static final int SOS = 0xDA;
     private static final int DQT = 0xDB;
@@ -18,15 +22,18 @@ final class JpegDecoder {
 
     private final byte[] data;
     private int position;
+    // Up to four tables per kind, indexed by the id declared in the stream.
     private final int[][] quantization = new int[4][];
     private final HuffmanTable[] dcTables = new HuffmanTable[4];
     private final HuffmanTable[] acTables = new HuffmanTable[4];
     private Frame frame;
     private int restartInterval;
     private boolean adobeRgb;
+    // Entropy bit reader state: current byte and how many of its bits are still unread.
     private int bitBuffer;
     private int bitCount;
 
+    /** One color channel: its sampling factors, table selectors and the decoded sample plane (padded to whole MCUs). */
     private static final class Component {
         final int id;
         final int horizontal;
@@ -45,15 +52,21 @@ final class JpegDecoder {
         }
     }
 
+    /** Validated frame header: image size, components, the largest sampling factors and the MCU grid dimensions. */
     private record Frame(int width, int height, Component[] components, int maxHorizontal, int maxVertical,
             int mcusAcross, int mcusDown) {}
 
     private JpegDecoder(byte[] data) { this.data = data; }
 
+    /** Decodes a complete JPEG file with a fresh single-use decoder; throws {@link IOException} if it is invalid or unsupported. */
     static RasterImage decode(byte[] data) throws IOException {
         return new JpegDecoder(data).run();
     }
 
+    /** Checks the SOI signature (FF D8), then dispatches marker segments in file order until the first SOS, whose
+     * scan is decoded. SOFn markers other than baseline/extended (progressive, lossless, arithmetic) are rejected;
+     * all other unknown segments (APPn, COM, ...) are skipped by their length.
+     */
     private RasterImage run() throws IOException {
         if (data.length < 4 || u8(0) != 0xFF || u8(1) != 0xD8) throw new IOException("The image is not a JPEG.");
         position = 2;
@@ -68,6 +81,7 @@ final class JpegDecoder {
                 case APP_ADOBE -> readAdobe();
                 case SOS -> { return decodeScan(); }
                 default -> {
+                    // C0-CF are frame markers except C4 (DHT), C8 (reserved) and CC (arithmetic conditioning).
                     if (marker >= 0xC0 && marker <= 0xCF && marker != DHT && marker != 0xC8 && marker != 0xCC) {
                         throw new IOException("This JPEG encoding is not supported.");
                     }
@@ -77,6 +91,10 @@ final class JpegDecoder {
         }
     }
 
+    /** Parses a SOF payload: precision (must be 8), height, width, then per component id, sampling factors
+     * (high nibble horizontal, low vertical) and quantization table id. Allocates one plane per component sized to
+     * whole MCUs, after the dimensions pass the {@link RasterImage} size limits, so a hostile header cannot force a huge allocation.
+     */
     private void readFrame() throws IOException {
         int end = segmentEnd();
         int precision = u8(position);
@@ -111,6 +129,10 @@ final class JpegDecoder {
         position = end;
     }
 
+    /** Parses a DQT segment, which may hold several tables: each starts with a byte whose high nibble is the
+     * precision (0 = 8-bit, otherwise 16-bit) and low nibble the table id, followed by 64 values in zigzag order.
+     * Values are stored in that zigzag order, matching the index {@code k} used when dequantizing.
+     */
     private void readQuantization() throws IOException {
         int end = segmentEnd();
         while (position < end) {
@@ -128,6 +150,10 @@ final class JpegDecoder {
         position = end;
     }
 
+    /** Parses a DHT segment, possibly several tables: a class/id byte (high nibble 0 = DC, else AC), 16 counts of
+     * codes per length, then that many symbols. The total is capped at 256 and checked against the segment end
+     * before any symbol is read.
+     */
     private void readHuffman() throws IOException {
         int end = segmentEnd();
         while (position < end) {
@@ -147,12 +173,16 @@ final class JpegDecoder {
         position = end;
     }
 
+    /** Reads the DRI value: the number of MCUs between restart markers (0 disables restarts). */
     private void readRestartInterval() throws IOException {
         int end = segmentEnd();
         restartInterval = u16(position);
         position = end;
     }
 
+    /** Inspects an APP14 "Adobe" segment: the transform byte at payload offset 11 (after the 5-byte tag, version
+     * and two flag words) is 0 when the three components are stored as plain RGB rather than YCbCr. Other APP14 data is ignored.
+     */
     private void readAdobe() throws IOException {
         int end = segmentEnd();
         if (end - position >= 12 && u8(position) == 'A' && u8(position + 1) == 'd' && u8(position + 2) == 'o') {
@@ -161,6 +191,10 @@ final class JpegDecoder {
         position = end;
     }
 
+    /** Parses the SOS header (component count, then per component its id and DC/AC table nibbles), verifies the scan
+     * covers all frame components and that every referenced table was defined, then decodes the entropy data
+     * that follows and converts it to RGB. Only a single interleaved scan is supported.
+     */
     private RasterImage decodeScan() throws IOException {
         if (frame == null) throw new IOException("The JPEG scan has no frame.");
         int end = segmentEnd();
@@ -183,6 +217,7 @@ final class JpegDecoder {
         return toRaster();
     }
 
+    /** Finds the frame component with the given id; an id the scan names but the frame never declared is an error. */
     private Component component(int id) throws IOException {
         for (Component component : frame.components()) {
             if (component.id == id) return component;
@@ -190,6 +225,10 @@ final class JpegDecoder {
         throw new IOException("The JPEG scan refers to an unknown component.");
     }
 
+    /** Walks the MCUs in raster order; inside each MCU the components are interleaved, each contributing
+     * {@code horizontal x vertical} 8x8 blocks. At every restart interval it resynchronizes to the RSTn marker
+     * and resets the DC predictors; each decoded block is inverse-DCT'd and written into its component plane.
+     */
     private void decodeBlocks() throws IOException {
         int[] previousDc = new int[frame.components().length];
         int total = frame.mcusAcross() * frame.mcusDown();
@@ -215,7 +254,11 @@ final class JpegDecoder {
         }
     }
 
-    /** Read one block's coefficients, dequantized and placed in natural order; returns the new DC predictor. */
+    /** Reads one block's coefficients, dequantized and placed in natural order; returns the new DC predictor.
+     * DC is a Huffman-coded size category plus that many difference bits added to the previous DC. AC symbols
+     * are {@code run << 4 | size}: 0x00 ends the block, 0xF0 skips 16 zeros, otherwise skip {@code run}
+     * zigzag positions and read one value. Overruns past index 63 are rejected.
+     */
     private int readBlock(Component component, int previousDc, double[] coefficients) throws IOException {
         int[] table = quantization[component.quantizationId];
         int size = decodeSymbol(dcTables[component.dcTable]);
@@ -240,6 +283,9 @@ final class JpegDecoder {
         return dc;
     }
 
+    /** Writes an 8x8 block of inverse-DCT output into the component plane at (left, top): adds the +128 level shift
+     * that the encoder removed, rounds, and clamps to 0..255 because quantization error can overshoot.
+     */
     private void store(Component component, double[] samples, int left, int top) {
         for (int y = 0; y < BLOCK; y++) {
             for (int x = 0; x < BLOCK; x++) {
@@ -249,6 +295,9 @@ final class JpegDecoder {
         }
     }
 
+    /** Builds the RGB picture from the component planes: one component is gray, three components flagged Adobe-RGB
+     * are copied as-is, otherwise they are YCbCr converted with the JFIF full-range equations (Cb/Cr centered on 128).
+     */
     private RasterImage toRaster() throws IOException {
         RasterImage image = new RasterImage(frame.width(), frame.height());
         Component[] components = frame.components();
@@ -270,20 +319,32 @@ final class JpegDecoder {
         return image;
     }
 
+    /** Returns the component's sample covering image pixel (x, y); subsampled planes are upsampled by nearest neighbour
+     * (integer scaling by the component's factor relative to the maximum factor).
+     */
     private int sample(Component component, int x, int y) {
         int px = x * component.horizontal / frame.maxHorizontal();
         int py = y * component.vertical / frame.maxVertical();
         return component.plane[py * component.stride + px] & 0xFF;
     }
 
+    /** Rounds a color value to the nearest integer limited to the 0..255 byte range. */
     private static int clamp(double value) { return (int) Math.max(0, Math.min(255, Math.round(value))); }
 
+    /** T.81 EXTEND: turns a {@code bits}-wide raw value into a signed number; values whose top bit is 0
+     * are negative (value - 2^bits + 1), so e.g. 3 bits 000..011 map to -7..-4 and 100..111 stay 4..7.
+     */
     private static int extend(int value, int bits) {
         return value < 1 << (bits - 1) ? value - (1 << bits) + 1 : value;
     }
 
+    /** Integer division rounding up, used to count the MCUs needed to cover a partial edge block. */
     private static int ceilDiv(int value, int divisor) { return (value + divisor - 1) / divisor; }
 
+    /** Canonical Huffman decode: appends bits one at a time, and at each length checks whether the code falls in that
+     * length's range (maxCode); the symbol index is the length's first index plus the offset from its minCode.
+     * Codes longer than 16 bits or pointing outside the symbol list are invalid data.
+     */
     private int decodeSymbol(HuffmanTable table) throws IOException {
         int code = 0;
         for (int length = 1; length <= 16; length++) {
@@ -297,12 +358,14 @@ final class JpegDecoder {
         throw new IOException("The JPEG data is invalid.");
     }
 
+    /** Reads {@code count} bits most-significant first into an unsigned value. */
     private int readBits(int count) throws IOException {
         int value = 0;
         for (int index = 0; index < count; index++) value = value << 1 | readBit();
         return value;
     }
 
+    /** Returns the next bit (MSB first), refilling the 8-bit buffer from the entropy-coded data when it is empty. */
     private int readBit() throws IOException {
         if (bitCount == 0) {
             bitBuffer = nextEntropyByte();
@@ -312,6 +375,9 @@ final class JpegDecoder {
         return bitBuffer >> bitCount & 1;
     }
 
+    /** Returns the next entropy-coded byte, undoing byte stuffing: a data 0xFF is stored as FF 00, so a 0x00 after
+     * 0xFF is dropped, while any other marker inside the data means the scan ended early.
+     */
     private int nextEntropyByte() throws IOException {
         if (position >= data.length) throw truncated();
         int value = u8(position++);
@@ -323,6 +389,9 @@ final class JpegDecoder {
         return value;
     }
 
+    /** Discards the partly read byte and scans forward for the next restart marker (FF D0..D7), consuming it;
+     * fails as truncated if none exists. Restart markers byte-align the stream so decoding can resume cleanly.
+     */
     private void skipToRestart() throws IOException {
         bitCount = 0;
         for (; position + 1 < data.length; position++) {
@@ -334,6 +403,9 @@ final class JpegDecoder {
         throw truncated();
     }
 
+    /** Advances to the next marker: skips stray bytes up to an 0xFF, then any 0xFF fill bytes, and returns the marker
+     * code that follows, leaving {@code position} after it. Running out of data is a truncation error.
+     */
     private int nextMarker() throws IOException {
         while (position < data.length && u8(position) != 0xFF) position++;
         while (position < data.length && u8(position) == 0xFF) position++;
@@ -341,7 +413,9 @@ final class JpegDecoder {
         return u8(position++);
     }
 
-    /** Position just past the current segment; leaves {@code position} at the segment payload. */
+    /** Reads the 2-byte big-endian segment length (which includes its own two bytes), validates it against the data
+     * size, and returns the offset just past the segment; leaves {@code position} at the segment payload.
+     */
     private int segmentEnd() throws IOException {
         if (position + 2 > data.length) throw truncated();
         int length = u16(position);
@@ -351,15 +425,19 @@ final class JpegDecoder {
         return end;
     }
 
+    /** Jumps over a segment this decoder does not need, using its declared length. */
     private void skipSegment() throws IOException { position = segmentEnd(); }
 
+    /** Bounds-checked unsigned byte read at an absolute offset; every parse goes through it so truncated input becomes an IOException. */
     private int u8(int at) throws IOException {
         if (at < 0 || at >= data.length) throw truncated();
         return data[at] & 0xFF;
     }
 
+    /** Bounds-checked big-endian unsigned 16-bit read (JPEG's byte order). */
     private int u16(int at) throws IOException { return u8(at) << 8 | u8(at + 1); }
 
+    /** Creates the shared error for input that ends inside a segment or the scan. */
     private static IOException truncated() { return new IOException("The JPEG data is truncated."); }
 
     /** Canonical Huffman decoding tables built from per-length code counts (T.81 section F.2.2.3). */
@@ -369,6 +447,9 @@ final class JpegDecoder {
         final int[] firstIndex = new int[17];
         final int[] symbols;
 
+        /** Assigns canonical codes length by length: per length, records the first symbol index, the smallest code
+         * and the largest code (-1 when that length has none); the code value then doubles for the next length.
+         */
         HuffmanTable(int[] counts, int[] symbols) {
             this.symbols = symbols;
             int code = 0;

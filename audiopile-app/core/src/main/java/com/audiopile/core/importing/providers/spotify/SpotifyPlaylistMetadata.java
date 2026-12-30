@@ -14,7 +14,13 @@ import java.util.regex.Pattern;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
-/** Pure Spotify public-page adapter retaining ordered occurrences and explicit completeness. */
+/**
+ * Pure parser for Spotify public playlist pages, with no network access. It reads the Base64
+ * encoded JSON in the {@code <script id="initialState">} element of the playlist page and the
+ * {@code <script id="__NEXT_DATA__">} JSON of the embed page, and returns ordered Track entries
+ * (including repeated occurrences) as a {@link ProviderPlaylist} with an explicit completeness
+ * flag and expected total. Unreadable data raises an {@link ImportFailure}.
+ */
 public final class SpotifyPlaylistMetadata {
     private static final Pattern SCRIPT = Pattern.compile(
             "<script\\b([^>]*)>(.*?)</script\\s*>", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
@@ -31,6 +37,7 @@ public final class SpotifyPlaylistMetadata {
             JSONObject state = new JSONObject(new String(Base64.getDecoder().decode(
                     script(html, "initialState").strip()), StandardCharsets.UTF_8));
             JSONObject entities = state.getJSONObject("entities").getJSONObject("items");
+            // Entities are keyed by Spotify URI; the requested playlist must be present and self-identify.
             JSONObject playlist = entities.optJSONObject(SpotifyLinks.playlistUri(normalized));
             if (playlist == null) {
                 throw ImportFailure.sourceUnavailable("The Spotify playlist metadata is unavailable.");
@@ -49,6 +56,7 @@ public final class SpotifyPlaylistMetadata {
                 tracks.add(track(items.getJSONObject(index), index + 1));
             }
             JSONObject paging = content.optJSONObject("pagingInfo");
+            // A non-null nextOffset means Spotify truncated the list, so the result is not complete.
             boolean more = paging != null && !paging.isNull("nextOffset");
             return new ProviderPlaylist(normalized, playlist.getString("name"), tracks,
                     tracks.size() == total && !more, total, coverArt(playlist));
@@ -69,6 +77,7 @@ public final class SpotifyPlaylistMetadata {
                 throw new IllegalArgumentException("The Spotify embed belongs to a different playlist.");
             }
             JSONArray items = entity.getJSONArray("trackList");
+            // The embed list must extend the preview: same order for the shared prefix, never beyond the known total.
             if (items.length() < preview.tracks().size() || items.length() > preview.expectedCount()) {
                 throw ImportFailure.sourceUnavailable("The Spotify embed has an inconsistent track count.");
             }
@@ -101,6 +110,12 @@ public final class SpotifyPlaylistMetadata {
         }
     }
 
+    /**
+     * Adapts one playlist item into a {@link ProviderTrack}, accepting two page layouts.
+     * The newer layout nests data under {@code itemV3.data.identityTrait} (duration in seconds);
+     * the older one under {@code itemV2.data} (duration in milliseconds, possibly absent and then -1).
+     * Missing mandatory fields raise {@link JSONException}.
+     */
     private static ProviderTrack track(JSONObject item, int position) throws JSONException {
         JSONObject wrapper = item.optJSONObject("itemV3");
         if (wrapper != null) {
@@ -145,6 +160,7 @@ public final class SpotifyPlaylistMetadata {
                 String url = entry.optString("url");
                 if (url.isBlank()) url = coverArt(entry);
                 int width = Math.max(0, entry.optInt("width", 0));
+                // Lower rank wins: widths >= 256 rank by width (smallest adequate); narrower ones rank after, widest first.
                 int rank = width >= 256 ? width : 1_000_000 - Math.min(width, 999_999);
                 if (!url.isBlank() && rank < score) {
                     selected = url;
@@ -156,6 +172,11 @@ public final class SpotifyPlaylistMetadata {
         return "";
     }
 
+    /**
+     * Joins contributor names into a comma-separated artist string, skipping blank names.
+     * With {@code profiles} true each entry keeps its name under a {@code profile} object (old
+     * layout); otherwise the name is directly on the entry (new layout).
+     */
     private static String artists(JSONArray entries, boolean profiles) throws JSONException {
         List<String> names = new ArrayList<>();
         for (int index = 0; index < entries.length(); index++) {
@@ -167,6 +188,11 @@ public final class SpotifyPlaylistMetadata {
         return String.join(", ", names);
     }
 
+    /**
+     * Builds a {@link ProviderTrack} from already extracted fields after validating them.
+     * Blank title or artist, or a duration below -1 (-1 means unknown), is rejected with
+     * {@link IllegalArgumentException}; the id and source URL derive from the {@code spotify:track:} URI.
+     */
     private static ProviderTrack adapt(String uri, String title, String artist, String album,
             int position, long duration) {
         if (title.isBlank() || artist.isBlank() || duration < -1) {
@@ -176,10 +202,18 @@ public final class SpotifyPlaylistMetadata {
                 position, duration, SpotifyLinks.trackUrl(uri));
     }
 
+    /**
+     * Converts milliseconds to whole seconds, truncating, and keeps negative (unknown) as -1.
+     */
     private static long seconds(long millis) {
         return millis < 0 ? -1 : millis / 1000;
     }
 
+    /**
+     * Returns the body of the {@code <script>} element whose {@code id} attribute equals the given id.
+     * Scans all script tags with a case-insensitive regex; fails with a source-unavailable
+     * {@link ImportFailure} when no such element exists.
+     */
     private static String script(String html, String id) throws ImportFailure {
         Pattern attribute = Pattern.compile("\\bid\\s*=\\s*(['\"])" + Pattern.quote(id) + "\\1",
                 Pattern.CASE_INSENSITIVE);

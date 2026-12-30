@@ -15,8 +15,13 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
-/** Copies a movie box while dropping fragment declarations and replacing the sample indexes. */
+/**
+ * Copies a movie (moov) box while dropping fragment declarations (mvex) and replacing the sample indexes
+ * (stts, stsc, stsz, stco) with ones describing the single rebuilt mdat chunk. Descriptive boxes such as stsd
+ * and any unrelated child are copied verbatim, so codec configuration and metadata are preserved.
+ */
 final class MovieRewriter {
+    /** Maps one child box to its replacement bytes, or null to drop it. */
     @FunctionalInterface
     private interface IChildRewrite {
         byte[] apply(Box child) throws IOException;
@@ -28,6 +33,10 @@ final class MovieRewriter {
     private final long mediaDuration;
     private final long movieDuration;
 
+    /**
+     * Capture the source bytes, the flat sample list, the absolute offset of the first sample in the new file, and the
+     * media/movie durations (in their own timescales) that replace the zero or missing durations of a fragmented file.
+     */
     MovieRewriter(ByteBuffer source, List<Sample> samples, long chunkOffset, long mediaDuration,
             long movieDuration) {
         this.source = source;
@@ -37,6 +46,10 @@ final class MovieRewriter {
         this.movieDuration = movieDuration;
     }
 
+    /**
+     * Rebuild the moov box: drop mvex (the file is no longer fragmented), patch the movie duration in mvhd, rewrite the
+     * track, and copy everything else untouched.
+     */
     byte[] movie(Box moov) throws IOException {
         return container(moov, child -> switch (child.type()) {
             case "mvex" -> null;
@@ -46,6 +59,7 @@ final class MovieRewriter {
         });
     }
 
+    /** Rebuild a trak: patch the tkhd duration (20 bytes after the version byte in version 0), fix the edit list, and rewrite mdia. */
     private byte[] track(Box trak) throws IOException {
         return container(trak, child -> switch (child.type()) {
             case "tkhd" -> withDuration(child, 20, movieDuration);
@@ -55,6 +69,7 @@ final class MovieRewriter {
         });
     }
 
+    /** Rebuild an mdia: patch the media duration in mdhd (media timescale) and rewrite only the stbl inside minf. */
     private byte[] media(Box mdia) throws IOException {
         return container(mdia, child -> switch (child.type()) {
             case "mdhd" -> withDuration(child, 16, mediaDuration);
@@ -63,13 +78,17 @@ final class MovieRewriter {
         });
     }
 
-    /** Keep only the sample description and add the indexes for the single rebuilt chunk. */
+    /**
+     * Keep only the sample description and add the indexes for the single rebuilt chunk. The fragmented source has empty
+     * tables, so stsc maps all samples to chunk 1 and stco holds the one absolute offset of the new mdat payload.
+     */
     private byte[] sampleTable(Box stbl) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         for (Box child : boxes(source, stbl.payload(), stbl.end())) {
             if (child.type().equals("stsd")) out.write(raw(child));
         }
         out.write(timeToSample());
+        // stsc: version/flags, one entry: first chunk 1, all samples in that chunk, sample description 1.
         out.write(box("stsc", ints(0, 1, 1, samples.size(), 1)));
         out.write(sampleSizes());
         out.write(box("stco", ints(0, 1, (int) chunkOffset)));
@@ -93,6 +112,10 @@ final class MovieRewriter {
         return box("stts", ints(values));
     }
 
+    /**
+     * Build the stsz box with one 4-byte size per sample: version/flags 0, sample_size 0 (meaning "varies per sample"),
+     * the sample count, then the sizes.
+     */
     private byte[] sampleSizes() {
         int[] values = new int[3 + samples.size()];
         values[2] = samples.size();
@@ -105,6 +128,10 @@ final class MovieRewriter {
         return container(edts, child -> child.type().equals("elst") ? editList(child) : raw(child));
     }
 
+    /**
+     * Patch an elst box in a copy: each entry's segment duration is 8 bytes (version 1) or 4 bytes (version 0) followed by
+     * media time and rate, so entries are 20 or 12 bytes. Only zero durations are replaced; the entry count is bounds-checked.
+     */
     private byte[] editList(Box elst) throws IOException {
         byte[] copy = raw(elst);
         ByteBuffer view = ByteBuffer.wrap(copy);
@@ -121,7 +148,9 @@ final class MovieRewriter {
         return copy;
     }
 
-    /** Copy a versioned header box and overwrite its duration field, whose position depends on the version. */
+    /** Copy a versioned header box and overwrite its duration field, whose position depends on the version.
+     * Version 1 headers carry 8-byte creation/modification times, so the duration moves 8 bytes later and is 8 bytes wide.
+     */
     private byte[] withDuration(Box header, int versionZeroOffset, long duration) throws IOException {
         byte[] copy = raw(header);
         int version = copy[header.header()];
@@ -134,6 +163,7 @@ final class MovieRewriter {
         return copy;
     }
 
+    /** Copy the box's exact source bytes, including its header, into a new array that can be patched safely. */
     private byte[] raw(Box box) { return Arrays.copyOfRange(source.array(), box.start(), box.end()); }
 
     /** Rebuild a parent box from its children; a child rewritten to null is dropped. */

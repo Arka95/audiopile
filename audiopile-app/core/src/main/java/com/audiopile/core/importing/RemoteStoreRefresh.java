@@ -17,10 +17,17 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-/** Reconciles provider membership and portable stores without a downloader or local-file effects. */
+/**
+ * Refreshes every stored playlist's membership and metadata from its provider, without downloading
+ * Audio or touching local files. Each playlist is reconciled separately: provider failures are
+ * counted and leave that playlist unchanged, successful snapshots replace the Store rows (keeping
+ * downloaded Audio references), and the Store is exported after each change with rollback on failure.
+ */
 public final class RemoteStoreRefresh {
+    /** Result counts: playlists refreshed, refreshed ones whose provider snapshot was incomplete, and playlists that failed to load. */
     public record Report(int refreshed, int incomplete, int failed) {}
 
+    /** Callback that writes the Store to its portable export after a change. */
     public interface IExport {
         void save(IPlaylistStore store) throws IOException;
     }
@@ -31,6 +38,7 @@ public final class RemoteStoreRefresh {
     private final ICancellation cancellation;
     private final IExport export;
 
+    /** Creates a refresher over the Store; the blacklist filters Tracks and the export is called after each playlist is replaced. */
     public RemoteStoreRefresh(IPlaylistStore store, IPlaylistImporter importer, TrackBlacklist blacklist,
                                 ICancellation cancellation, IExport export) {
         this.store = store;
@@ -40,8 +48,11 @@ public final class RemoteStoreRefresh {
         this.export = export;
     }
 
-    /** Visit the reconciled store once, isolating provider failures from successful snapshots.
-     * Invalid or unavailable provider responses leave that playlist untouched; storage failures stop the run.
+    /**
+     * Visits each stored playlist once: fetches it from the provider, verifies the response is for
+     * the same playlist, then replaces the Store rows. A provider error or mismatched response only
+     * counts as failed and leaves that playlist untouched, while cancellation and storage or export
+     * failures stop the whole run. Returns the refreshed, incomplete and failed counts.
      */
     public Report run() throws Exception {
         int refreshed = 0;
@@ -71,8 +82,11 @@ public final class RemoteStoreRefresh {
         return new Report(refreshed, incomplete, failed);
     }
 
-    /** Commit provider order and metadata, pruning absent occurrences only for complete snapshots.
-     * Export failures restore the prior database/CSV membership so a later union cannot revive stale rows.
+    /**
+     * Replaces one playlist and its Tracks with the reconciled provider snapshot, then exports the
+     * Store. If the export fails, the original playlist and Track rows are restored and exported again
+     * so the Store export and database cannot disagree about membership; the original failure is
+     * rethrown with any recovery failure suppressed.
      */
     private void replace(StoredPlaylist original, ProviderPlaylist remote) throws IOException {
         List<StoredTrack> previous = store.tracks(original.url());
@@ -94,6 +108,13 @@ public final class RemoteStoreRefresh {
         }
     }
 
+    /**
+     * Builds the new Track rows in provider order. Provider Tracks are matched to stored rows by
+     * identity and occurrence (first stored occurrence first), keeping their Audio state and updating
+     * metadata and position; unmatched ones become new pending rows with a collision-free key and
+     * blacklisted ones are skipped. When the snapshot is not verified complete, stored rows missing
+     * from it are kept after the provider's Tracks, so a partial read never deletes Tracks.
+     */
     private List<StoredTrack> reconcile(String url, List<StoredTrack> previous, ProviderPlaylist remote) {
         Map<String, ArrayDeque<StoredTrack>> occurrences = new HashMap<>();
         for (StoredTrack stored : previous) {
@@ -127,6 +148,7 @@ public final class RemoteStoreRefresh {
         return List.copyOf(result);
     }
 
+    /** Derives a stable key from playlist URL, identity and occurrence, appending a numeric suffix until it is unused in {@code keys}. */
     private static String newKey(String url, ProviderTrack track, int occurrence, Set<String> keys) {
         String base = StableIds.hash(url + "\n" + track.identity()) + ":" + occurrence;
         String key = base;
@@ -135,11 +157,16 @@ public final class RemoteStoreRefresh {
         return key;
     }
 
+    /** Copies a Track with a new playlist position, leaving every other field unchanged. */
     private static ProviderTrack position(ProviderTrack track, int position) {
         return new ProviderTrack(track.trackId(), track.title(), track.artist(), track.album(),
                 position, track.durationSeconds(), track.trackUrl(), track.coverArtUrl(), track.playlistCoverArtUrl());
     }
 
+    /**
+     * Applies fresh provider Track data to a stored row while keeping its Audio, status, attempt and
+     * published state. Blank CoverArt URLs from the provider fall back to the stored ones.
+     */
     private static StoredTrack metadata(StoredTrack stored, ProviderTrack track) {
         ProviderTrack coverArt = track.withCoverArt(
                 track.coverArtUrl().isBlank() ? stored.track().coverArtUrl() : track.coverArtUrl(),

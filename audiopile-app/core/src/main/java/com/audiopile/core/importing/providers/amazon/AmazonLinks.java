@@ -5,12 +5,22 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.Locale;
 import java.util.regex.Pattern;
-/** Validate and canonicalize Amazon playlist and page links. */
+/**
+ * Link helper for Amazon Music. It accepts only HTTPS playlist URLs on an Amazon Music host
+ * ({@code /playlists/<id>} or {@code /user-playlists/<id>}, no credentials or port) and returns
+ * the canonical form with a trailing slash, query and fragment removed. It also tells whether any
+ * URL is an Amazon page, which the importer uses to restrict browser navigation.
+ */
 public final class AmazonLinks {
     private static final Pattern PLAYLIST = Pattern.compile("/(?:user-playlists|playlists)/[^/]+/?");
 
     private AmazonLinks() {}
 
+    /**
+     * Validates a shared Amazon Music playlist URL and rebuilds it as {@code https://host/path}.
+     * The host is lower-cased and must pass {@link Provider#isAmazonHost}; anything else raises
+     * {@link IllegalArgumentException}.
+     */
     public static String canonical(String text) {
         try {
             URI uri = new URI(text.strip());
@@ -26,6 +36,10 @@ public final class AmazonLinks {
         }
     }
 
+    /**
+     * Tells whether a URL is an HTTPS page on an Amazon Music host, whatever its path.
+     * Used as the browser navigation allow-list and redirect check; unparsable URLs give false.
+     */
     public static boolean isAmazonPage(String text) {
         try {
             URI uri = new URI(text);

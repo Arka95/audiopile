@@ -11,12 +11,22 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-/** Unions portable store additions with phone checkpoints without duplicating track occurrences. */
+/**
+ * Unions two stores (typically the drive's CSV store into the device SQLite store) without duplicating track
+ * occurrences or losing download checkpoints.
+ *
+ * <p>Rules: playlists merge by URL, tracks by identity plus occurrence index within the playlist, explicit
+ * blacklist entries win over both snapshots, and a row missing from the source never deletes anything from the
+ * target. Static and stateless; the caller provides any locking.
+ */
 public final class StoreMerge {
     private StoreMerge() {}
 
-    /** Merge sources by URL and tracks by identity plus occurrence, retaining downloaded checkpoints.
-     * Explicit track exclusions win over both snapshots; missing CSV rows never imply deletion.
+    /**
+     * Merges {@code source} into {@code target} in place, one playlist at a time: playlist metadata first, then
+     * its tracks, and finally a sweep that deletes every blacklisted track still in the target (including ones
+     * that were already there before the merge). Not atomic by itself; callers run it inside a target
+     * transaction when they need all-or-nothing.
      */
     public static void merge(IPlaylistStore target, IPlaylistStore source, TrackBlacklist blacklist) throws IOException {
         Set<String> keys = new HashSet<>();
@@ -28,6 +38,8 @@ public final class StoreMerge {
             if (current == null) {
                 target.putPlaylist(incoming);
             } else {
+                // The side with the newer updatedAt supplies name, counts, type and timestamp; the existing
+                // document location is kept (it is device-specific) and the latest sync time is never lowered.
                 StoredPlaylist newer = incoming.updatedAt() > current.updatedAt() ? incoming : current;
                 target.putPlaylist(new StoredPlaylist(current.url(),
                         newer.name().isBlank() ? current.name() : newer.name(),
@@ -44,6 +56,16 @@ public final class StoreMerge {
         }
     }
 
+    /**
+     * Merges one playlist's incoming tracks into the target. Incoming tracks are matched to existing ones by
+     * identity and by how many times that identity has appeared so far (so a track listed twice stays two rows).
+     * Extra occurrences are inserted, getting a fresh unique key if theirs is already taken anywhere in the
+     * target. For matches the existing key and source profile stay, a downloaded incoming checkpoint replaces a
+     * not-yet-downloaded one, {@code published} is OR-ed, and cover art is taken from the incoming track; a row
+     * is written only when the result differs.
+     *
+     * @param keys every track key in the target, updated as keys are claimed
+     */
     private static void mergeTracks(IPlaylistStore target, List<StoredTrack> incoming, String url,
                                    TrackBlacklist blacklist, Set<String> keys) throws IOException {
         Map<String, List<StoredTrack>> identities = new HashMap<>();

@@ -10,10 +10,20 @@ import com.audiopile.core.model.Provider;
 import com.audiopile.core.model.ProviderPlaylist;
 import java.io.IOException;
 import java.util.Objects;
-/** Spotify-specific extraction plugs publicly available metadata into the shared import workflow. */
+/**
+ * Provider importer for public Spotify playlists in the shared action chain.
+ * It recognizes playlist links through {@link SpotifyLinks}, reads the public playlist page and,
+ * when the page only shows a capped preview, the matching embed page. It returns the Track
+ * entries (title, artists, album, duration, CoverArt URL) as a {@link ProviderPlaylist} with an
+ * explicit completeness flag.
+ */
 public final class SpotifyPlaylistImporter extends ProviderPlaylistImporter {
     private final IPlaylistPageReader pages;
 
+    /**
+     * Creates the importer for {@link Provider#SPOTIFY} around the given page reader.
+     * The reader is required (null fails fast) and fetches both playlist and embed pages.
+     */
     public SpotifyPlaylistImporter(IPlaylistPageReader pages) {
         super(Provider.SPOTIFY);
         this.pages = Objects.requireNonNull(pages);

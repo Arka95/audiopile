@@ -10,8 +10,15 @@ import com.audiopile.core.model.PlaylistLink;
 import com.audiopile.core.model.ProviderTrack;
 import java.io.File;
 import java.util.Set;
-/** Composes one typed provider-independent action chain with mandatory recovery publication. */
+/**
+ * Runs one playlist import end to end: import the playlist metadata, download the Audio for its
+ * Tracks, then publish the playlist. The three steps are typed {@code IImportAction}s chained
+ * together and timed by {@code ImportMetrics}. The publish step runs in a {@code finally} block, so
+ * Audio that was downloaded before a failure or cancellation is still published; this class is
+ * provider-independent and owns only the orchestration, not any step's work.
+ */
 public final class ImportWorkflow {
+    /** Outcome of a finished run: playlist name, download counters, whether the provider count was verified, timing and publication. */
     public record Report(
             String playlistName, int total, int downloaded, int reused,
             int failed, boolean countVerified, int expectedCount,
@@ -27,6 +34,10 @@ public final class ImportWorkflow {
     private final IProgressListener listener;
     private final ImportMetrics metrics;
 
+    /**
+     * Convenience constructor for a single caller-owned downloader: it is wrapped so the workflow's
+     * per-Track {@code close()} does not close it, and downloads run one at a time (parallelism 1).
+     */
     public ImportWorkflow(IPlaylistStore store, IPlaylistImporter importer, IAudioDownloader downloader,
             IImportLibrary library, DownloadRetryHandler retry, ICancellation cancellation,
             IProgressListener listener, ImportMetrics metrics) {
@@ -50,6 +61,10 @@ public final class ImportWorkflow {
         @Override public void close() {}
     }
 
+    /**
+     * Full constructor: the factory opens a downloader per Track, and the requested parallelism is
+     * clamped to the allowed range by {@code DownloadBatches.limit}.
+     */
     public ImportWorkflow(IPlaylistStore store, IPlaylistImporter importer, IAudioDownloaderFactory downloaders,
             int parallelism, IImportLibrary library, DownloadRetryHandler retry, ICancellation cancellation,
             IProgressListener listener, ImportMetrics metrics) {
@@ -64,8 +79,11 @@ public final class ImportWorkflow {
         this.metrics = metrics;
     }
 
-    /** Execute typed import/download actions, then publish even after cancellation or partial failure.
-     * Preserve the original failure if finalization also fails, retaining the latter as suppressed.
+    /**
+     * Canonicalizes the link, then runs import then download as one chain. Whatever happens, the
+     * publish step runs afterwards from the run's journal, so finished Audio is published even after
+     * cancellation or partial failure. A publish failure is attached as suppressed to the original
+     * failure, or thrown itself when the chain succeeded; a successful run returns the {@code Report}.
      */
     public Report run(ImportStages.Request request) throws Exception {
         cancellation.check();
@@ -103,6 +121,7 @@ public final class ImportWorkflow {
                 downloaded.prepared().playlist().expectedCount(), metrics.wallMillis(), published);
     }
 
+    /** Convenience overload that builds the request from a playlist URL string. */
     public Report run(String url, boolean retryOnly) throws Exception {
         return run(new ImportStages.Request(new PlaylistLink(url), retryOnly));
     }

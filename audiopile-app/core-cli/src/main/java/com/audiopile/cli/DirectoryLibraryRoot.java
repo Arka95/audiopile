@@ -20,21 +20,31 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Stream;
 
-/** A {@link ILibraryRoot} backed by an ordinary directory containing Music, Playlists and data folders. */
+/**
+ * Command-line implementation of {@link ILibraryRoot} over an ordinary directory.
+ *
+ * <p>Responsible for locating (and creating) the {@code Music}, {@code Playlists} and {@code data}
+ * sub-folders, copying downloaded audio in, listing it, and writing text files. Every write goes through
+ * a hidden staging file in the destination folder and is then moved into place, so readers never see a
+ * partial file. Not guarded by a lock: the CLI runs one import at a time.
+ */
 final class DirectoryLibraryRoot implements ILibraryRoot {
     private static final String PLAYLIST_PREFIX = "../" + PLAYLISTS + "/";
 
     private final Path root;
 
+    /** Remembers the absolute, normalized root so later relative lookups and {@link #id()} are stable; nothing is created yet. */
     DirectoryLibraryRoot(Path root) {
         this.root = root.toAbsolutePath().normalize();
     }
 
+    /** Returns the root as a {@code file:} URI ending in {@code /}, so the same folder always yields the same store identity. */
     @Override public String id() {
         String uri = root.toUri().toString();
         return uri.endsWith("/") ? uri : uri + "/";
     }
 
+    /** Returns a text-file view of the {@code data} folder; reads give "" for missing files and writes are atomic replaces. */
     @Override public ITextFiles csvFiles() throws IOException {
         Path data = directory(DATA);
         return new ITextFiles() {
@@ -48,20 +58,27 @@ final class DirectoryLibraryRoot implements ILibraryRoot {
         };
     }
 
+    /** Reads the UTF-8 file {@code name} from the folder (the folder is matched ignoring letter case); empty if it is not a regular file. */
     @Override public Optional<String> readMetadata(String folder, String name) throws IOException {
         Path file = directory(folder).resolve(name);
         return Files.isRegularFile(file) ? Optional.of(readText(file)) : Optional.empty();
     }
 
+    /** Writes the file through a staged copy and an atomic move, creating the folder if needed. */
     @Override public void writeMetadata(String folder, String name, String text) throws IOException {
         writeText(directory(folder).resolve(name), text);
     }
 
+    /** Deletes the file if present; a missing file is not an error, so callers may use it for idempotent cleanup. */
     @Override public void deleteMetadata(String folder, String name) throws IOException {
         Files.deleteIfExists(directory(folder).resolve(name));
     }
 
-    /** Copies through a hidden staging file so a half-copied download never appears in Music. */
+    /**
+     * Copies through a hidden staging file so a half-copied download never appears in Music.
+     * If the file name is taken, an 8-character random suffix in brackets is inserted before the extension
+     * so an existing audio file is never overwritten; the staging file is always removed afterwards.
+     */
     @Override public String copyAudio(File source) throws IOException {
         Path music = directory(MUSIC);
         String name = source.getName();
@@ -81,10 +98,15 @@ final class DirectoryLibraryRoot implements ILibraryRoot {
         return AudioPaths.of(name);
     }
 
+    /** Opens the audio file for reading after {@link #audioFile} has confirmed the path stays inside Music; the caller closes the stream. */
     @Override public InputStream openAudio(String audioPath) throws IOException {
         return Files.newInputStream(audioFile(audioPath));
     }
 
+    /**
+     * Walks Music recursively and returns the audio path of every non-empty {@code .mp3}, {@code .m4a} or
+     * {@code .webm} file. Files and folders whose name starts with a dot (staging files) are skipped.
+     */
     @Override public List<String> audioPaths() throws IOException {
         Path music = directory(MUSIC);
         List<String> paths = new ArrayList<>();
@@ -101,7 +123,10 @@ final class DirectoryLibraryRoot implements ILibraryRoot {
         return paths;
     }
 
-    /** Tags a staged copy and swaps it in, so the original stays intact if tagging fails. */
+    /**
+     * Tags a staged copy and swaps it in, so the original stays intact if tagging fails.
+     * Cancellation is checked after the copy and before tagging; any failure leaves the original untouched.
+     */
     @Override public void addMissingCoverArt(String audioPath, byte[] coverArt, ICancellation cancellation)
             throws Exception {
         Path audio = audioFile(audioPath);
@@ -116,6 +141,10 @@ final class DirectoryLibraryRoot implements ILibraryRoot {
         }
     }
 
+    /**
+     * Finds the playlist document: first by the stored {@code ../Playlists/} id if that file still exists,
+     * then by file name ignoring letter case. Returns "" when neither matches.
+     */
     @Override public String existingPlaylist(String documentId, String filename) throws IOException {
         Path playlists = directory(PLAYLISTS);
         if (documentId.startsWith(PLAYLIST_PREFIX) && Files.isRegularFile(playlists.resolve(
@@ -129,6 +158,7 @@ final class DirectoryLibraryRoot implements ILibraryRoot {
         }
     }
 
+    /** Atomically writes (or replaces) the M3U file in Playlists and returns its {@code ../Playlists/<filename>} path. */
     @Override public String writePlaylist(String filename, String text) throws IOException {
         writeText(directory(PLAYLISTS).resolve(filename), text);
         return PLAYLIST_PREFIX + filename;
@@ -145,6 +175,10 @@ final class DirectoryLibraryRoot implements ILibraryRoot {
         return Files.createDirectories(root.resolve(name));
     }
 
+    /**
+     * Resolves an audio path to a file under Music. Rejects paths without the {@code ../Music/} prefix and
+     * paths that normalize outside Music (e.g. via {@code ..}), so playlist data cannot reach other files.
+     */
     private Path audioFile(String audioPath) throws IOException {
         String normalized = audioPath.replace('\\', '/');
         if (!AudioPaths.isAudioPath(normalized)) {
@@ -158,6 +192,7 @@ final class DirectoryLibraryRoot implements ILibraryRoot {
         return file;
     }
 
+    /** True when any path segment below Music starts with a dot, which marks our own staging files. */
     private static boolean isHidden(Path music, Path file) {
         for (Path part : music.relativize(file)) {
             if (part.toString().startsWith(".")) return true;
@@ -165,10 +200,12 @@ final class DirectoryLibraryRoot implements ILibraryRoot {
         return false;
     }
 
+    /** Reads a UTF-8 file, returning "" when it does not exist (the {@link ITextFiles} contract). */
     private static String readText(Path file) throws IOException {
         return Files.isRegularFile(file) ? Files.readString(file, StandardCharsets.UTF_8) : "";
     }
 
+    /** Writes UTF-8 text to a hidden sibling {@code .part} file, then {@link #replace}s the target with it; the staging file is removed on any outcome. */
     private static void writeText(Path file, String text) throws IOException {
         Path staged = file.resolveSibling("." + file.getFileName() + "." + UUID.randomUUID() + ".part");
         try {
@@ -179,6 +216,7 @@ final class DirectoryLibraryRoot implements ILibraryRoot {
         }
     }
 
+    /** Moves the staged file over the target atomically, falling back to a plain replacing move where the file system cannot do atomic moves. */
     private static void replace(Path staged, Path target) throws IOException {
         try {
             Files.move(staged, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);

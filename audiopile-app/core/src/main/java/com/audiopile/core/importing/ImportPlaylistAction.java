@@ -13,7 +13,13 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-/** Imports provider metadata and checkpoints additions before any track downloads begin. */
+/**
+ * Workflow step 1: reads an {@code ImportStages.Request} and hands a {@code Prepared} stage (the
+ * playlist and its stored Track occurrences) to the download step. For a normal import it reads the
+ * provider playlist, validates it, saves the playlist and appends newly found Tracks to the Store;
+ * for a retry-only request it skips the provider and reuses what is stored. Blacklisted Tracks are
+ * removed in both cases, and all Store changes are made before any audio download starts.
+ */
 final class ImportPlaylistAction implements IImportAction<ImportStages.Request, ImportStages.Prepared> {
     private final IPlaylistStore store;
     private final IPlaylistImporter importer;
@@ -27,6 +33,11 @@ final class ImportPlaylistAction implements IImportAction<ImportStages.Request, 
         this.run = run;
     }
 
+    /**
+     * Loads the playlist (from the provider, or only from the Store when retrying), persists it with
+     * the new Tracks, deletes Tracks the library blacklists, and returns the resulting Store rows.
+     * A retry-only request for a playlist the Store does not know is rejected as invalid input.
+     */
     @Override public ImportStages.Prepared execute(ImportStages.Request request) throws Exception {
         run.cancellation.check();
         String url = request.playlist().url();
@@ -57,6 +68,10 @@ final class ImportPlaylistAction implements IImportAction<ImportStages.Request, 
         return prepared;
     }
 
+    /**
+     * Rejects provider metadata that belongs to a different playlist URL, or whose name would map to
+     * the same portable playlist filename as another stored playlist (which would overwrite its file).
+     */
     private void validate(ProviderPlaylist remote, String url) throws Exception {
         if (!remote.url().equals(url)) {
             throw new ImportFailure(ImportFailure.Code.INVALID_INPUT, -1,
@@ -71,6 +86,12 @@ final class ImportPlaylistAction implements IImportAction<ImportStages.Request, 
         }
     }
 
+    /**
+     * Merges the provider's Track list into the Store by identity and occurrence number, so a Track
+     * listed twice stays two rows. Existing rows only get refreshed CoverArt references; unseen
+     * occurrences are appended as pending rows after the highest stored position with a stable key
+     * derived from the playlist URL, identity and occurrence. Nothing is ever removed here.
+     */
     private void append(ProviderPlaylist remote, List<StoredTrack> previous) throws Exception {
         Map<String, List<StoredTrack>> occurrences = new HashMap<>();
         for (StoredTrack track : previous) {

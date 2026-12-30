@@ -1,13 +1,18 @@
 package com.audiopile.core.image;
 
-/** The 8x8 discrete cosine transform used by JPEG, in its direct separable form. */
+/** The 8x8 type-II discrete cosine transform used by JPEG, computed directly as two 1-D passes
+ * (rows, then columns) over a precomputed cosine basis. It is responsible only for the math; level shift,
+ * quantization and entropy coding belong to the encoder and decoder.
+ */
 final class DiscreteCosineTransform {
     private static final int SIZE = 8;
     private static final double[][] BASIS = basis();
 
     private DiscreteCosineTransform() {}
 
-    /** Turn 64 spatial samples (row-major) into 64 frequency coefficients (row-major). */
+    /** Forward 2-D DCT: first transforms each row (x to u) into an intermediate block, then each column
+     * (y to v). Input and output are row-major 64-element arrays; the input is not modified.
+     */
     static double[] forward(double[] samples) {
         double[] columns = new double[SIZE * SIZE];
         for (int y = 0; y < SIZE; y++) {
@@ -28,7 +33,9 @@ final class DiscreteCosineTransform {
         return coefficients;
     }
 
-    /** Turn 64 frequency coefficients (row-major) back into 64 spatial samples (row-major). */
+    /** Inverse 2-D DCT: applies the transposed basis along u (per row) and then along v (per column), which
+     * exactly undoes {@link #forward} up to floating-point error. Row-major 64-element arrays in and out.
+     */
     static double[] inverse(double[] coefficients) {
         double[] rows = new double[SIZE * SIZE];
         for (int v = 0; v < SIZE; v++) {
@@ -49,6 +56,9 @@ final class DiscreteCosineTransform {
         return samples;
     }
 
+    /** Builds table[position][frequency] = c(f)/2 * cos((2p+1) f pi / 16), where c(0) = 1/sqrt(2) and c(f) = 1.
+     * With the 1/2 factor the two passes together give the standard orthonormal 8x8 DCT scaling.
+     */
     private static double[][] basis() {
         double[][] table = new double[SIZE][SIZE];
         for (int position = 0; position < SIZE; position++) {

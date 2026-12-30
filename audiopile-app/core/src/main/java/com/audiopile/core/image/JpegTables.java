@@ -1,16 +1,22 @@
 package com.audiopile.core.image;
 
-/** The standard baseline JPEG tables (ITU T.81 Annex K) shared by the encoder and decoder. */
+/** The constant tables of baseline JPEG (ITU T.81 Annex K): zigzag order, the example quantization tables and the
+ * example Huffman tables. {@link JpegEncoder} writes the quantization and Huffman tables into the file and uses
+ * the zigzag order to scan blocks; {@link JpegDecoder} uses the zigzag order to place decoded coefficients.
+ */
 final class JpegTables {
     private JpegTables() {}
 
-    /** Position in the 8x8 block of the k-th coefficient in zigzag order. */
+    /** Position in the row-major 8x8 block of the k-th coefficient in zigzag order (low to high frequency),
+     * which is the order coefficients appear in the entropy-coded data.
+     */
     static final int[] ZIGZAG = {
         0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5,
         12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6, 7, 14, 21, 28,
         35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51,
         58, 59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63};
 
+    /** Annex K Table K.1 luminance quantization steps in row-major order at quality 50; the encoder scales them by quality. */
     static final int[] LUMINANCE_QUANTIZATION = {
         16, 11, 10, 16, 24, 40, 51, 61,
         12, 12, 14, 19, 26, 58, 60, 55,
@@ -21,6 +27,7 @@ final class JpegTables {
         49, 64, 78, 87, 103, 121, 120, 101,
         72, 92, 95, 98, 112, 100, 103, 99};
 
+    /** Annex K Table K.2 chrominance quantization steps in row-major order at quality 50; coarser than luminance because the eye is less sensitive to color detail. */
     static final int[] CHROMINANCE_QUANTIZATION = {
         17, 18, 24, 47, 99, 99, 99, 99,
         18, 21, 26, 66, 99, 99, 99, 99,
@@ -31,17 +38,22 @@ final class JpegTables {
         99, 99, 99, 99, 99, 99, 99, 99,
         99, 99, 99, 99, 99, 99, 99, 99};
 
-    /** A Huffman table: how many codes exist of each length 1..16, and the symbols in code order. */
+    /** A Huffman table in the exact form of a JPEG DHT segment: counts[i] is the number of codes of length i+1
+     * (lengths 1..16) and symbols lists the values in increasing code order; codes are derived canonically from these.
+     */
     record HuffmanSpec(int[] counts, int[] symbols) {}
 
+    /** Table K.3: codes for luminance DC difference categories (bit length of the difference, 0..11). */
     static final HuffmanSpec LUMINANCE_DC = new HuffmanSpec(
             new int[] {0, 1, 5, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0},
             new int[] {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11});
 
+    /** Table K.4: codes for chrominance DC difference categories (0..11). */
     static final HuffmanSpec CHROMINANCE_DC = new HuffmanSpec(
             new int[] {0, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0},
             new int[] {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11});
 
+    /** Table K.5: luminance AC codes; each symbol is {@code (zero-run length << 4) | size category}, with 0x00 = end of block and 0xF0 = sixteen zeros. */
     static final HuffmanSpec LUMINANCE_AC = new HuffmanSpec(
             new int[] {0, 2, 1, 3, 3, 2, 4, 3, 5, 5, 4, 4, 0, 0, 1, 0x7d},
             new int[] {
@@ -57,6 +69,7 @@ final class JpegTables {
                 0xe3, 0xe4, 0xe5, 0xe6, 0xe7, 0xe8, 0xe9, 0xea, 0xf1, 0xf2, 0xf3, 0xf4, 0xf5, 0xf6, 0xf7, 0xf8,
                 0xf9, 0xfa});
 
+    /** Table K.6: chrominance AC codes, same {@code (run << 4) | size} symbol layout as the luminance AC table. */
     static final HuffmanSpec CHROMINANCE_AC = new HuffmanSpec(
             new int[] {0, 2, 1, 2, 4, 4, 3, 4, 7, 5, 4, 4, 0, 1, 2, 0x77},
             new int[] {

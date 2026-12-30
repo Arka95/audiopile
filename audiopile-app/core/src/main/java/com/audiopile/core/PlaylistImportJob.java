@@ -50,20 +50,23 @@ public final class PlaylistImportJob {
                     "Amazon Music playlists need a browser, which this host does not provide.");
         };
 
+        /** Fails fast when no browser factory is supplied, so a host cannot silently lose Amazon Music support. */
         public Host {
             Objects.requireNonNull(browsers, "browsers");
         }
     }
 
-    /** Per-run choices. */
+    /** Per-run choices: Store backend, Audio settings (format, bitrate, CoverArt), download parallelism, and whether to retry only previously failed Tracks. */
     public record Options(PlaylistStores.Backend backend, AudioSettings audio, int parallelDownloads,
                           boolean retryOnly) {}
 
+    // One lock object per library root, shared by every job in this process and handed to ImportLibrary so concurrent jobs on the same library coordinate.
     private static final ConcurrentMap<String, Object> LOCKS = new ConcurrentHashMap<>();
 
     private final Host host;
     private final Options options;
 
+    /** Keep the host services and per-run options; no work happens until {@link #run}, so one job can be reused for several links. */
     public PlaylistImportJob(Host host, Options options) {
         this.host = host;
         this.options = options;
@@ -102,6 +105,10 @@ public final class PlaylistImportJob {
         }
     }
 
+    /**
+     * For the SQLite backend, reconcile the device Store with the portable playlist files on the drive before importing,
+     * failing the run when those files are invalid. Other backends skip this step.
+     */
     private void refreshDriveStore(StoreHost storeHost, ImportMetrics metrics) throws Exception {
         if (options.backend() != PlaylistStores.Backend.SQLITE) return;
         DriveStoreRefresh.Outcome outcome = metrics.measure("store_reconcile",
@@ -112,6 +119,7 @@ public final class PlaylistImportJob {
         }
     }
 
+    /** Build the provider registry (Amazon via browser, Apple Music and Spotify via HTTP page readers, YouTube via the downloader's playlist reader) used to pick an importer for the link. */
     private PlaylistImporterRegistry importers(YouTubeAudioDownloaderFactory downloaders) {
         return new PlaylistImporterRegistry(List.of(
                 new AmazonPlaylistImporter(host.browsers()),

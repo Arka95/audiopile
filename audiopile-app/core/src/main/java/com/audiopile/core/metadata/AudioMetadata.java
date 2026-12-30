@@ -9,12 +9,19 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.Locale;
 import java.util.Map;
-/** Container-aware source attribution for new audio, with read support for existing portable MP3 tags. */
+/** Entry point for reading and writing the source-attribution tags and cover art embedded in Audio files.
+ * It picks the container-specific implementation (MP4/M4A, WebM or MP3) from the file name, never decodes or
+ * re-encodes the encoded sound, and treats unrecognized formats as having no tags.
+ * Writing targets M4A and WebM downloads; reading also understands existing portable MP3 tags.
+ */
 public final class AudioMetadata {
+    /** Signals that an Audio container is structurally invalid (for example a malformed box or element). */
     public static final class InvalidAudioException extends IOException {
         public InvalidAudioException(String message) { super(message); }
     }
+    /** The attribution stored in an Audio file: title, artist, album, the provider Track id and the source URL; missing values are empty strings. */
     public record Tags(String title, String artist, String album, String trackId, String youtubeUrl) {
+        /** Builds Tags from a map keyed by the portable upper-case tag names (TITLE, ARTIST, ALBUM, SONG_ID, YOUTUBE_URL), defaulting absent keys to "". */
         static Tags from(Map<String, String> values) {
             return new Tags(values.getOrDefault("TITLE", ""), values.getOrDefault("ARTIST", ""),
                     values.getOrDefault("ALBUM", ""), values.getOrDefault("SONG_ID", ""),
@@ -32,8 +39,8 @@ public final class AudioMetadata {
         write(file, track, url, null);
     }
 
-    /** Embed source tags and an optional normalized JPEG in a downloader-owned temporary file.
-     * WebM retains text tags because its standard excludes cover attachments.
+    /** Embeds source tags and an optional normalized JPEG in a downloader-owned temporary file, dispatching on the
+     * file extension via {@link AudioFormat}. WebM retains text tags only because its standard excludes cover art attachments.
      */
     public static void write(File file, ProviderTrack track, String url, byte[] coverArt) throws IOException {
         Tags tags = new Tags(track.title(), track.artist(), track.album(), track.trackId(), url);
@@ -53,6 +60,7 @@ public final class AudioMetadata {
         return new byte[0];
     }
 
+    /** True for extensions whose container can hold embedded cover art here (.m4a and .mp3, case-insensitive); .webm cannot. */
     public static boolean supportsCoverArt(String path) {
         String lower = path.toLowerCase(Locale.ROOT);
         return lower.endsWith(".m4a") || lower.endsWith(".mp3");
@@ -82,6 +90,9 @@ public final class AudioMetadata {
         return EMPTY;
     }
 
+    /** Advances a stream by exactly {@code bytes}: uses {@code skip} while it makes progress and falls
+     * back to a single {@code read} when it returns 0 (some streams do), so a short stream is detected and raises {@link EOFException}.
+     */
     static void skip(InputStream input, long bytes) throws IOException {
         while (bytes > 0) {
             long skipped = input.skip(bytes);

@@ -14,12 +14,20 @@ import java.util.Set;
 import org.json.JSONArray;
 import org.json.JSONException;
 
-/** A {@link IStateStore} kept in one properties file; every commit rewrites the whole file. */
+/**
+ * Command-line implementation of {@link IStateStore}: small app state kept in one {@code .properties} file.
+ *
+ * <p>Responsible for loading the file once, serving reads from memory, and persisting each editor commit by
+ * writing a full copy to a {@code .part} sibling and moving it over the original. All access is
+ * synchronized on this instance. Sets are stored as JSON arrays under a {@code set:} key prefix so they
+ * cannot collide with plain string or flag keys.
+ */
 final class FileStateStore implements IStateStore {
     private static final String SET_PREFIX = "set:";
     private final Path file;
     private final Properties values = new Properties();
 
+    /** Loads the properties file into memory if it exists; a missing file simply means empty state. */
     FileStateStore(Path file) throws IOException {
         this.file = file;
         if (Files.isRegularFile(file)) {
@@ -33,6 +41,7 @@ final class FileStateStore implements IStateStore {
         return values.getProperty(key);
     }
 
+    /** Decodes the JSON array stored under {@code set:<key>} in insertion order; absent or corrupt data gives an empty set rather than an error. */
     @Override public synchronized Set<String> strings(String key) {
         String saved = values.getProperty(SET_PREFIX + key);
         Set<String> result = new LinkedHashSet<>();
@@ -50,6 +59,7 @@ final class FileStateStore implements IStateStore {
         return Boolean.parseBoolean(values.getProperty(key));
     }
 
+    /** Returns an editor that buffers changes in a map and writes them all in one {@link #save} on commit; {@code remove} clears both the string and set keys. */
     @Override public IEditor edit() {
         return new IEditor() {
             private final Map<String, String> changes = new HashMap<>();
@@ -81,6 +91,11 @@ final class FileStateStore implements IStateStore {
         };
     }
 
+    /**
+     * Applies the buffered changes (null value = remove) to a copy, writes the copy to {@code <file>.part} and
+     * moves it over the real file, and only then replaces the in-memory values, so a failed write leaves both
+     * the file and the readers' view unchanged.
+     */
     private synchronized void save(Map<String, String> changes) throws IOException {
         Properties updated = new Properties();
         updated.putAll(values);

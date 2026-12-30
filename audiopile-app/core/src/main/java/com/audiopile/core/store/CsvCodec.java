@@ -5,14 +5,28 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-/** UTF-8 CSV cell codec supporting quoted cells, BOMs, embedded commas and newlines. */
+/**
+ * Reads and writes the UTF-8 CSV text used by the portable store files and the blacklist.
+ *
+ * <p>Reading accepts a leading byte-order mark, quoted cells with embedded commas, doubled quotes and newlines,
+ * and either CRLF or LF row ends. Writing always emits a BOM (so spreadsheet tools detect UTF-8), CRLF row ends
+ * and quotes only cells that need it. Static and stateless; no file access.
+ */
 public final class CsvCodec {
     private CsvCodec() {}
 
+    /** Reads CSV text with no required columns; see {@link #read(String, List)}. */
     public static List<Map<String, String>> read(String text) throws IOException {
         return read(text, List.of());
     }
 
+    /**
+     * Parses CSV text into one header-name to cell map per data row, in file order. Empty text gives an empty list.
+     * Blank lines are skipped.
+     *
+     * @param required headers that must be present; extra columns are kept, so files with newer columns still load
+     * @throws IOException on a missing or duplicated header, a row with the wrong number of cells, or an unterminated quote
+     */
     public static List<Map<String, String>> read(String text, List<String> required) throws IOException {
         List<List<String>> records = records(text.startsWith("\uFEFF") ? text.substring(1) : text);
         List<Map<String, String>> output = new ArrayList<>();
@@ -40,6 +54,7 @@ public final class CsvCodec {
         return output;
     }
 
+    /** Renders the header line and rows in the given column order; a column missing from a row becomes an empty cell, and keys not in {@code columns} are dropped. */
     public static String write(List<String> columns, List<Map<String, String>> rows) {
         StringBuilder text = new StringBuilder("\uFEFF");
         append(text, columns);
@@ -53,6 +68,11 @@ public final class CsvCodec {
         return text.toString();
     }
 
+    /**
+     * Splits text into records of cells with a single-pass state machine: a quote toggles the quoted state
+     * (a doubled quote inside quotes is a literal quote), and commas or line ends split cells and records
+     * only outside quotes. CRLF counts as one line end.
+     */
     private static List<List<String>> records(String text) throws IOException {
         List<List<String>> rows = new ArrayList<>();
         List<String> row = new ArrayList<>();
@@ -91,6 +111,7 @@ public final class CsvCodec {
         return rows;
     }
 
+    /** Appends one CRLF-terminated record, wrapping a cell in quotes (and doubling its quotes) only when it contains a comma, quote or line break. */
     private static void append(StringBuilder text, List<String> cells) {
         for (int index = 0; index < cells.size(); index++) {
             if (index > 0) {

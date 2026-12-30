@@ -11,8 +11,14 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-/** SQLite store with exactly two application tables: playlists and attributed tracks.
- * The table is still named {@code songs} because existing databases use that name.
+/**
+ * SQLite implementation of {@link IPlaylistStore} with exactly two application tables: playlists and attributed tracks.
+ *
+ * <p>The tracks table is still named {@code songs} (and uses {@code song_key}, {@code artwork_url} columns)
+ * because existing databases use those saved names. Responsible for schema creation and versioned upgrades
+ * (keyed on SQLite's {@code user_version}), mapping rows through {@link StoreColumns}, and making multi-row
+ * operations atomic with transactions. Every public method is synchronized so one store instance is safe
+ * across import threads; the underlying {@link ISqlDatabase} may block on I/O.
  */
 public final class SqlitePlaylistStore implements IPlaylistStore {
     static final int SCHEMA_VERSION = 4;
@@ -21,12 +27,14 @@ public final class SqlitePlaylistStore implements IPlaylistStore {
 
     private final ISqlDatabase database;
 
+    /** Takes ownership of the open database (closed by {@link #close()}), enables foreign keys for this connection, then creates or upgrades the schema. */
     public SqlitePlaylistStore(ISqlDatabase database) throws IOException {
         this.database = database;
         database.update("PRAGMA foreign_keys=ON");
         migrateSchema();
     }
 
+    /** Returns every playlist in insertion order ({@code rowid}), which keeps list order stable across restarts. */
     @Override public synchronized List<StoredPlaylist> playlists() throws IOException {
         List<StoredPlaylist> result = new ArrayList<>();
         for (Map<String, String> row : database.query("SELECT * FROM " + PLAYLISTS + " ORDER BY rowid")) {
@@ -35,12 +43,17 @@ public final class SqlitePlaylistStore implements IPlaylistStore {
         return result;
     }
 
+    /** Looks up one playlist by its source URL (the primary key); returns {@code null} when absent. */
     @Override public synchronized StoredPlaylist playlist(String url) throws IOException {
         List<Map<String, String>> found = database.query(
                 "SELECT * FROM " + PLAYLISTS + " WHERE playlist_url=?", url);
         return found.isEmpty() ? null : StoreColumns.playlist(found.get(0));
     }
 
+    /**
+     * Upserts the playlist by URL: UPDATE first, INSERT only when no row changed. This avoids INSERT OR REPLACE,
+     * which would delete and re-create the row that the tracks' foreign key points to.
+     */
     @Override public synchronized void putPlaylist(StoredPlaylist playlist) throws IOException {
         Map<String, String> row = StoreColumns.row(playlist);
         List<String> values = new ArrayList<>(row.values());
@@ -53,6 +66,7 @@ public final class SqlitePlaylistStore implements IPlaylistStore {
         if (changed == 0) insert("INSERT", PLAYLISTS, row);
     }
 
+    /** Returns the playlist's track occurrences ordered by numeric playlist position, then insertion order; position is stored as text, hence the CAST. */
     @Override public synchronized List<StoredTrack> tracks(String playlistUrl) throws IOException {
         List<StoredTrack> result = new ArrayList<>();
         for (Map<String, String> row : database.query("SELECT * FROM " + TRACKS
@@ -62,8 +76,10 @@ public final class SqlitePlaylistStore implements IPlaylistStore {
         return result;
     }
 
-    /** Delete one store source and its track occurrences in one database transaction.
-     * Local playlist documents and audio files are outside this operation.
+    /**
+     * Deletes one store source and its track occurrences in one database transaction.
+     * Tracks are removed first because of the foreign key; local playlist documents and audio files are
+     * outside this operation.
      */
     @Override public synchronized void deletePlaylist(String url) throws IOException {
         database.inTransaction(() -> {
@@ -73,8 +89,11 @@ public final class SqlitePlaylistStore implements IPlaylistStore {
         });
     }
 
-    /** Replace provider metadata and membership in a single transaction without touching audio.
-     * Existing download checkpoints are supplied by the metadata reconciliation action.
+    /**
+     * Replaces provider metadata and membership in a single transaction without touching audio.
+     * Existing download checkpoints are supplied by the metadata reconciliation action. Rejects tracks
+     * attributed to a different playlist before anything is written; the playlist row is kept (upserted)
+     * while its tracks are deleted and re-inserted.
      */
     @Override public synchronized void replacePlaylist(StoredPlaylist playlist, List<StoredTrack> tracks)
             throws IOException {
@@ -89,6 +108,11 @@ public final class SqlitePlaylistStore implements IPlaylistStore {
         });
     }
 
+    /**
+     * Upserts one track occurrence by its key ({@code INSERT OR REPLACE} on the {@code song_key} primary key).
+     * The playlist must already exist; the denormalized playlist name comes from it and the {@code identity}
+     * column (used for fast download lookup) is derived from the track.
+     */
     @Override public synchronized void putTrack(StoredTrack stored) throws IOException {
         StoredPlaylist playlist = playlist(stored.playlistUrl());
         if (playlist == null) {
@@ -99,6 +123,11 @@ public final class SqlitePlaylistStore implements IPlaylistStore {
         insert("INSERT OR REPLACE", TRACKS, row);
     }
 
+    /**
+     * Finds an already downloaded occurrence (status downloaded with a local path) matching the wanted track.
+     * Tracks with a provider ID use the indexed {@code identity} lookup; tracks without an ID are matched by
+     * title and artist in memory over all downloaded rows, oldest first.
+     */
     @Override public synchronized StoredTrack downloaded(ProviderTrack wanted) throws IOException {
         if (wanted.trackId().isBlank()) {
             for (Map<String, String> row : database.query("SELECT * FROM " + TRACKS
@@ -114,12 +143,15 @@ public final class SqlitePlaylistStore implements IPlaylistStore {
         return found.isEmpty() ? null : StoreColumns.track(found.get(0), "");
     }
 
+    /** Deletes one track occurrence by its {@code song_key}; deleting a key that does not exist is not an error. */
     @Override public synchronized void deleteTrack(String key) throws IOException {
         database.update("DELETE FROM " + TRACKS + " WHERE song_key=?", key);
     }
 
-    /** Commit a parsed CSV union and blacklist pruning in one SQLite transaction.
-     * Invalid input is rejected before this boundary; failures leave existing checkpoints intact.
+    /**
+     * Commits a parsed CSV union and blacklist pruning in one SQLite transaction.
+     * Invalid input is rejected before this boundary; failures leave existing checkpoints intact. The merge
+     * rules themselves live in {@link StoreMerge#merge}.
      */
     public synchronized void mergeFrom(IPlaylistStore source, TrackBlacklist blacklist) throws IOException {
         database.inTransaction(() -> {
@@ -128,8 +160,10 @@ public final class SqlitePlaylistStore implements IPlaylistStore {
         });
     }
 
-    /** Bootstrap both relations transactionally so interrupted imports leave no partial store.
-     * Existing track identities and per-occurrence membership remain unchanged.
+    /**
+     * Bootstraps both relations transactionally so interrupted imports leave no partial store.
+     * Existing track identities and per-occurrence membership remain unchanged. Rows already present are
+     * overwritten by key; rows not in the source are kept (see {@link #replaceFrom} to clear first).
      */
     public synchronized void importFrom(IPlaylistStore source) throws IOException {
         database.inTransaction(() -> {
@@ -143,6 +177,7 @@ public final class SqlitePlaylistStore implements IPlaylistStore {
         });
     }
 
+    /** Makes this store an exact copy of the source in one transaction: deletes all tracks then playlists (foreign-key order) and re-imports, so a failure restores the old content. Used when migrating backends. */
     public synchronized void replaceFrom(IPlaylistStore source) throws IOException {
         database.inTransaction(() -> {
             database.update("DELETE FROM " + TRACKS);
@@ -152,10 +187,12 @@ public final class SqlitePlaylistStore implements IPlaylistStore {
         });
     }
 
+    /** Closes the underlying database; the store must not be used afterwards. */
     @Override public void close() {
         database.close();
     }
 
+    /** Builds {@code <verb> INTO table (columns) VALUES (?,...)} from the row's keys, binding the values as arguments; the verb is {@code INSERT} or {@code INSERT OR REPLACE}. Column names come from {@link StoreColumns}, never from user data. */
     private void insert(String verb, String table, Map<String, String> row) throws IOException {
         String columns = String.join(",", row.keySet());
         String placeholders = String.join(",", Collections.nCopies(row.size(), "?"));
@@ -178,6 +215,7 @@ public final class SqlitePlaylistStore implements IPlaylistStore {
         });
     }
 
+    /** Creates both tables and their indexes (the {@code identity,status} index serves {@link #downloaded}, the playlist index serves {@link #tracks}) for a brand-new database. */
     private void createSchema() throws IOException {
         database.update(table(PLAYLISTS, StoreColumns.PLAYLISTS, "playlist_url", ""));
         database.update(table(TRACKS, StoreColumns.TRACKS, "song_key",
@@ -186,6 +224,11 @@ public final class SqlitePlaylistStore implements IPlaylistStore {
         database.update("CREATE INDEX songs_playlist ON songs(playlist_url)");
     }
 
+    /**
+     * Applies each missing schema step in order, so any older version reaches the current one:
+     * v2 added the playlist type (backfilled from the URL), v3 added cover-art URL columns
+     * ({@code artwork_url} is a saved name), v4 added the last-synced timestamp. Runs inside the migration transaction.
+     */
     private void upgradeSchema(int oldVersion) throws IOException {
         if (oldVersion < 2) {
             database.update("ALTER TABLE playlists ADD COLUMN playlist_type TEXT NOT NULL DEFAULT ''");
@@ -204,6 +247,7 @@ public final class SqlitePlaylistStore implements IPlaylistStore {
         }
     }
 
+    /** Builds a {@code CREATE TABLE} statement declaring every field as {@code TEXT NOT NULL}, marking {@code primary} as the primary key and appending extra constraints or columns verbatim. */
     private static String table(String name, List<String> fields, String primary, String extra) {
         List<String> declarations = new ArrayList<>();
         for (String field : fields) {

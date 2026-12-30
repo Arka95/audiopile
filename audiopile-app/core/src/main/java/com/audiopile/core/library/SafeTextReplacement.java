@@ -3,15 +3,33 @@ package com.audiopile.core.library;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.UUID;
-/** Stages and verifies a text document while retaining a recoverable previous version. */
+/**
+ * Replaces a text document in a folder so that a crash or failure at any step leaves either the old or the new
+ * complete document, never a partial one.
+ *
+ * <p>Sequence: write the new bytes to a hidden pending file, read them back to verify, rename the current
+ * document to a backup name, rename the pending file into place, then delete the backup. {@code recover} undoes
+ * an interrupted run on the next access. Storage-agnostic through {@link IFiles}, because hosts differ in whether
+ * rename is atomic or supported at all. Not thread-safe; callers serialize access per document name.
+ *
+ * @param <D> the host's file handle type
+ */
 final class SafeTextReplacement<D> {
+    /** File operations the host provides; all may block, and {@code rename} returns false when the host cannot rename safely. */
     interface IFiles<D> {
+        /** Returns the file with this name in the folder, or null if absent. */
         D find(String name) throws IOException;
+        /** Creates an empty file with this name (the host may adjust it, see {@link #name}) and returns it, or null on failure. */
         D create(String name) throws IOException;
+        /** Returns the file's actual current name. */
         String name(D file) throws IOException;
+        /** Overwrites the file with the bytes. */
         void write(D file, byte[] bytes) throws IOException;
+        /** Reads the file's complete bytes. */
         byte[] read(D file) throws IOException;
+        /** Renames the file within its folder; returns false if the host refuses. */
         boolean rename(D file, String name) throws IOException;
+        /** Deletes the file. */
         void delete(D file) throws IOException;
     }
 
@@ -20,8 +38,10 @@ final class SafeTextReplacement<D> {
 
     SafeTextReplacement(IFiles<D> files) { this.files = files; }
 
-    /** Restore an interrupted rename or discard a backup after successful publication.
-     * A failed restore leaves the backup intact for another recovery attempt.
+    /**
+     * Repairs the state left by an interrupted replacement of {@code name}. If only the backup exists it is
+     * renamed back; if the document exists too, the backup is stale and is deleted. A failed rename leaves the
+     * backup intact so recovery can be attempted again.
      */
     void recover(String name) throws IOException {
         D previous = files.find(BACKUP + name);
@@ -33,8 +53,14 @@ final class SafeTextReplacement<D> {
         }
     }
 
-    /** Verify complete staged bytes before renaming either document.
-     * Failure retains or restores the previous document and preserves cleanup failures.
+    /**
+     * Publishes {@code bytes} as the document {@code name}: recover first, stage and verify the complete bytes,
+     * back up the current document, rename the staged file into place, then delete the backup (best effort). The
+     * thread's interrupt flag is checked between steps so cancellation never lands mid-swap. On any failure the
+     * previous document is restored and the staged file removed; cleanup errors are added as suppressed.
+     *
+     * @return the handle of the newly published document
+     * @throws IOException if staging, verification or a rename fails
      */
     D write(String name, byte[] bytes) throws IOException {
         recover(name);

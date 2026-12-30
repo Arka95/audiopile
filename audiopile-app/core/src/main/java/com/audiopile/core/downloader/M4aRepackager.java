@@ -26,15 +26,18 @@ import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.List;
 
-/** Rewrites a fragmented AAC M4A (moof/mdat pairs) as a conventional M4A (one mdat plus one moov).
+/**
+ * Rewrites a fragmented AAC M4A (moof/mdat pairs) as a conventional M4A (one mdat plus one moov).
  * The AAC samples are copied byte for byte; only the container indexes are rebuilt, so tagging
- * and playback work on every platform without a media framework.
+ * and playback work on every platform without a media framework. The whole file is held in memory
+ * (capped at 96 MiB) and any malformed structure surfaces as an invalid-Audio IOException.
  */
 public final class M4aRepackager {
     private static final int MAX_FILE_BYTES = 96 * 1024 * 1024;
     private static final int SAMPLES_PER_CANCELLATION_CHECK = 1024;
     private static final byte[] FILE_TYPE = fileType();
 
+    /** Static-only utility; never instantiated. */
     private M4aRepackager() {}
 
     /** Replace the file with a conventional M4A when it holds movie fragments; keep it when it does not.
@@ -52,6 +55,11 @@ public final class M4aRepackager {
         }
     }
 
+    /**
+     * Parse the whole container and, if it contains moof boxes, write a rebuilt file and atomically move it over the source.
+     * Requires exactly one moov and one trak holding AAC; media and movie durations are summed from the samples and rescaled
+     * between the two timescales. The temp file is always deleted, so a failure or cancellation leaves the original intact.
+     */
     private static void repackage(File file, ByteBuffer source, ICancellation stop)
             throws IOException, InterruptedException {
         List<Box> top = boxes(source, 0, source.limit());
@@ -69,6 +77,7 @@ public final class M4aRepackager {
         long movieDuration = mediaDuration * timescale(source, only(movie, "mvhd"))
                 / timescale(source, mediaHeader(source, track));
         long dataSize = samples.stream().mapToLong(Sample::size).sum();
+        // The single chunk starts after ftyp plus the 8-byte mdat header; stco holds 32-bit offsets, hence the limit.
         long chunkOffset = FILE_TYPE.length + 8L;
         if (chunkOffset + dataSize > MAX_UNSIGNED_INT) throw invalid("The source AAC container is too large.");
 
@@ -83,6 +92,10 @@ public final class M4aRepackager {
         }
     }
 
+    /**
+     * Write ftyp, then one mdat containing every sample back to back, then the rebuilt moov (moov last is fine because
+     * chunkOffset was computed from the fixed ftyp size). Checks cancellation every 1024 samples to keep large files responsive.
+     */
     private static void write(File target, ByteBuffer source, List<Sample> samples, long dataSize, byte[] movie,
             ICancellation stop) throws IOException, InterruptedException {
         try (DataOutputStream output = new DataOutputStream(new BufferedOutputStream(
@@ -99,6 +112,7 @@ public final class M4aRepackager {
         }
     }
 
+    /** Build the fixed 28-byte ftyp box: size, major brand "M4A ", minor version 0, then compatible brands "M4A ", "mp42", "isom". */
     private static byte[] fileType() {
         ByteBuffer out = ByteBuffer.allocate(28);
         out.putInt(28).put("ftypM4A ".getBytes(StandardCharsets.ISO_8859_1)).putInt(0);

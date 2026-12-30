@@ -3,7 +3,11 @@ package com.audiopile.core.importing;
 import com.audiopile.core.interfaces.ICancellation;
 
 import java.io.IOException;
-/** Per-track, persisted three-attempt policy shared by all download workflow adapters. */
+/**
+ * Runs an external operation (audio search and download) under a persisted three-attempt budget and
+ * chooses a recovery strategy per classified failure. It is shared by all download adapters and is
+ * responsible for the attempt/backoff policy, never for performing the work itself.
+ */
 public final class DownloadRetryHandler {
     public static final int MAX_ATTEMPTS = 3;
     public enum Strategy { AUDIO_SEARCH, FRESH_DOWNLOAD, BACKOFF, STOP }
@@ -24,8 +28,12 @@ public final class DownloadRetryHandler {
         this.sleeper = sleeper;
     }
 
-    /** Resume the same job budget and checkpoint before each external attempt.
-     * Recovery never restarts the budget, and cancellation is never treated as a retry.
+    /**
+     * Runs the operation until it succeeds, the budget of {@code MAX_ATTEMPTS} is spent, or recovery
+     * gives up. Attempts already used in this run count against the budget, and the checkpoint is
+     * invoked before each attempt so the count is persisted first. After a failure, classification
+     * selects a strategy, {@code recovery} prepares the retry, and BACKOFF sleeps 500ms, then 1s.
+     * Interruption and cancellation propagate and are never retried.
      */
     public <T> Outcome<T> run(
             int alreadyUsed, IOperation<T> operation, ICheckpoint checkpoint,
@@ -64,6 +72,11 @@ public final class DownloadRetryHandler {
         return new Outcome<>(null, alreadyUsed, failure);
     }
 
+    /**
+     * Maps a failure code to the recovery strategy: no match or auth problems retry with a different
+     * search, invalid audio retries with a fresh download, transient or locked-file errors back off,
+     * and everything else is terminal.
+     */
     public static Strategy strategy(ImportFailure.Code code) {
         return switch (code) {
             case NO_MATCH, AUTH_REQUIRED -> Strategy.AUDIO_SEARCH;

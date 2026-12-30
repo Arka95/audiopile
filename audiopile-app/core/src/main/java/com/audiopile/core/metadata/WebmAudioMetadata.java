@@ -11,17 +11,25 @@ import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
-/** Appends standard Matroska text tags without changing existing WebM media or cue/seek offsets. */
+/** Writes and reads Matroska/WebM global text tags (Tags, Tag, SimpleTag elements) in EBML.
+ * Writing appends one Tags element at the end of the file and grows the Segment size, so no existing media
+ * or Cues/SeekHead byte offsets move. Reading walks the Segment's top-level elements and parses only Tags.
+ */
 final class WebmAudioMetadata {
+    // EBML element IDs (kept with their length-marker bits, as they appear in the file).
     private static final long EBML = 0x1A45DFA3L;
     private static final long SEGMENT = 0x18538067L;
     private static final long TAGS = 0x1254C367L;
+    /** Upper bound on a Tags element loaded into memory (2 MiB). */
     private static final int MAX_TAGS = 2 * 1024 * 1024;
+    /** An EBML element header: ID, data size (-1 when unknown-length) and the number of bytes the size field used. */
     private record Element(long id, long size, int sizeBytes) {}
     private WebmAudioMetadata() {}
 
-    /** Extend the owning Segment with global text tags and preserve every existing media position.
-     * If its length cannot fit the existing size field, use the standard unknown-length Segment form.
+    /** Appends a Tags element to the end of the file and enlarges the Segment to include it.
+     * It checks the EBML header and that the Segment is non-empty and (if sized) ends exactly at end of file.
+     * The Segment size field keeps its width; if the new size no longer fits it, the field is set to the
+     * standard all-ones unknown-length value instead.
      */
     static void write(File file, AudioMetadata.Tags tags) throws IOException {
         try (RandomAccessFile audio = new RandomAccessFile(file, "rw")) {
@@ -41,8 +49,8 @@ final class WebmAudioMetadata {
             audio.write(encoded);
             if (segment.size() >= 0) {
                 long updated = segment.size() + encoded.length;
-                long max = (1L << (7 * segment.sizeBytes())) - 1;
-                audio.seek(segmentStart + 4);
+                long max = (1L << (7 * segment.sizeBytes())) - 1; // all-ones is reserved for "unknown"
+                audio.seek(segmentStart + 4); // the 4-byte Segment ID is followed by its size field
                 audio.write(size(updated < max ? updated : -1, segment.sizeBytes()));
             }
             audio.getFD().sync();
@@ -51,6 +59,11 @@ final class WebmAudioMetadata {
         }
     }
 
+    /** Streams the Segment's children, skipping everything except the Tags element (bounded to 2 MiB) and
+     * returning the TITLE/ARTIST/ALBUM/SONG_ID/YOUTUBE_URL entries found. Non-WebM data gives empty Tags. An unknown-length
+     * Cluster is entered rather than skipped (its sized children are then read as if they were siblings);
+     * the remaining Segment length is tracked so malformed sizes fail instead of reading past the Segment.
+     */
     static AudioMetadata.Tags read(InputStream source) throws IOException {
         DataInputStream input = new DataInputStream(source);
         Element header = element(input);
@@ -87,6 +100,9 @@ final class WebmAudioMetadata {
         return AudioMetadata.Tags.from(values);
     }
 
+    /** Builds one Tags element holding a single Tag whose SimpleTag children are TagName/TagString pairs for
+     * TITLE, ARTIST, ALBUM, SONG_ID and YOUTUBE_URL (Matroska IDs 0x7373 Tag, 0x67C8 SimpleTag, 0x45A3 TagName, 0x4487 TagString).
+     */
     private static byte[] tags(AudioMetadata.Tags tags) throws IOException {
         ByteArrayOutputStream values = new ByteArrayOutputStream();
         for (Map.Entry<String, String> entry : Map.of("TITLE", tags.title(), "ARTIST", tags.artist(),
@@ -99,6 +115,9 @@ final class WebmAudioMetadata {
         return box(TAGS, box(0x7373, values.toByteArray()));
     }
 
+    /** Parses the children of a Tags payload recursively: Tag (0x7373) elements are descended into and SimpleTag
+     * (0x67C8) elements are read; each child must be sized and fit within the remaining bytes, otherwise the tag is invalid.
+     */
     private static void readTags(byte[] bytes, Map<String, String> values) throws IOException {
         DataInputStream input = new DataInputStream(new ByteArrayInputStream(bytes));
         while (input.available() > 0) {
@@ -111,6 +130,9 @@ final class WebmAudioMetadata {
         }
     }
 
+    /** Reads a SimpleTag's TagName (0x45A3) and TagString (0x4487) as UTF-8 and stores the pair in {@code values};
+     * a blank name is ignored, and a later pair with the same name overwrites an earlier one.
+     */
     private static void readSimple(byte[] bytes, Map<String, String> values) throws IOException {
         DataInputStream input = new DataInputStream(new ByteArrayInputStream(bytes));
         String key = "";
@@ -126,6 +148,10 @@ final class WebmAudioMetadata {
         if (!key.isBlank()) values.put(key, value);
     }
 
+    /** Reads an EBML element header: the ID keeps its length-marker bits (1-4 bytes, length from the first byte's
+     * leading zeros), then the size is a 1-8 byte variable-length integer whose marker bit is masked off. An
+     * all-ones size means unknown length and is returned as -1.
+     */
     private static Element element(java.io.DataInput input) throws IOException {
         int first = input.readUnsignedByte();
         int idLength = width(first, 4);
@@ -139,15 +165,22 @@ final class WebmAudioMetadata {
         return new Element(id, value == unknown ? -1 : value, length);
     }
 
+    /** Returns the EBML variable-length width, 1..max bytes: the position of the first set bit of the first byte
+     * (one leading zero bit per extra byte); a first byte with no set bit in range is invalid.
+     */
     private static int width(int first, int max) throws IOException {
         for (int width = 1; width <= max; width++) if ((first & (0x80 >>> (width - 1))) != 0) return width;
         throw new AudioMetadata.InvalidAudioException("Invalid EBML length.");
     }
 
+    /** Builds a UTF-8 string element with the given ID. */
     private static byte[] text(long id, String value) throws IOException {
         return box(id, value.getBytes(StandardCharsets.UTF_8));
     }
 
+    /** Encodes an element: the ID bytes big-endian, a size using the smallest width that can represent the length
+     * (all-ones is reserved for "unknown", hence the {@code - 1}), then the content.
+     */
     private static byte[] box(long id, byte[] content) throws IOException {
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         int length = idBytes(id);
@@ -159,12 +192,16 @@ final class WebmAudioMetadata {
         return output.toByteArray();
     }
 
+    /** Number of bytes an element ID occupies (IDs include their own length-marker bits). */
     private static int idBytes(long id) {
         int bytes = 1;
         while ((id >>> (bytes * 8)) != 0) bytes++;
         return bytes;
     }
 
+    /** Encodes a size as a fixed-width EBML variable-length integer: big-endian value bytes with the marker bit
+     * for {@code width} set in the first byte; a negative size writes the all-ones unknown-length value.
+     */
     private static byte[] size(long size, int width) {
         byte[] result = new byte[width];
         long value = size < 0 ? (1L << (width * 7)) - 1 : size;

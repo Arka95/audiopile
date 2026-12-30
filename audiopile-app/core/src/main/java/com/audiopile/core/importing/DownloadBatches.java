@@ -8,19 +8,28 @@ import java.util.concurrent.ExecutorCompletionService;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
-/** Bounded rolling downloads; all tasks stop before their workflow finalizes shared files. */
+/**
+ * Runs download tasks on a bounded thread pool with a rolling window: as soon as one task finishes
+ * the next is submitted. It is responsible for parallelism limits, failure and cancellation
+ * propagation, and for ensuring all tasks have stopped before the caller finalizes shared files.
+ */
 public final class DownloadBatches {
     public static final int HARD_MAX = 10;
     public static final int DEFAULT_PARALLEL = 3;
     public interface IOperation<T> { void run(T item) throws Exception; }
     private DownloadBatches() {}
 
+    /** Clamps the requested parallelism into the range 1 to {@code HARD_MAX}. */
     public static int limit(int requested) {
         return Math.max(1, Math.min(HARD_MAX, requested));
     }
 
-    /** Refill each free slot as work completes, propagating task failures and cancellation.
-     * Cancellation stops owned native processes and joins tasks before store/playlist finalization.
+    /**
+     * Runs every item with at most {@code limit(requested)} concurrent tasks, submitting a new item
+     * each time one completes. The first task failure is rethrown; on any failure the {@code cancel}
+     * hook stops owned native processes, the pool is shut down now, and all threads are joined
+     * (uninterruptibly, restoring the interrupt flag) before this method returns, so store and
+     * playlist finalization never races a running task.
      */
     public static <T> void run(List<T> items, int requested, IOperation<T> operation, Runnable cancel)
             throws Exception {
