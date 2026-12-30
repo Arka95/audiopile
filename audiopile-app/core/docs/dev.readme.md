@@ -54,9 +54,14 @@ run itself stays the primary exception and the reconcile failure is attached as 
 `DownloadRetryHandler` maps `NO_MATCH` and `AUTH_REQUIRED` to `AUDIO_SEARCH` (another search result; for
 `AUTH_REQUIRED` the failed link is excluded) and `ACCESS_DENIED` (HTTP 403) to `NEW_STREAM_LINK`. A 403 is a bad stream
 link from one extraction, so `YouTubeAudioDownloader.download` discards its selected stream on `ACCESS_DENIED` and the
-next attempt re-extracts a link for the same video. In `DownloadAudioAction.TrackAttempt.recover` the first refusal of
-a URL keeps the URL; a second refusal of the same URL excludes it and searches another video. A Track stops after
-three attempts and keeps the failure code of the last one.
+next attempt re-extracts a link for the same video. `AudioSourceRecovery.recover` holds that state (chosen URL, search
+variant, excluded URLs, fresh-download flag): the first refusal of a URL keeps the URL; a second refusal of the same URL
+excludes it and searches another video. A Track stops after three attempts and keeps the failure code of the last one.
+
+`SingleTrackDownload` gives a host feature that needs one Audio file (for example a recommended song) the same
+behaviour: it opens one downloader from an `IAudioDownloaderFactory`, runs it under `DownloadRetryHandler` with the
+same `AudioSourceRecovery`, and copies the finished file into a caller-owned folder before the downloader closes.
+`NewPipeClient.related` and `mix` list related videos and radio-mix videos as `AudioCandidate`s.
 
 ### Multi-playlist run flow
 

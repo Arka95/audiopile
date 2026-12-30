@@ -14,6 +14,7 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import org.schabi.newpipe.extractor.InfoItem;
 import org.schabi.newpipe.extractor.MediaFormat;
 import org.schabi.newpipe.extractor.NewPipe;
 import org.schabi.newpipe.extractor.Page;
@@ -123,17 +124,53 @@ public final class NewPipeClient implements YouTubeAudioDownloader.IExtractor {
         initialize();
         var handler = ServiceList.YouTube.getSearchQHFactory().fromQuery(query, List.of("videos"), "");
         SearchInfo info = SearchInfo.getInfo(ServiceList.YouTube, handler);
+        return videoCandidates(info.getRelatedItems(), 5, stop);
+    }
+
+    /**
+     * Reads the videos YouTube lists as related to {@code videoUrl}, in the order YouTube gives them. Rows that are not
+     * downloadable watch videos (shorts, channels, playlists) are skipped.
+     */
+    public List<AudioCandidate> related(String videoUrl, ICancellation stop) throws Exception {
+        stop.check();
+        initialize();
+        List<AudioCandidate> result = videoCandidates(
+                StreamInfo.getInfo(ServiceList.YouTube, videoUrl).getRelatedItems(), Integer.MAX_VALUE, stop);
+        stop.check();
+        return result;
+    }
+
+    /**
+     * Reads the videos of a YouTube radio mix (a {@code watch?v=...&list=RD...} link) in the order YouTube gives them,
+     * skipping rows that are not downloadable watch videos.
+     */
+    public List<AudioCandidate> mix(String mixUrl, ICancellation stop) throws Exception {
+        stop.check();
+        initialize();
+        List<AudioCandidate> result = videoCandidates(
+                PlaylistInfo.getInfo(ServiceList.YouTube, mixUrl).getRelatedItems(), Integer.MAX_VALUE, stop);
+        stop.check();
+        return result;
+    }
+
+    /**
+     * Converts the stream rows of a result list into candidates with canonical watch URLs, stopping after {@code limit}
+     * and checking cancellation per row. Rows without a canonical watch URL cannot be downloaded and are skipped.
+     */
+    static List<AudioCandidate> videoCandidates(List<? extends InfoItem> items, int limit, ICancellation stop)
+            throws InterruptedException {
         List<AudioCandidate> result = new ArrayList<>();
-        for (var item : info.getRelatedItems()) {
+        if (items == null) return result;
+        for (InfoItem item : items) {
             stop.check();
             if (item instanceof StreamInfoItem stream) {
                 try {
                     result.add(new AudioCandidate(YouTubeLinks.canonicalVideo(stream.getUrl()),
                             stream.getName(), stream.getUploaderName(), stream.getDuration(), ""));
                 } catch (IllegalArgumentException ignored) {
-                    // Non-video search rows cannot be download candidates.
+                    // Non-video rows cannot be download candidates.
                 }
-                if (result.size() == 5) break;
+                if (result.size() == limit) break;
             }
         }
         return result;
