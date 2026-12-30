@@ -30,6 +30,9 @@ final class DownloadAudioAction implements IImportAction<ImportStages.Prepared, 
     private final DownloadRetryHandler retry;
     private final ImportRun run;
     private final Set<String> coverArtChecked = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final Map<String, java.util.concurrent.locks.ReentrantLock> identityLocks =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<String, StoredTrack> failedOutcomes = new java.util.concurrent.ConcurrentHashMap<>();
 
     DownloadAudioAction(IPlaylistStore store, IAudioDownloaderFactory downloaders, int parallelism,
             IImportLibrary library, DownloadRetryHandler retry, ImportRun run) {
@@ -47,17 +50,31 @@ final class DownloadAudioAction implements IImportAction<ImportStages.Prepared, 
      * Returns the prepared data with the final counters once every occurrence is accounted for.
      */
     @Override public ImportStages.Downloaded execute(ImportStages.Prepared prepared) throws Exception {
-        Map<String, List<StoredTrack>> identities = new LinkedHashMap<>();
-        for (StoredTrack track : prepared.tracks()) {
-            identities.computeIfAbsent(track.track().identity(), ignored -> new ArrayList<>()).add(track);
-        }
-        downloadGroups(new ArrayList<>(identities.values()),
-                new Scope(prepared.playlist().name(), prepared.tracks().size()));
+        download(prepared.tracks(), new Scope(prepared.playlist().name(), prepared.tracks().size()));
         return new ImportStages.Downloaded(prepared, run.summary(prepared.tracks().size()));
     }
 
-    /** What progress updates report while groups download: a display name and the number of occurrences in the whole run. */
-    record Scope(String name, int total) {}
+    /**
+     * Groups the occurrences by Track identity (keeping playlist order) and downloads the groups, which the
+     * multi-playlist job calls once per playlist from several threads at the same time.
+     */
+    void download(List<StoredTrack> tracks, Scope scope) throws Exception {
+        Map<String, List<StoredTrack>> identities = new LinkedHashMap<>();
+        for (StoredTrack track : tracks) {
+            identities.computeIfAbsent(track.track().identity(), ignored -> new ArrayList<>()).add(track);
+        }
+        downloadGroups(new ArrayList<>(identities.values()), scope);
+    }
+
+    /**
+     * What progress updates report while groups download: a display name and the number of occurrences in the
+     * whole run, which may still grow while the multi-playlist job reads more playlists.
+     */
+    record Scope(String name, java.util.function.IntSupplier totalSupplier) {
+        Scope(String name, int total) { this(name, () -> total); }
+
+        int total() { return totalSupplier.getAsInt(); }
+    }
 
     /**
      * Downloads already grouped occurrences (one group per Track identity, which may span several
@@ -72,10 +89,24 @@ final class DownloadAudioAction implements IImportAction<ImportStages.Prepared, 
     /**
      * Processes the occurrences of one Track identity sequentially with a single downloader that is
      * closed afterwards. Each result is written to the Store before the next occurrence starts, and
-     * later duplicates reuse earlier outcomes from this group, so audio is fetched at most once.
+     * later duplicates reuse earlier outcomes from this group, so audio is fetched at most once. A lock per
+     * identity makes a worker that reaches a Track another worker is already fetching wait for it, then
+     * reuse the saved audio (or its failure) instead of fetching it again.
      */
     private void processGroup(List<StoredTrack> group, Scope scope) throws Exception {
         ProviderTrack track = group.get(0).track();
+        java.util.concurrent.locks.ReentrantLock identityLock =
+                identityLocks.computeIfAbsent(track.identity(), ignored -> new java.util.concurrent.locks.ReentrantLock());
+        identityLock.lockInterruptibly();
+        try {
+            processLockedGroup(group, scope, track);
+        } finally {
+            identityLock.unlock();
+        }
+    }
+
+    /** The body of {@link #processGroup}, run while this thread holds the lock of the group's identity. */
+    private void processLockedGroup(List<StoredTrack> group, Scope scope, ProviderTrack track) throws Exception {
         Map<String, StoredTrack> outcomes = new HashMap<>();
         IAudioDownloader downloader = downloaders.open(track, percent -> {
             run.percentages.put(track.identity(), Math.max(0, Math.min(100, percent)));
@@ -93,6 +124,7 @@ final class DownloadAudioAction implements IImportAction<ImportStages.Prepared, 
                 });
                 outcomes.put(result.track().identity(), result);
                 if (StoredTrack.FAILED.equals(result.status())) {
+                    failedOutcomes.put(result.track().identity(), result);
                     run.failed.incrementAndGet();
                     run.failedPlaylists.add(result.playlistUrl());
                 }
@@ -116,6 +148,7 @@ final class DownloadAudioAction implements IImportAction<ImportStages.Prepared, 
             return original;
         }
         StoredTrack shared = outcomes.get(original.track().identity());
+        if (shared == null) shared = failedOutcomes.get(original.track().identity());
         if (shared != null) {
             if (StoredTrack.DOWNLOADED.equals(shared.status())) run.reused.incrementAndGet();
             return new StoredTrack(original.key(), original.playlistUrl(), original.track(),

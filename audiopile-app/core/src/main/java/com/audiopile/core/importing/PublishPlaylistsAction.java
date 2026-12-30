@@ -103,7 +103,7 @@ final class PublishPlaylistsAction
             for (StoredTrack track : pending) store.putTrack(track.markPublished());
             published = pending.size();
         }
-        if (run.downloadsCompleted && run.completedWithoutFailure(playlist.url())) {
+        if (run.downloadsCompleted(playlist.url()) && run.completedWithoutFailure(playlist.url())) {
             synced = playlist.withLastSyncedAt(System.currentTimeMillis());
             store.putPlaylist(synced);
             playlist = synced;

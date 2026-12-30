@@ -70,6 +70,13 @@ public final class DownloadJobAdapter extends ListAdapter<WorkInfo, DownloadJobA
             view.jobStatus.setText(status == R.string.job_failed
                     ? context.getString(status, error == null ? "unknown" : error) : context.getString(status));
         }
+        int readingTotal = data.getInt("reading_total", 0);
+        if (multiple && job.getState() == WorkInfo.State.RUNNING && "reading_playlist".equals(stage) && readingTotal > 0) {
+            int readingPosition = data.getInt("reading_position", 0);
+            view.jobStatus.setText(name == null || name.isBlank()
+                    ? context.getString(R.string.job_reading_counted, readingPosition, readingTotal)
+                    : context.getString(R.string.job_reading_named, readingPosition, readingTotal, name));
+        }
         int total = data.getInt("total", 0);
         int completed = data.getInt("completed", 0);
         String detail = context.getString(R.string.job_counts, completed, total,

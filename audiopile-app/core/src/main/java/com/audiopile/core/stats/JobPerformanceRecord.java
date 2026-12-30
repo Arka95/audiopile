@@ -9,7 +9,7 @@ package com.audiopile.core.stats;
  * @param playlistsFailed links that could not be parsed
  * @param parseMillisTotal sum of the per-playlist parse times
  * @param parseMillisAvg {@code parseMillisTotal} divided by {@code playlistsTotal}, 0 when there were none
- * @param downloadMillisTotal wall time of the download stage
+ * @param downloadMillisTotal sum of the per-playlist download times, which overlap in wall time
  * @param tracksTotal distinct Track identities across all playlists
  * @param downloaded Track occurrences whose Audio was downloaded in this job
  * @param reused Track occurrences satisfied by Audio that already existed or was downloaded for a duplicate

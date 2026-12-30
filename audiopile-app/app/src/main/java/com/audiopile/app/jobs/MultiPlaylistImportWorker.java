@@ -12,6 +12,7 @@ import androidx.work.WorkerParameters;
 
 import com.audiopile.app.AudiopileApplication;
 import com.audiopile.app.R;
+import com.audiopile.app.data.model.PlaylistSummary;
 import com.audiopile.app.data.storage.LibraryPreferences;
 import com.audiopile.app.host.AndroidImportHost;
 import com.audiopile.core.MultiPlaylistImportJob;
@@ -21,7 +22,10 @@ import com.audiopile.core.importing.ImportMetrics;
 import com.audiopile.core.model.ImportProgress;
 import com.audiopile.core.model.PlaylistLink;
 
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
@@ -41,7 +45,9 @@ public final class MultiPlaylistImportWorker extends Worker {
     private static final String READING = "reading_playlist";
 
     private final ProgressThrottle throttle = new ProgressThrottle(READING);
+    private final Map<String, String> names = new HashMap<>();
     private volatile ImportProgress progress;
+    private volatile Reading reading;
     private int parallelLimit;
     private int playlistCount;
 
@@ -116,10 +122,13 @@ public final class MultiPlaylistImportWorker extends Worker {
      * unfinished single-playlist job already holds; it queries WorkManager, so it must not run on the main thread.
      */
     private List<String> linksToSync(AudiopileApplication app) throws Exception {
-        List<String> stored = app.getPlaylistImporters().fromText(
-                app.getRemotePlaylistRepository().loadPlaylistSummaries().stream()
-                        .map(summary -> summary.getRemotePlaylist().url()).toList())
-                .stream().map(PlaylistLink::url).toList();
+        List<String> stored = new ArrayList<>();
+        for (PlaylistSummary summary : app.getRemotePlaylistRepository().loadPlaylistSummaries()) {
+            for (PlaylistLink link : app.getPlaylistImporters().fromText(List.of(summary.getRemotePlaylist().url()))) {
+                stored.add(link.url());
+                names.put(link.url(), summary.getName());
+            }
+        }
         return MultiSyncPlan.linksToSync(stored, ImportJobs.pendingSources(app));
     }
 
@@ -130,14 +139,25 @@ public final class MultiPlaylistImportWorker extends Worker {
      */
     private synchronized void update(ImportProgress value) {
         if (!throttle.admit(value, SystemClock.elapsedRealtime())) return;
-        progress = ImportWorkData.syncProgress(value);
+        if (READING.equals(value.stage())) {
+            reading = new Reading(names.getOrDefault(value.title(), ""), value.completed(), value.total());
+        } else {
+            progress = ImportWorkData.syncProgress(value);
+        }
         setProgressAsync(data(value.stage()).build());
         setForegroundAsync(foreground());
     }
 
+    /** Builds the data of one stage; the reading stage also names the playlist being read and its place in the job. */
     private Data.Builder data(String stage) {
-        return ImportWorkData.syncStage(stage, parallelLimit, progress, playlistCount);
+        Data.Builder builder = ImportWorkData.syncStage(stage, parallelLimit, progress, playlistCount);
+        Reading current = reading;
+        return READING.equals(stage) && current != null
+                ? ImportWorkData.withReading(builder, current.name(), current.position(), current.total()) : builder;
     }
+
+    /** The playlist link being read: its name when known, its 1-based position and the number of links. */
+    private record Reading(String name, int position, int total) {}
 
     /** Builds the ongoing data-sync notification with the number of playlists; Cancel cancels this work. */
     private ForegroundInfo foreground() {
