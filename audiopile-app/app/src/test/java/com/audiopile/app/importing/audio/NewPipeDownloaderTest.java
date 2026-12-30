@@ -5,6 +5,7 @@ import com.audiopile.app.importing.ImportFailure;
 import com.audiopile.app.importing.ImportMetrics;
 import com.audiopile.app.importing.RemoteTrack;
 import com.audiopile.app.importing.SongRetryHandler;
+import com.audiopile.core.metadata.AudioMetadata;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -18,12 +19,12 @@ import static org.junit.Assert.*;
 public class NewPipeDownloaderTest {
     @Rule public TemporaryFolder temp = new TemporaryFolder();
     private static final AudioSettings SETTINGS = new AudioSettings(AudioFormat.M4A, 192);
-    private static final String VIDEO = AudioMetadataTest.VIDEO;
+    private static final String VIDEO = AudioFixtures.VIDEO;
     private static final RemoteTrack TRACK = new RemoteTrack("id", "Example", "Artist", "", 1, 200, VIDEO);
 
     @Test public void originalVideoBypassesSearchAndExcludedSourceFallsBack() throws Exception {
         FakeExtractor extractor = new FakeExtractor();
-        try (var group = group(extractor, AudioMetadataTest.m4a());
+        try (var group = group(extractor, AudioFixtures.m4a());
              var child = group.open(TRACK, ignored -> {})) {
             assertEquals(VIDEO, child.search(TRACK, 0, Set.of()));
             assertEquals(0, extractor.searches);
@@ -35,7 +36,7 @@ public class NewPipeDownloaderTest {
     @Test public void downloadsNativeM4aTagsItAndReextractsCompletedOrFreshAttempts() throws Exception {
         FakeExtractor extractor = new FakeExtractor();
         File parent = temp.newFolder();
-        byte[] source = AudioMetadataTest.m4a();
+        byte[] source = AudioFixtures.m4a();
         ImportMetrics metrics = new ImportMetrics("test");
         try (var group = new NewPipeDownloader.Group(parent, "test", SETTINGS, () -> {}, extractor,
                 url -> new HttpAudioTransferTest.FakeConnection(200, source, source.length, null),
@@ -80,7 +81,7 @@ public class NewPipeDownloaderTest {
 
     @Test public void containerPreparationRunsBeforeTaggingAndPublishesItsOutput() throws Exception {
         byte[] source = new byte[]{1, 2, 3};
-        byte[] prepared = AudioMetadataTest.m4a();
+        byte[] prepared = AudioFixtures.m4a();
         try (var group = new NewPipeDownloader.Group(temp.newFolder(), "test", SETTINGS, () -> {},
                 new FakeExtractor(), url -> new HttpAudioTransferTest.FakeConnection(200, source, source.length, null),
                 (file, format, stop) -> {
@@ -91,13 +92,13 @@ public class NewPipeDownloaderTest {
              var child = group.open(TRACK, ignored -> {})) {
             File output = child.download(TRACK, VIDEO, false);
             try (var input = Files.newInputStream(output.toPath())) {
-                assertEquals("id", AudioMetadata.read(input, output.getName()).songId());
+                assertEquals("id", AudioMetadata.read(input, output.getName()).trackId());
             }
         }
     }
 
     @Test public void artworkOffSkipsImageRequestsForNewAndReusedAudio() throws Exception {
-        byte[] source = AudioMetadataTest.m4a();
+        byte[] source = AudioFixtures.m4a();
         RemoteTrack original = TRACK.withArtwork("https://images.example/original.jpg", "");
         List<String> reads = new java.util.ArrayList<>();
         try (var group = new NewPipeDownloader.Group(temp.newFolder(), "no-cover", SETTINGS, () -> {},
@@ -111,14 +112,14 @@ public class NewPipeDownloaderTest {
             File output = child.download(original, VIDEO, false);
             assertNull(child.artwork(original));
             try (var input = Files.newInputStream(output.toPath())) {
-                assertEquals(0, AudioMetadata.readArtwork(input, output.getName()).length);
+                assertEquals(0, AudioMetadata.readCoverArt(input, output.getName()).length);
             }
             assertEquals(List.of("https://example.test/audio"), reads);
         }
     }
 
     @Test public void embedsOriginalRecordingArtworkAfterContainerPreparation() throws Exception {
-        byte[] source = AudioMetadataTest.m4a();
+        byte[] source = AudioFixtures.m4a();
         byte[] jpeg = {(byte) 0xff, (byte) 0xd8, 4, (byte) 0xff, (byte) 0xd9};
         RemoteTrack original = TRACK.withArtwork("https://images.example/original.jpg", "");
         List<String> reads = new java.util.ArrayList<>();
@@ -132,7 +133,7 @@ public class NewPipeDownloaderTest {
              var child = group.open(original, ignored -> {})) {
             File output = child.download(original, VIDEO, false);
             try (var input = Files.newInputStream(output.toPath())) {
-                assertArrayEquals(jpeg, AudioMetadata.readArtwork(input, output.getName()));
+                assertArrayEquals(jpeg, AudioMetadata.readCoverArt(input, output.getName()));
             }
             assertEquals(List.of("https://example.test/audio", "https://images.example/original.jpg"), reads);
         }

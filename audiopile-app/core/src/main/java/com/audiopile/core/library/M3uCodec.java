@@ -127,7 +127,7 @@ public final class M3uCodec {
     }
 
     /** Wraps entries in a document with the standard header and no extra directives. */
-    static Document newDocument(List<PlaylistEntry> entries) {
+    public static Document newDocument(List<PlaylistEntry> entries) {
         return new Document(HEADER, List.of(), entries, List.of());
     }
 

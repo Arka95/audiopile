@@ -1,27 +1,18 @@
 package com.audiopile.app.importing;
 
-import com.audiopile.app.data.catalog.CatalogPlaylist;
-import com.audiopile.app.data.catalog.CatalogSong;
-import com.audiopile.app.data.catalog.CatalogStore;
-
 import java.io.File;
-import java.io.IOException;
-import java.util.List;
 import java.util.Set;
 import java.util.function.IntConsumer;
 
 /**
- * The app-side seams the recommended-song download still uses: where an Audio is found, downloaded and saved.
+ * The app-side seams the recommended-song download still uses: how an Audio is found and downloaded.
  *
- * <p>Playlist import no longer runs here; it runs in core's {@code PlaylistImportJob}. This holder remains only until
- * the recommendation download also moves to core, at which point it is deleted with {@code ImportLibrary} and
- * {@code NewPipeDownloader}.
+ * <p>Playlist import no longer runs here; it runs in core's {@code PlaylistImportJob}, and the recommended Audio is
+ * saved through core's {@code ImportLibrary}. This holder remains only until the recommendation download also moves
+ * to core, at which point it is deleted with {@code NewPipeDownloader}.
  */
 public final class ImportWorkflow {
     private ImportWorkflow() {}
-
-    /** An Audio already saved in the library, identified by its YouTube watch URL and its library-relative path. */
-    public record ExistingAudio(String youtubeUrl, String path) {}
 
     /** Finds and downloads the Audio for one Track; one instance serves one Track and is closed after it. */
     public interface Downloader extends AutoCloseable {
@@ -38,19 +29,5 @@ public final class ImportWorkflow {
         Downloader open(RemoteTrack track, IntConsumer percent) throws Exception;
         default void cancel() {}
         default boolean ownsChildren() { return true; }
-    }
-
-    /** The library operations around a download: reuse lookup, saving the Audio, publishing and Store export. */
-    public interface Library {
-        default boolean blacklisted(RemoteTrack track) throws IOException { return false; }
-        ExistingAudio existing(RemoteTrack track) throws IOException;
-        String save(File file, RemoteTrack track, String youtubeUrl) throws IOException;
-        String publish(CatalogPlaylist playlist, List<CatalogSong> songs) throws IOException;
-        default String existingPlaylist(CatalogPlaylist playlist) throws IOException {
-            return playlist.documentUri();
-        }
-        void exportMetadata(CatalogStore store) throws IOException;
-        default void enrichArtwork(ExistingAudio audio, RemoteTrack track, Downloader downloader,
-                SongRetryHandler.Cancellation stop) throws Exception {}
     }
 }

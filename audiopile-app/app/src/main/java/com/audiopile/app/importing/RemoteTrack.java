@@ -37,6 +37,14 @@ public record RemoteTrack(
                 : "id:" + songId.strip().toLowerCase(java.util.Locale.ROOT);
     }
 
+    /** Returns the same Track as core's {@link com.audiopile.core.model.ProviderTrack}, which the library
+     * and tag writers use; a temporary bridge until the recommendation download works on core's type.
+     */
+    public com.audiopile.core.model.ProviderTrack toProvider() {
+        return new com.audiopile.core.model.ProviderTrack(songId, title, artist, album, position,
+                durationSeconds, songUrl, artworkUrl, playlistArtworkUrl);
+    }
+
     public boolean matches(RemoteTrack requested) {
         return requested.songId().isBlank()
                 ? !requested.title().isBlank()

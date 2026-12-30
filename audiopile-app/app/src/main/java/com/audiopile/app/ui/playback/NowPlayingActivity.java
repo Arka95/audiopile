@@ -281,7 +281,7 @@ public final class NowPlayingActivity extends AppCompatActivity {
     private void bindPlaylistPicker() {
         playlistSheet = AddToPlaylistSheet.bind(this, view.getRoot(), playlists, created -> {}, added -> {
             if (!added.playlist().getName().equalsIgnoreCase(
-                    com.audiopile.app.data.storage.PlaylistNames.FAVOURITES) || player == null
+                    com.audiopile.core.library.PlaylistNames.FAVOURITES) || player == null
                     || player.getCurrentMediaItem() == null) return;
             var current = player.getCurrentMediaItem();
             if (added.path().equals(PlaybackConnection.path(current))

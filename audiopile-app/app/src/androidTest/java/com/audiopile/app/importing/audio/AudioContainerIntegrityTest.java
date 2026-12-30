@@ -9,6 +9,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 
 import com.audiopile.app.importing.RemoteTrack;
+import com.audiopile.core.metadata.AudioMetadata;
 
 import org.junit.After;
 import org.junit.Before;
@@ -51,9 +52,10 @@ public class AudioContainerIntegrityTest {
 
     static void assertRoundTrip(File file) throws Exception {
         byte[] sourceSamples = encodedSamples(file);
-        assertThrows(AudioMetadata.InvalidAudioException.class, () -> AudioMetadata.write(file, TRACK, URL));
+        assertThrows(AudioMetadata.InvalidAudioException.class,
+                () -> AudioMetadata.write(file, TRACK.toProvider(), URL));
         M4aAudioContainer.prepare(file, AudioFormat.M4A, () -> {});
-        AudioMetadata.write(file, TRACK, URL);
+        AudioMetadata.write(file, TRACK.toProvider(), URL);
         assertArrayEquals(sourceSamples, encodedSamples(file));
         try (InputStream input = Files.newInputStream(file.toPath())) {
             assertEquals(new AudioMetadata.Tags(TRACK.title(), TRACK.artist(), TRACK.album(), TRACK.songId(), URL),

@@ -12,7 +12,7 @@ Related documents: [project README](../../../README.md) | [core guide](README.md
 |---|---|---|
 | `core` (`com.audiopile.core`) | Import, download, tagging, Store and library logic | Java standard library only; `org.json` is `compileOnly` (the host supplies it); NewPipeExtractor is an `api` dependency |
 | `core-cli` (`com.audiopile.cli`) | Desktop program and reference host adapters (NIO files, JDBC SQLite for the developer databases) | `core`, `org.json`, `sqlite-jdbc` |
-| `app` | Android application; it does not use `core` yet | Android SDK |
+| `app` | Android application; depends on `core` for playlist import, Store (CSV), library files, tags and models | Android SDK |
 
 Prerequisites: JDK 17 and Gradle 8.9 (no wrapper). The Android SDK is needed only for `:app` tasks.
 

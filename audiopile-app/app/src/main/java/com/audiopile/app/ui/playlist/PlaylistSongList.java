@@ -1,6 +1,6 @@
 package com.audiopile.app.ui.playlist;
 
-import com.audiopile.app.data.model.PlaylistEntry;
+import com.audiopile.core.model.PlaylistEntry;
 
 import java.util.ArrayList;
 import java.util.List;

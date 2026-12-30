@@ -6,6 +6,7 @@ import android.media.MediaFormat;
 import android.media.MediaMuxer;
 
 import com.audiopile.app.importing.SongRetryHandler;
+import com.audiopile.core.metadata.AudioMetadata;
 
 import java.io.File;
 import java.io.FileInputStream;

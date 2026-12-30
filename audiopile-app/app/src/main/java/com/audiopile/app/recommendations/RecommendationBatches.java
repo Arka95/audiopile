@@ -8,7 +8,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.LinkedHashSet;
 import com.audiopile.app.data.model.LibraryTrack;
-import com.audiopile.app.data.model.PlaylistEntry;
+import com.audiopile.core.model.PlaylistEntry;
 
 /** Pages a configurable number of ranked songs while retaining the last selection's hidden ordered tail. */
 public final class RecommendationBatches {

@@ -25,6 +25,6 @@ public final class AndroidPlaylistStores {
      * I/O: call from a worker thread. Throws {@link IOException} when the tree is unavailable or a CSV file is invalid.
      */
     public static IPlaylistStore open(Context context, Uri root) throws IOException {
-        return new CsvPlaylistStore(new AndroidTextFiles(new LibraryFiles(context, root).csvFiles()));
+        return new CsvPlaylistStore(new LibraryFiles(context, root).csvFiles());
     }
 }

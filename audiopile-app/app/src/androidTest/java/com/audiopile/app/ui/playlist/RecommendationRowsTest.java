@@ -12,7 +12,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 
 import com.audiopile.app.R;
-import com.audiopile.app.data.model.PlaylistEntry;
+import com.audiopile.core.model.PlaylistEntry;
 import com.audiopile.app.recommendations.OnlineSong;
 import com.audiopile.app.ui.common.UiState;
 

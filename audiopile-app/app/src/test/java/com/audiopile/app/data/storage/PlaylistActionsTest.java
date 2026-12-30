@@ -7,7 +7,7 @@ import com.audiopile.core.model.ProviderTrack;
 import com.audiopile.core.model.StoredPlaylist;
 import com.audiopile.core.model.StoredTrack;
 import com.audiopile.core.store.CsvPlaylistStore;
-import com.audiopile.app.data.model.PlaylistDocument;
+import com.audiopile.core.model.PlaylistDocument;
 
 import org.junit.Test;
 

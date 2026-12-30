@@ -11,6 +11,7 @@ import com.audiopile.app.importing.RemoteTrack;
 import com.audiopile.app.importing.SongRetryHandler;
 import com.audiopile.app.importing.providers.youtube.NewPipeClient;
 import com.audiopile.app.importing.providers.youtube.YouTubeLinks;
+import com.audiopile.core.metadata.AudioMetadata;
 
 import java.io.File;
 import java.io.IOException;
@@ -221,7 +222,7 @@ public final class NewPipeDownloader implements ImportWorkflow.Downloader {
                     byte[] cover = artworkEnabled() && selected.format() == AudioFormat.M4A
                             ? group.measure("artwork_load", () -> artwork.load(track)) : null;
                     group.measure("audio_tag", () -> {
-                        AudioMetadata.write(output, track, canonical, cover);
+                        AudioMetadata.write(output, track.toProvider(), canonical, cover);
                         return null;
                     });
                 }

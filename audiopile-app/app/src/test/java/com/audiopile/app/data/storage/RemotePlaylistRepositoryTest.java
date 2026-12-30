@@ -1,6 +1,6 @@
 package com.audiopile.app.data.storage;
 
-import com.audiopile.app.data.model.PlaylistEntry;
+import com.audiopile.core.model.PlaylistEntry;
 import com.audiopile.app.data.model.PlaylistSummary;
 import com.audiopile.core.interfaces.IPlaylistStore;
 import com.audiopile.core.interfaces.ITextFiles;

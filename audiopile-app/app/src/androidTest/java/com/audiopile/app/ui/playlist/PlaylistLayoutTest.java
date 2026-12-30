@@ -35,7 +35,7 @@ public class PlaylistLayoutTest {
                 binding.getRoot().setLayoutDirection(direction);
                 var adapter = new SongAdapter(null, false);
                 adapter.submitEntries(java.util.List.of(
-                        com.audiopile.app.data.model.PlaylistEntry.fromPath("Music/Example.m4a")));
+                        com.audiopile.core.model.PlaylistEntry.fromPath("Music/Example.m4a")));
                 binding.songList.setLayoutManager(new androidx.recyclerview.widget.LinearLayoutManager(context));
                 binding.songList.setAdapter(adapter);
                 for (int width : new int[] {320, 360, 600}) {

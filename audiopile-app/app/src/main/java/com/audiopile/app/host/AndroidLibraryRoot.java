@@ -46,7 +46,7 @@ public final class AndroidLibraryRoot implements ILibraryRoot {
 
     /** A text view of the {@code data} folder; reads give "" for missing files and writes replace atomically. */
     @Override public ITextFiles csvFiles() throws IOException {
-        return new AndroidTextFiles(files.csvFiles());
+        return files.csvFiles();
     }
 
     /** Reads the bookkeeping file after recovering any interrupted replacement of it; empty when it does not exist. */
@@ -93,7 +93,7 @@ public final class AndroidLibraryRoot implements ILibraryRoot {
     @Override public void addMissingCoverArt(String audioPath, byte[] coverArt, ICancellation cancellation)
             throws IOException, InterruptedException {
         synchronized (playlistLock) {
-            files.addMissingArtwork(audioPath, coverArt, cancellation::check);
+            files.addMissingCoverArt(audioPath, coverArt, cancellation);
         }
     }
 

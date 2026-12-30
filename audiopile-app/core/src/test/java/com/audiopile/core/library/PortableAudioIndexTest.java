@@ -105,6 +105,31 @@ public class PortableAudioIndexTest {
         assertNull(files.legacy);
     }
 
+    @Test public void deletionRemovesEveryRecordOfTheFileAndKeepsOtherRecordsWithTheirExtraFields() throws Exception {
+        String text = """
+                [{"path":"Song.mp3","song":{"song_id":"a"}},
+                 {"path":"song.MP3","song":{"song_id":"b"}},
+                 {"path":"Other.mp3","song":{"song_id":"c"},"extra":"kept"}]
+                """;
+        JSONArray records = new JSONArray(PortableAudioIndex.withoutPath(text, "../Music/Song.mp3"));
+        assertEquals(1, records.length());
+        assertEquals("Other.mp3", records.getJSONObject(0).getString("path"));
+        assertEquals("kept", records.getJSONObject(0).getString("extra"));
+        assertThrows(IOException.class, () -> PortableAudioIndex.withoutPath(text, "../Other/Song.mp3"));
+        assertThrows(IOException.class, () -> PortableAudioIndex.withoutPath(text, "../Music/../Song.mp3"));
+    }
+
+    @Test public void identitiesOfADeletedFileAreRecoveredFromEveryMatchingRecord() throws Exception {
+        String text = """
+                [{"path":"Song.mp3","song":{"song_id":"a","title":"First"}},
+                 {"path":"song.MP3","song":{"song_id":"b","title":"Second"}},
+                 {"path":"Other.mp3","song":{"song_id":"c","title":"Other"}}]
+                """;
+        assertEquals(List.of("a", "b"), PortableAudioIndex.tracksAtPath(text, "../Music/Song.mp3").stream()
+                .map(ProviderTrack::trackId).toList());
+        assertThrows(IOException.class, () -> PortableAudioIndex.tracksAtPath("not json", "../Music/Song.mp3"));
+    }
+
     private static ProviderTrack track(String id) {
         return new ProviderTrack(id, "Title", "Artist", "Album", 1, 185, "");
     }

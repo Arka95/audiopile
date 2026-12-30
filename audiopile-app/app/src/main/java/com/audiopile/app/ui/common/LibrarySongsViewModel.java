@@ -226,7 +226,7 @@ public final class LibrarySongsViewModel extends AndroidViewModel {
             }
             ((AudiopileApplication) getApplication()).getPlayback().play(
                     com.audiopile.app.playback.PlaybackQueue.playlist(
-                            List.of(com.audiopile.app.data.model.PlaylistEntry.fromPath(path)), 0));
+                            List.of(com.audiopile.core.model.PlaylistEntry.fromPath(path)), 0));
             return;
         }
         if (resolvingAudio) return;
