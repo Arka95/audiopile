@@ -267,6 +267,10 @@ Audiopile vibrates directly, so feedback works even with Android touch feedback 
 
 Use **Remote Playlists > Sync** to download from all supported remote playlists,
 or the **Sync** header button in an open remote playlist for that source.
+Syncing all remote playlists runs as one job in the Downloads tab ("Syncing N
+playlists"): songs shared by several playlists are downloaded once, a playlist
+that cannot be read is skipped and counted, and cancelling still publishes the
+playlists already imported.
 Before downloading, Sync
 reads `data\amazonmusic.playlists.csv` and `data\all_songs.partial.csv`,
 retaining existing download records, and writes updates back to the same CSV files.
@@ -323,6 +327,7 @@ short usage notes for every section, filter shape and menu action.
 | Preferred download settings | M4A or WebM, with 96, 128, 160, 192, 256 or 320 kbps preferred. Default: M4A / 192 kbps. |
 | Download album art | Off by default. When enabled, available source artwork is embedded in new M4A files and can fill missing covers in existing M4A/MP3 files on sync. |
 | Recommendations | Enabled by default; **Recommended songs** accepts 3–8, default 5. Displayed songs prepare temporary audio in the background. Disabling preserves lists/audio and does not cancel queued adds. |
+| Developer options | Both off by default and applied to the next **Sync all remote playlists**. **Use a temporary database while importing several playlists** keeps the job's working data in a temporary database. **Record import performance statistics** saves timings and failure traces for 7 days in a statistics database in the app's private storage; there is no viewer. |
 
 The selected bitrate is the highest available at or below the preference, or
 the lowest above it. An unavailable format is reported; existing audio is reused.
