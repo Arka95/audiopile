@@ -24,7 +24,15 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.json.JSONTokener;
-/** Reads public Amazon playlist DOM rows in an isolated, bounded, main-thread WebView session. */
+/**
+ * Provider importer for public Amazon Music playlists, which have no static page data to parse.
+ * It recognizes {@code /playlists/<id>} and {@code /user-playlists/<id>} links through
+ * {@link AmazonLinks}, opens them in an isolated, bounded browser session, scrolls the virtualized
+ * list while running {@link #SNAPSHOT} (a script that reads either the older {@code music-image-row}
+ * attributes or the newer React row props) and merges the snapshots into Track entries (title,
+ * artists, album, duration, CoverArt URL). It returns a {@link ProviderPlaylist} only when the row
+ * count matches the count advertised by the page; otherwise it raises an {@link ImportFailure}.
+ */
 public final class AmazonPlaylistImporter extends ProviderPlaylistImporter {
     private static final long TOTAL_TIMEOUT_MS = 300_000;
     private static final long CONTENT_TIMEOUT_MS = 75_000;
@@ -32,6 +40,15 @@ public final class AmazonPlaylistImporter extends ProviderPlaylistImporter {
     private static final int MAX_ROWS = 20_000;
     private static final Pattern COUNT = Pattern.compile("([\\d,]+)\\s+(?:songs?|tracks?)\\b",
             Pattern.CASE_INSENSITIVE);
+    /**
+     * Page script that returns a JSON string describing the playlist currently rendered.
+     * Fields: {@code ready} (header or rows present), {@code rows} (href, title, artist, album,
+     * coverArt, key, position, duration per Track), {@code name}, {@code coverArt}, {@code total}
+     * (the "N songs" text), {@code playlistHeader} and {@code candidateRows} (evidence that tracks
+     * exist). Older pages expose row data as element attributes; newer pages only in React fiber
+     * props, which are walked upward (max 32 levels) from each list item to find the matching
+     * track whose playlist id equals the URL's last path segment.
+     */
     static final String SNAPSHOT = """
             (() => {
               const h = document.querySelector('music-detail-header[headline]');
@@ -97,6 +114,10 @@ public final class AmazonPlaylistImporter extends ProviderPlaylistImporter {
                 total: h?.getAttribute('tertiary-text') || total});
             })()
             """;
+    /**
+     * Page script that scrolls every vertically scrollable element by about 80% of its height.
+     * Returns true if any element actually moved, which lets the loop detect the end of the list.
+     */
     private static final String SCROLL = """
             (() => {
               let moved = false;
@@ -120,6 +141,10 @@ public final class AmazonPlaylistImporter extends ProviderPlaylistImporter {
 
     private final IBrowserSession.IFactory browsers;
 
+    /**
+     * Creates the importer for {@link Provider#AMAZON}.
+     * The factory opens one isolated browser session per import.
+     */
     public AmazonPlaylistImporter(IBrowserSession.IFactory browsers) {
         super(Provider.AMAZON);
         this.browsers = browsers;
@@ -159,6 +184,7 @@ public final class AmazonPlaylistImporter extends ProviderPlaylistImporter {
                     continue;
                 }
                 if (!settled) {
+                    // First ready snapshot: wait once so lazily rendered rows can appear before scrolling.
                     settled = true;
                     Thread.sleep(SETTLE_DELAY_MS);
                     continue;
@@ -167,6 +193,7 @@ public final class AmazonPlaylistImporter extends ProviderPlaylistImporter {
                 collector.add(snapshot);
                 boolean moved = "true".equals(browser.evaluate(SCROLL));
                 stable = !moved && collector.size() == before ? stable + 1 : 0;
+                // The list is finished after STABLE_SCROLLS rounds with no scroll movement and no new rows.
                 scrolls++;
                 if (stable >= STABLE_SCROLLS || scrolls >= MAX_SCROLLS) {
                     return collector.playlist(scrolls >= MAX_SCROLLS);
@@ -182,7 +209,11 @@ public final class AmazonPlaylistImporter extends ProviderPlaylistImporter {
         }
     }
 
-    /** True once the page has loaded and is a public Amazon Music page; otherwise fails the import. */
+    /**
+     * Returns true once the page has finished loading on an Amazon Music URL; false while loading.
+     * Fails the import with SOURCE_UNAVAILABLE on a redirect off Amazon Music and with
+     * AUTH_REQUIRED when the browser lands on a sign-in page (the playlist is not public).
+     */
     private static boolean loadedAmazonPage(IBrowserSession browser) throws IOException, ImportFailure {
         if (!browser.loaded()) return false;
         String url = browser.url();
@@ -201,16 +232,27 @@ public final class AmazonPlaylistImporter extends ProviderPlaylistImporter {
         return AmazonLinks.isAmazonPage(url);
     }
 
+    /**
+     * Runs {@link #SNAPSHOT} in the browser and parses its result into a JSON object.
+     * The browser returns the script's string result possibly JSON-quoted, so it is unwrapped
+     * with a tokener before parsing; malformed output raises {@link JSONException}.
+     */
     private static JSONObject snapshot(IBrowserSession browser) throws IOException, JSONException {
         Object decoded = new JSONTokener(browser.evaluate(SNAPSHOT)).nextValue();
         return new JSONObject(String.valueOf(decoded));
     }
 
+    /** Builds a SOURCE_UNAVAILABLE failure (no HTTP status) carrying the given user-facing message. */
     private static ImportFailure unavailable(String message) {
         return new ImportFailure(ImportFailure.Code.SOURCE_UNAVAILABLE, -1, message);
     }
 
-    /** Merges virtualized snapshots by playlist slot, retaining repeated tracks and count evidence. */
+    /**
+     * Accumulates browser snapshots into one ordered Track list, because the page only renders
+     * the rows currently scrolled into view. Rows are keyed by playlist position (or row key, or
+     * metadata as a last resort) so repeated tracks stay distinct and re-seen rows update in place.
+     * It also remembers name, CoverArt and the advertised track count used to verify completeness.
+     */
     static final class Collector {
         private final String url;
         private final Map<String, ProviderTrack> rows = new LinkedHashMap<>();
@@ -227,6 +269,11 @@ public final class AmazonPlaylistImporter extends ProviderPlaylistImporter {
             return rows.size();
         }
 
+        /**
+         * Records whether a snapshot shows evidence that the playlist has tracks (a header with a
+         * positive track count, or row candidates when no count is shown).
+         * This later distinguishes an empty playlist from rows that could not be read.
+         */
         void observe(JSONObject snapshot) {
             int count = advertisedCount(snapshot);
             if (snapshot.optBoolean("playlistHeader")
@@ -235,6 +282,12 @@ public final class AmazonPlaylistImporter extends ProviderPlaylistImporter {
             }
         }
 
+        /**
+         * Merges one snapshot: updates name, CoverArt and expected count, then stores each row.
+         * Rows without a recognizable Track link, title or artist are skipped; the slot key is the
+         * row position, else its data key, else its metadata. Exceeding {@code MAX_ROWS} raises
+         * {@link JSONException}. Cover art from an earlier sighting is kept when a later one lacks it.
+         */
         void add(JSONObject snapshot) throws JSONException {
             observe(snapshot);
             if (!snapshot.optString("coverArt").isBlank()) coverArt = snapshot.optString("coverArt");
@@ -279,6 +332,11 @@ public final class AmazonPlaylistImporter extends ProviderPlaylistImporter {
             }
         }
 
+        /**
+         * Chooses the failure for a timed-out session from what was collected so far.
+         * No readable rows despite evidence of tracks is SOURCE_FORMAT_CHANGED, some rows is
+         * SOURCE_INCOMPLETE, and nothing at all is SOURCE_UNAVAILABLE.
+         */
         ImportFailure timeoutFailure() {
             if (unreadableTracks()) {
                 return ImportFailure.sourceFormatChanged("The Amazon playlist tracks could not be read.");
@@ -289,10 +347,16 @@ public final class AmazonPlaylistImporter extends ProviderPlaylistImporter {
             return unavailable("The public playlist content did not become ready.");
         }
 
+        /** True when the page showed track evidence but no row could be parsed and the count is not zero. */
         private boolean unreadableTracks() {
             return rows.isEmpty() && expected != 0 && trackEvidence;
         }
 
+        /**
+         * Reads the track count from the snapshot's {@code total} text (for example "1,234 songs").
+         * Returns -1 when no count is present or it is not a number; large values clamp to
+         * {@link Integer#MAX_VALUE}.
+         */
         private static int advertisedCount(JSONObject snapshot) {
             Matcher count = COUNT.matcher(snapshot.optString("total"));
             if (!count.find()) return -1;
@@ -304,6 +368,12 @@ public final class AmazonPlaylistImporter extends ProviderPlaylistImporter {
             }
         }
 
+        /**
+         * Builds the final playlist from the collected rows, sorted by position and renumbered
+         * for rows that had no position. It only succeeds when the scroll was not capped and the
+         * advertised count equals the number of Tracks; otherwise it raises SOURCE_INCOMPLETE (or
+         * SOURCE_FORMAT_CHANGED when rows were unreadable). A blank name falls back to a default.
+         */
         ProviderPlaylist playlist(boolean capped) throws ImportFailure {
             if (unreadableTracks()) {
                 throw ImportFailure.sourceFormatChanged("The Amazon playlist tracks could not be read.");
@@ -324,6 +394,12 @@ public final class AmazonPlaylistImporter extends ProviderPlaylistImporter {
         }
     }
 
+    /**
+     * Extracts the Amazon track id (ASIN) from a row link.
+     * Prefers a {@code trackAsin} query parameter (album links to a track), then a
+     * {@code /tracks/<id>} or {@code /songs/<id>} path; returns an empty string when neither
+     * exists or the link cannot be parsed.
+     */
     private static String trackId(String href) {
         try {
             URI uri = URI.create(href);
@@ -343,6 +419,10 @@ public final class AmazonPlaylistImporter extends ProviderPlaylistImporter {
         }
     }
 
+    /**
+     * Converts a displayed duration such as {@code 3:45} or {@code 1:02:03} to seconds.
+     * Anything not matching {@code m:ss} or {@code h:mm:ss} yields 0 (unknown).
+     */
     private static long duration(String text) {
         if (!text.matches("\\d{1,4}(?::\\d{1,2}){1,2}")) {
             return 0;

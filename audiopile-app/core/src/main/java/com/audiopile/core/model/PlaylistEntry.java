@@ -2,7 +2,14 @@ package com.audiopile.core.model;
 
 import java.util.List;
 import java.util.Objects;
-/** One playlist occurrence, including the M3U directives belonging to that occurrence. */
+/**
+ * One entry of a playlist document: the audio path, display metadata and the M3U directives that belong to
+ * that occurrence.
+ *
+ * <p>Immutable. Keeping the original directive lines with the entry means rewriting a playlist (adding
+ * metadata or an import key) does not drop what other tools wrote. The import key links the entry to the
+ * store's track occurrence that produced it, so repeated tracks stay distinct.
+ */
 public final class PlaylistEntry {
     private final String path;
     private final String title;
@@ -11,14 +18,17 @@ public final class PlaylistEntry {
     private final String importKey;
     private final List<String> m3uDirectives;
 
+    /** Creates an entry with no import key and no extra directives. */
     public PlaylistEntry(String path, String title, String artist, long durationSeconds) {
         this(path, title, artist, durationSeconds, "");
     }
 
+    /** Creates an entry with an import key and no extra directives. */
     public PlaylistEntry(String path, String title, String artist, long durationSeconds, String importKey) {
         this(path, title, artist, durationSeconds, importKey, List.of());
     }
 
+    /** Full constructor: the path is required; null title, artist or key become empty text and the directive list is copied immutably. */
     public PlaylistEntry(String path, String title, String artist, long durationSeconds,
                          String importKey, List<String> m3uDirectives) {
         this.path = Objects.requireNonNull(path, "path");
@@ -32,16 +42,17 @@ public final class PlaylistEntry {
     public String getImportKey() { return importKey; }
     public List<String> getM3uDirectives() { return m3uDirectives; }
 
-    /** Fill display metadata without discarding the original occurrence directives. */
+    /** Returns a copy with new title and artist (for entries that had none) and the same path, key and directives. */
     public PlaylistEntry withDisplayMetadata(String title, String artist) {
         return new PlaylistEntry(path, title, artist, durationSeconds, importKey, m3uDirectives);
     }
 
-    /** Add publication attribution while retaining this occurrence's original directives. */
+    /** Returns a copy attributed to the given import key (the store track occurrence), keeping this occurrence's original directives. */
     public PlaylistEntry withImportKey(String key) {
         return new PlaylistEntry(path, title, artist, durationSeconds, key, m3uDirectives);
     }
 
+    /** Creates an entry for a bare path read from a playlist file, with no metadata and unknown (-1) duration. */
     public static PlaylistEntry fromPath(String path) {
         return new PlaylistEntry(path, "", "", -1L);
     }
@@ -52,6 +63,7 @@ public final class PlaylistEntry {
         return path;
     }
 
+    /** Returns the title, or the file name without folder and extension when the entry has none, so every entry has something to display. */
     public String getTitle() {
         return title.isBlank() ? displayNameFromPath(path) : title;
     }
@@ -64,6 +76,7 @@ public final class PlaylistEntry {
         return durationSeconds;
     }
 
+    /** Returns the text for the M3U extended-info line: {@code artist - title}, or only the title when there is no artist. */
     public String getExtendedTitle() {
         if (artist.isBlank()) {
             return getTitle();
@@ -71,6 +84,7 @@ public final class PlaylistEntry {
         return artist + " - " + getTitle();
     }
 
+    /** Takes the file name from a path using either separator and strips its last extension (a leading dot is kept as part of the name). */
     private static String displayNameFromPath(String path) {
         String normalized = path.replace('\\', '/');
         int slash = normalized.lastIndexOf('/');

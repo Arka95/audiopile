@@ -19,16 +19,36 @@ import java.util.regex.Pattern;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
-/** Authoritative data/downloaded.json tracker with verified legacy migration and audio tag discovery.
- * Not thread-safe: callers must hold the owner's lock around every call after construction.
+/**
+ * Authoritative record of which audio files were downloaded for which tracks, kept in
+ * {@code data/downloaded.json} inside the library root.
+ *
+ * <p>Lets an import reuse existing audio without rescanning or re-tagging files. On first load it migrates the
+ * older copy kept next to the music (verified before the old one is deleted), or, if no record exists at all,
+ * seeds itself by reading the tags of audio already in the library. Not thread-safe: callers must hold the
+ * owner's lock around every call after construction. Every change rewrites the whole file through the storage.
  */
 public final class PortableAudioIndex {
+    /**
+     * One indexed audio file.
+     *
+     * @param track metadata the audio was saved for
+     * @param path location relative to the music folder, without the audio path prefix, using forward slashes
+     * @param youtubeUrl address the audio came from (saved name), empty if unknown
+     */
     public record Cached(ProviderTrack track, String path, String youtubeUrl) {}
+
+    /** Storage seam for the index file, so tests and hosts can supply file access; all methods may block on I/O. */
     interface IStorage {
+        /** Returns the text of the current index file, or empty when it does not exist. */
         Optional<String> readCurrent() throws IOException;
+        /** Returns the text of the legacy index next to the music, or empty when it does not exist. */
         Optional<String> readLegacy() throws IOException;
+        /** Replaces the current index file with the given text. */
         void writeCurrent(String text) throws IOException;
+        /** Removes the legacy index file; called only after the migrated copy has been verified. */
         void deleteLegacy() throws IOException;
+        /** Builds index entries by reading the tags of audio already in the library; untagged or damaged files are skipped. */
         List<Cached> discover() throws IOException;
     }
     private static final String TRACKER = "downloaded.json";
@@ -36,6 +56,7 @@ public final class PortableAudioIndex {
     private final IStorage storage;
     private final Map<String, Cached> entries = new LinkedHashMap<>();
 
+    /** Opens the index stored in the given library root (current file in the data folder, legacy file in the music folder). */
     public PortableAudioIndex(ILibraryRoot root) throws IOException {
         this(new IStorage() {
             public Optional<String> readCurrent() throws IOException { return root.readMetadata(ILibraryRoot.DATA, TRACKER); }
@@ -46,8 +67,13 @@ public final class PortableAudioIndex {
         });
     }
 
-    /** Load or migrate authoritative records without rescanning existing attributed audio.
-     * Merge legacy paths with current entries winning conflicts; verify the new file before deletion.
+    /**
+     * Loads or migrates the records without rescanning audio that is already attributed. Legacy entries load
+     * first so current entries win conflicts; if a legacy file existed, the merged result is written and read
+     * back to verify before the legacy file is deleted. With no file at all, entries are discovered from audio
+     * tags and saved.
+     *
+     * @throws IOException if a file is malformed, an entry path escapes the music folder, or the migrated file cannot be verified
      */
     PortableAudioIndex(IStorage storage) throws IOException {
         this.storage = storage;
@@ -67,8 +93,10 @@ public final class PortableAudioIndex {
         }
     }
 
-    /** Trust existing attributed downloads, matching tracks by ID first.
-     * Tracker hits do not trigger downloads, tag changes, or existence checks.
+    /**
+     * Returns the indexed audio for a track using {@link ProviderTrack#matches} (ID when the request has one,
+     * otherwise normalised title and artist), or null. Trusts the index: it does not check that the file still
+     * exists, re-tag it or trigger a download.
      */
     public Cached find(ProviderTrack track) {
         for (Cached cached : entries.values()) {
@@ -79,6 +107,12 @@ public final class PortableAudioIndex {
         return null;
     }
 
+    /**
+     * Records a newly saved audio file for the track and persists the whole index. The path arrives in playlist
+     * form (with the audio prefix), is stored without it, and must stay inside the music folder.
+     *
+     * @throws IOException if the path is not an audio path or escapes the music folder, or the write fails
+     */
     public void remember(ProviderTrack track, String relativePlaylistPath, String youtubeUrl) throws IOException {
         if (!AudioPaths.isAudioPath(relativePlaylistPath)) {
             throw new IOException("The downloaded track is outside Music.");
@@ -89,6 +123,7 @@ public final class PortableAudioIndex {
         save();
     }
 
+    /** Adds an entry for every store track that is downloaded with an audio path (store data wins over older entries for the same path), then persists the index once; used at finalization to catch checkpoints whose index write failed. */
     public void reconcile(IPlaylistStore store) throws IOException {
         for (StoredPlaylist playlist : store.playlists()) {
             for (StoredTrack stored : store.tracks(playlist.url())) {
@@ -102,6 +137,7 @@ public final class PortableAudioIndex {
         save();
     }
 
+    /** Parses index JSON (an array of {@code path} plus a {@code song} object) into entries keyed by normalised path; later records replace earlier ones for the same path. Throws if the JSON is malformed or a path is unsafe. */
     private void load(String text) throws IOException {
         try {
             JSONArray records = new JSONArray(text);
@@ -120,6 +156,11 @@ public final class PortableAudioIndex {
         }
     }
 
+    /**
+     * Builds entries from the tags of every audio file in the root, for a library that has no index yet. A file
+     * with neither track ID nor title in its tags is skipped; the source address comes from the tags, else from an
+     * 11-character {@code [id]} in the file name.
+     */
     private static List<Cached> seed(ILibraryRoot root) throws IOException {
         List<Cached> result = new ArrayList<>();
         Pattern identifier = Pattern.compile("\\[([A-Za-z0-9_-]{11})]");
@@ -149,6 +190,7 @@ public final class PortableAudioIndex {
         return result;
     }
 
+    /** Serializes all entries as indented JSON (null duration when unknown), writes it as the current index file and returns the exact text so callers can verify what was stored. */
     private String save() throws IOException {
         try {
             JSONArray records = new JSONArray();
@@ -168,6 +210,7 @@ public final class PortableAudioIndex {
         }
     }
 
+    /** Rejects blank, absolute, drive-qualified or {@code ..} paths so an index entry can never point outside the music folder. */
     private static void validate(String path) throws IOException {
         if (path.isBlank() || path.startsWith("/") || path.contains(":")
                 || java.util.Arrays.asList(path.split("/")).contains("..")) {

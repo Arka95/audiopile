@@ -2,7 +2,10 @@ package com.audiopile.core.image;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-/** Encodes a picture as a baseline JPEG (YCbCr 4:4:4, standard Huffman tables). */
+/** Encodes a {@link RasterImage} as a baseline JPEG (YCbCr 4:4:4, standard Annex K Huffman tables, one interleaved
+ * scan, no restart markers). It converts RGB to YCbCr, runs the forward DCT and quantization per 8x8 block,
+ * Huffman-codes the coefficients and wraps them in JFIF marker segments; instances are single-use.
+ */
 final class JpegEncoder {
     private static final int BLOCK = 8;
     private final RasterImage image;
@@ -11,25 +14,32 @@ final class JpegEncoder {
     private final ByteArrayOutputStream out = new ByteArrayOutputStream();
     private final BitWriter bits = new BitWriter(out);
 
+    /** Captures the picture and precomputes both quantization tables for the requested quality. */
     private JpegEncoder(RasterImage image, int quality) {
         this.image = image;
         this.luminanceQuantization = scaled(JpegTables.LUMINANCE_QUANTIZATION, quality);
         this.chrominanceQuantization = scaled(JpegTables.CHROMINANCE_QUANTIZATION, quality);
     }
 
-    /** Encode with quality 1..100 using the usual libjpeg quantization scaling. */
+    /** Encodes with quality 1..100 using the usual libjpeg quantization scaling; other values throw
+     * {@link IllegalArgumentException} because they indicate a programming error rather than bad input data.
+     */
     static byte[] encode(RasterImage image, int quality) throws IOException {
         if (quality < 1 || quality > 100) throw new IllegalArgumentException("JPEG quality must be 1..100.");
         return new JpegEncoder(image, quality).run();
     }
 
+    /** Writes the file in the mandatory order: SOI, JFIF APP0, DQT, SOF0, DHT, SOS header, entropy-coded scan, EOI. */
     private byte[] run() throws IOException {
         out.write(0xFF);
         out.write(0xD8);
+        // JFIF 1.01, aspect-ratio units (0) with 1:1 density, no thumbnail.
         segment(0xE0, new byte[] {'J', 'F', 'I', 'F', 0, 1, 1, 0, 0, 1, 0, 1, 0, 0});
         segment(0xDB, quantizationSegment());
         segment(0xC0, frameSegment());
         segment(0xC4, huffmanSegment());
+        // SOS: 3 components (id, DC table nibble | AC table nibble): Y uses tables 0, Cb and Cr use tables 1;
+        // then spectral range 0..63 and no successive approximation, as required for baseline.
         segment(0xDA, new byte[] {3, 1, 0x00, 2, 0x11, 3, 0x11, 0, 63, 0});
         encodeScan();
         out.write(0xFF);
@@ -37,6 +47,10 @@ final class JpegEncoder {
         return out.toByteArray();
     }
 
+    /** Emits all 8x8 blocks in raster order; with no subsampling each MCU is one Y, one Cb and one Cr block, in
+     * that order. DC values are coded as differences from the previous block of the same component, so the
+     * predictors persist across blocks. The final partial byte is flushed with padding bits.
+     */
     private void encodeScan() throws IOException {
         double[][] planes = colorPlanes();
         HuffmanCodes luminanceDc = new HuffmanCodes(JpegTables.LUMINANCE_DC);
@@ -58,6 +72,11 @@ final class JpegEncoder {
         bits.flush();
     }
 
+    /** Entropy-codes one quantized block (natural order) and returns its DC value as the next predictor.
+     * DC: Huffman code of the size category of the difference, then the difference bits. AC, in zigzag order:
+     * runs of zeros are counted and each non-zero value is coded as {@code (run << 4) | size} plus its bits;
+     * runs of 16 or more first emit ZRL (0xF0) per 16 zeros, and trailing zeros end the block with EOB (0x00).
+     */
     private int encodeBlock(int[] coefficients, int previousDc, HuffmanCodes dc, HuffmanCodes ac) {
         int difference = coefficients[0] - previousDc;
         int size = magnitudeBits(difference);
@@ -78,16 +97,23 @@ final class JpegEncoder {
         return coefficients[0];
     }
 
+    /** Writes the {@code size} low bits of the value's JPEG amplitude code: positives as-is, negatives as
+     * value - 1 (one's complement of the magnitude), the inverse of the decoder's EXTEND step.
+     */
     private void writeAmplitude(int value, int size) {
         if (size == 0) return;
         int amplitude = value < 0 ? value - 1 : value;
         bits.write(amplitude & ((1 << size) - 1), size);
     }
 
+    /** Size category of a coefficient: the number of bits in its magnitude (0 for zero, 1 for +-1, 2 for 2..3, ...). */
     private static int magnitudeBits(int value) {
         return 32 - Integer.numberOfLeadingZeros(Math.abs(value));
     }
 
+    /** Applies the forward DCT and divides each coefficient by its quantization step, rounding to the nearest
+     * integer; both arrays are row-major, so the result stays in natural (not zigzag) order.
+     */
     private static int[] quantized(double[] samples, int[] quantization) {
         double[] frequencies = DiscreteCosineTransform.forward(samples);
         int[] result = new int[64];
@@ -108,6 +134,9 @@ final class JpegEncoder {
         return samples;
     }
 
+    /** Converts every pixel to full-range JFIF YCbCr (Y, Cb, Cr planes of the image size, values 0..255), using the
+     * BT.601 coefficients with Cb/Cr offset by 128 so they are centered like unsigned samples.
+     */
     private double[][] colorPlanes() {
         int count = image.width() * image.height();
         double[][] planes = new double[3][count];
@@ -126,6 +155,9 @@ final class JpegEncoder {
         return planes;
     }
 
+    /** Scales a quality-50 base table like libjpeg: factor 5000/quality below 50, 200-2*quality from 50 up (a
+     * percentage), rounded and clamped to 1..255 so each step fits a byte and is never zero.
+     */
     private static int[] scaled(int[] base, int quality) {
         int scale = quality < 50 ? 5000 / quality : 200 - quality * 2;
         int[] table = new int[64];
@@ -135,6 +167,9 @@ final class JpegEncoder {
         return table;
     }
 
+    /** Builds the DQT payload: two 8-bit tables (id 0 luminance, id 1 chrominance), each an id byte (precision
+     * nibble 0) followed by 64 steps in zigzag order as the format requires.
+     */
     private byte[] quantizationSegment() {
         ByteArrayOutputStream segment = new ByteArrayOutputStream();
         int[][] tables = {luminanceQuantization, chrominanceQuantization};
@@ -145,11 +180,15 @@ final class JpegEncoder {
         return segment.toByteArray();
     }
 
+    /** Builds the SOF0 payload: 8-bit precision, height and width as big-endian 16-bit values, then three components
+     * (id, sampling factors 0x11 = 1x1 so no subsampling, quantization table id): Y uses table 0, Cb and Cr table 1.
+     */
     private byte[] frameSegment() {
         return new byte[] {8, (byte) (image.height() >> 8), (byte) image.height(),
             (byte) (image.width() >> 8), (byte) image.width(), 3, 1, 0x11, 0, 2, 0x11, 1, 3, 0x11, 1};
     }
 
+    /** Builds the DHT payload with the four standard tables; the id byte is class (0 = DC, 1 = AC) in the high nibble and table id in the low nibble. */
     private static byte[] huffmanSegment() {
         ByteArrayOutputStream segment = new ByteArrayOutputStream();
         appendTable(segment, 0x00, JpegTables.LUMINANCE_DC);
@@ -159,12 +198,14 @@ final class JpegEncoder {
         return segment.toByteArray();
     }
 
+    /** Appends one DHT table entry: the class/id byte, the 16 per-length code counts, then the symbols in code order. */
     private static void appendTable(ByteArrayOutputStream segment, int classAndId, JpegTables.HuffmanSpec spec) {
         segment.write(classAndId);
         for (int count : spec.counts()) segment.write(count);
         for (int symbol : spec.symbols()) segment.write(symbol);
     }
 
+    /** Writes a marker segment: 0xFF, the marker code, then a 16-bit big-endian length that counts itself (payload + 2), then the payload. */
     private void segment(int marker, byte[] payload) {
         out.write(0xFF);
         out.write(marker);
@@ -178,6 +219,9 @@ final class JpegEncoder {
         private final int[] codes = new int[256];
         private final int[] lengths = new int[256];
 
+        /** Assigns canonical codes: within a length codes count up from the previous one, and moving to the next
+         * length shifts left by one bit; symbols are taken in the spec's order, so the result matches what a decoder derives from the DHT.
+         */
         HuffmanCodes(JpegTables.HuffmanSpec spec) {
             int code = 0;
             int next = 0;
@@ -193,6 +237,7 @@ final class JpegEncoder {
 
         int code(int symbol) { return codes[symbol]; }
 
+        /** Returns the code length of a symbol; asking for a symbol the table does not define is a programming error. */
         int length(int symbol) {
             if (lengths[symbol] == 0) throw new IllegalStateException("Symbol has no Huffman code.");
             return lengths[symbol];
@@ -207,6 +252,7 @@ final class JpegEncoder {
 
         BitWriter(ByteArrayOutputStream target) { this.target = target; }
 
+        /** Appends the low {@code length} bits of value most-significant first, emitting a byte each time 8 accumulate. */
         void write(int value, int length) {
             for (int shift = length - 1; shift >= 0; shift--) {
                 buffer = buffer << 1 | (value >> shift & 1);
@@ -214,10 +260,12 @@ final class JpegEncoder {
             }
         }
 
+        /** Pads the last partial byte with 1 bits, as the JPEG standard recommends for the end of entropy data. */
         void flush() {
             while (count != 0) write(1, 1);
         }
 
+        /** Writes the completed byte; a data byte of 0xFF is followed by 0x00 (byte stuffing) so it is never read as a marker. */
         private void emit() {
             target.write(buffer);
             if (buffer == 0xFF) target.write(0);

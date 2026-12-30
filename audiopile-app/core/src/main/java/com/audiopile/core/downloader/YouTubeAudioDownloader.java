@@ -24,15 +24,23 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.IntConsumer;
-/** Runs Java extraction and direct audio transfer inside owned per-track scopes, without conversion.
- * Instances are opened and tracked by {@link YouTubeAudioDownloaderFactory}.
+/**
+ * Runs Java extraction and direct Audio transfer inside owned per-Track scopes, without conversion.
+ * Instances are opened and tracked by {@link YouTubeAudioDownloaderFactory}. One instance serves one Track at a time:
+ * it keeps the chosen source stream and the partial output file across retries so transient failures resume, owns a
+ * private work directory under the factory's parent, and can be cancelled from another thread.
  */
 public final class YouTubeAudioDownloader implements IAudioDownloader {
+    /** Source lookup port: the replaceable boundary to the YouTube extraction library. */
     public interface IExtractor {
+        /** Return a bounded list of candidate videos for a metadata query, each with a canonical watch URL. */
         List<AudioCandidate> search(String query, ICancellation stop) throws Exception;
+        /** Return the directly downloadable Audio-only streams offered for a canonical video URL. */
         List<AudioFormat.Stream> streams(String url, ICancellation stop) throws Exception;
+        /** Read the playlist identity, name and Track entries (following continuation pages) for a validated playlist link. */
         ProviderPlaylist playlist(PlaylistLink playlist, ICancellation stop) throws Exception;
     }
+    /** Post-transfer container step (for example repackaging fragmented M4A) applied to the downloaded file in place. */
     interface IContainerPreparer {
         void prepare(File file, AudioFormat format, ICancellation stop) throws Exception;
     }
@@ -51,6 +59,10 @@ public final class YouTubeAudioDownloader implements IAudioDownloader {
     private boolean completed;
     private File invalid;
 
+    /**
+     * Create the unique work directory path (run hash plus random suffix, created lazily on first download) and the owned
+     * HTTP and CoverArt helpers, all of which cancel through {@link #check()}. The CoverArt cache is shared per job.
+     */
     YouTubeAudioDownloader(YouTubeAudioDownloaderFactory factory, ICancellation cancellation, IntConsumer progress) {
         this.factory = factory;
         this.cancellation = cancellation;
@@ -103,8 +115,12 @@ public final class YouTubeAudioDownloader implements IAudioDownloader {
         });
     }
 
-    /** Save the selected original container, resume transient partial transfers and attach source tags.
-     * Fresh attempts and completed outputs never replay media; library publication copies before close.
+    /**
+     * Save the selected original container, resume transient partial transfers and attach source tags.
+     * Steps run in order: stream selection, ranged transfer, container preparation, then tagging (CoverArt for M4A only).
+     * A fresh attempt, a completed output or a changed source/Track signature discards the old file; a failure after
+     * preparation also discards it because the file may already be rewritten and cannot be resumed with a range request.
+     * Library publication copies the file before close.
      */
     @Override public synchronized File download(ProviderTrack track, String url, boolean fresh) throws Exception {
         return run(() -> {
@@ -159,6 +175,7 @@ public final class YouTubeAudioDownloader implements IAudioDownloader {
         });
     }
 
+    /** Embed the Track's tags (and normalized CoverArt, loaded only for M4A when enabled) into the downloaded file in place. */
     private void tagOutput(ProviderTrack track, String canonical) throws Exception {
         byte[] coverArtBytes = coverArtEnabled() && selected.format() == AudioFormat.M4A
                 ? factory.measure("cover_art_load", () -> coverArt.load(track)) : null;
@@ -177,6 +194,10 @@ public final class YouTubeAudioDownloader implements IAudioDownloader {
 
     @Override public boolean coverArtEnabled() { return factory.settings().downloadCoverArt(); }
 
+    /**
+     * Build a file name from the Track title (forbidden and control characters replaced by '_', cut to 140 chars), the video id
+     * and the metadata signature, so different Tracks or sources never collide and the name is valid on every file system.
+     */
     private static String filename(ProviderTrack track, String url, AudioFormat format) {
         String title = track.title().replaceAll("[<>:\"/\\\\|?*\\p{Cntrl}]", "_").strip();
         if (title.length() > 140) title = title.substring(0, 140);
@@ -185,6 +206,10 @@ public final class YouTubeAudioDownloader implements IAudioDownloader {
                 + StableIds.metadataSignature(track) + "]." + format.extension();
     }
 
+    /**
+     * Move the output flagged invalid into the work directory's .quarantine folder under a random name and forget it, so the
+     * next attempt downloads fresh. Returns false when nothing was flagged or the file is not a regular file (symlinks are not followed).
+     */
     @Override public synchronized boolean quarantineInvalidSource() throws Exception {
         check();
         if (invalid == null || !Files.isRegularFile(invalid.toPath(), LinkOption.NOFOLLOW_LINKS)) return false;
@@ -196,6 +221,12 @@ public final class YouTubeAudioDownloader implements IAudioDownloader {
         return true;
     }
 
+    /**
+     * Run a task as this instance's single active operation: records the worker thread so {@link #cancel()} can interrupt it,
+     * counts it for the factory's peak-concurrency tracking, and always checks cancellation afterwards. Failures are
+     * normalized: ImportFailure passes through, verification and age-restriction errors found in the cause chain map to
+     * specific codes, and anything else is classified.
+     */
     private synchronized <T> T run(DownloadRetryHandler.IOperation<T> task) throws Exception {
         synchronized (lifecycle) {
             check();
@@ -228,6 +259,7 @@ public final class YouTubeAudioDownloader implements IAudioDownloader {
         }
     }
 
+    /** Throw InterruptedException when this downloader or its factory was cancelled or the thread interrupted, then defer to the job's check. */
     private void check() throws InterruptedException {
         if (cancelled.get() || factory.isCancelled() || Thread.currentThread().isInterrupted()) {
             throw new InterruptedException();
@@ -235,6 +267,10 @@ public final class YouTubeAudioDownloader implements IAudioDownloader {
         cancellation.check();
     }
 
+    /**
+     * Mark this downloader cancelled, close the HTTP and CoverArt helpers (disconnecting live connections) and interrupt the
+     * running operation thread. Safe from any thread and idempotent; files are cleaned up later by {@link #close()}.
+     */
     void cancel() {
         cancelled.set(true);
         transfer.close();
@@ -242,11 +278,16 @@ public final class YouTubeAudioDownloader implements IAudioDownloader {
         synchronized (lifecycle) { if (operation != null) operation.interrupt(); }
     }
 
+    /** Delete the current output file if present and forget it, so the next attempt starts from byte zero. */
     private void clearOutput() throws IOException {
         if (output != null) Files.deleteIfExists(output.toPath());
         output = null;
     }
 
+    /**
+     * Cancel, delete the output, keep only the 10 newest quarantined files for diagnosis, remove the work directory if it
+     * is empty, and always unregister from the factory even when cleanup throws.
+     */
     @Override public void close() throws IOException {
         cancel();
         synchronized (this) {

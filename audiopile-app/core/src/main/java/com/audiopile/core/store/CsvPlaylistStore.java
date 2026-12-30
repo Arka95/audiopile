@@ -12,15 +12,32 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-/** CSV implementation of the same playlist/track relations used by SQLite. */
+/**
+ * Portable store kept as two CSV files (playlists and tracks) that desktop tools also read.
+ *
+ * <p>The whole store is held in memory, loaded once in the constructor, and each mutation rewrites the affected
+ * file(s) in full through {@link ITextFiles}. Every mutation builds updated copies first, writes them, and only
+ * then swaps the in-memory maps, so a failed write leaves memory unchanged; two-file changes restore the first
+ * file if the second write fails. All methods are synchronized. The file names and column headers are the
+ * formats shared with those tools, so they are fixed.
+ */
 public final class CsvPlaylistStore implements IPlaylistStore {
+    /** Saved name of the playlists file; unchanged so existing libraries and desktop tools keep working. */
     public static final String PLAYLIST_FILE = "amazonmusic.playlists.csv";
+    /** Saved name of the tracks file; unchanged for the same compatibility reason. */
     public static final String TRACK_FILE = "all_songs.partial.csv";
 
     private final ITextFiles files;
     private final Map<String, StoredPlaylist> playlists = new LinkedHashMap<>();
     private final Map<String, StoredTrack> tracks = new LinkedHashMap<>();
 
+    /**
+     * Loads both files into memory. A track row with no song_key gets the default key
+     * {@code hash(playlistUrl, songId, title):occurrence}, where occurrence counts repeats of the same identity so
+     * duplicate rows stay distinct and stable across loads. A track whose playlist is not listed synthesizes one.
+     *
+     * @throws IOException on malformed CSV, a blank playlist URL, or a track with no playlist or a duplicate key
+     */
     public CsvPlaylistStore(ITextFiles files) throws IOException {
         this.files = files;
         for (Map<String, String> row : CsvCodec.read(
@@ -56,6 +73,7 @@ public final class CsvPlaylistStore implements IPlaylistStore {
         return playlists.get(url);
     }
 
+    /** Writes the full playlists file from a copy with this playlist added or replaced, then updates memory. */
     @Override public synchronized void putPlaylist(StoredPlaylist playlist) throws IOException {
         Map<String, StoredPlaylist> updated = new LinkedHashMap<>(playlists);
         updated.put(playlist.url(), playlist);
@@ -68,6 +86,7 @@ public final class CsvPlaylistStore implements IPlaylistStore {
         playlists.putAll(updated);
     }
 
+    /** Filters the in-memory tracks by playlist and sorts them by provider position. */
     @Override public synchronized List<StoredTrack> tracks(String playlistUrl) {
         List<StoredTrack> result = new ArrayList<>();
         for (StoredTrack track : tracks.values()) {
@@ -79,8 +98,10 @@ public final class CsvPlaylistStore implements IPlaylistStore {
         return result;
     }
 
-    /** Remove one source and all its occurrences while preserving other playlists.
-     * Restore track rows if the second portable-file write fails.
+    /**
+     * Removes one playlist and all its track occurrences while preserving other playlists. Writes the tracks file
+     * first, then the playlists file; if the second write fails the previous track file is rewritten so the pair
+     * stays consistent. A URL that is not stored is a no-op.
      */
     @Override public synchronized void deletePlaylist(String url) throws IOException {
         if (!playlists.containsKey(url)) return;
@@ -107,8 +128,11 @@ public final class CsvPlaylistStore implements IPlaylistStore {
         tracks.putAll(updatedTracks);
     }
 
-    /** Persist one replacement snapshot with two bulk writes instead of rewriting per track.
-     * Failed metadata writes restore the previous track file before advancing in-memory state.
+    /**
+     * Persists one replacement snapshot with two bulk writes (tracks, then playlists) instead of rewriting per
+     * track. A failed playlists write restores the previous track file before memory is advanced.
+     *
+     * @throws IOException if a replacement track belongs to another playlist or repeats a key
      */
     @Override public synchronized void replacePlaylist(StoredPlaylist playlist, List<StoredTrack> replacement)
             throws IOException {
@@ -141,6 +165,7 @@ public final class CsvPlaylistStore implements IPlaylistStore {
         tracks.putAll(updatedTracks);
     }
 
+    /** Upserts one track by key and rewrites the tracks file; rejects tracks whose playlist is not stored. */
     @Override public synchronized void putTrack(StoredTrack track) throws IOException {
         if (!playlists.containsKey(track.playlistUrl())) {
             throw new IOException("The track has no playlist store entry.");
@@ -152,6 +177,7 @@ public final class CsvPlaylistStore implements IPlaylistStore {
         tracks.putAll(updated);
     }
 
+    /** Scans memory for a downloaded occurrence with a local path whose track matches by identity or title and artist. */
     @Override public synchronized StoredTrack downloaded(ProviderTrack wanted) {
         for (StoredTrack stored : tracks.values()) {
             if (StoredTrack.DOWNLOADED.equals(stored.status()) && !stored.localPath().isBlank()
@@ -162,6 +188,7 @@ public final class CsvPlaylistStore implements IPlaylistStore {
         return null;
     }
 
+    /** Removes one track by key and rewrites the tracks file; an unknown key is a no-op with no write. */
     @Override public synchronized void deleteTrack(String key) throws IOException {
         if (!tracks.containsKey(key)) return;
         Map<String, StoredTrack> updated = new LinkedHashMap<>(tracks);
@@ -171,8 +198,10 @@ public final class CsvPlaylistStore implements IPlaylistStore {
         tracks.putAll(updated);
     }
 
-    /** Copy a complete store into the portable two-file representation.
-     * SQLite jobs use this export at finalization so desktop tools can read the metadata.
+    /**
+     * Replaces this store's contents with a complete copy of another store (used to export SQLite data to the
+     * portable files). Writes playlists, then tracks, and restores the previous playlists text if the track write
+     * fails; memory is swapped only after both succeed.
      */
     public synchronized void copyFrom(IPlaylistStore source) throws IOException {
         Map<String, StoredPlaylist> updatedPlaylists = new LinkedHashMap<>();
@@ -205,6 +234,7 @@ public final class CsvPlaylistStore implements IPlaylistStore {
         tracks.putAll(updatedTracks);
     }
 
+    /** Renders the tracks file from the given maps; each row carries its playlist's name (looked up in {@code updatedPlaylists}, empty if missing) for readers that see only this file. */
     private void writeTracks(
             Map<String, StoredTrack> updatedTracks, Map<String, StoredPlaylist> updatedPlaylists)
             throws IOException {

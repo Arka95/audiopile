@@ -11,8 +11,13 @@ import java.util.Locale;
 import java.util.Set;
 import org.schabi.newpipe.extractor.Image;
 import org.schabi.newpipe.extractor.stream.StreamInfoItem;
-/** Converts NewPipe playlist occurrences to stable Audiopile metadata without media execution. */
+/**
+ * Converts NewPipe playlist occurrences to stable Audiopile Track metadata without media execution.
+ * Responsible for filtering private, deleted and non-video entries, canonicalizing video URLs, validating the
+ * reported count, and choosing a thumbnail to use as CoverArt when no album picture exists.
+ */
 final class NewPipePlaylistMetadata {
+    /** Static-only utility; never instantiated. */
     private NewPipePlaylistMetadata() {}
 
     /** Preserve available occurrences and native ID case while retaining explicit source totals.

@@ -16,10 +16,17 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-/** Fetches optional source cover art with bounded I/O and a job-local disk cache. */
+/**
+ * Fetches the optional CoverArt referenced by a Track and returns it normalized for embedding.
+ * Responsible for bounded HTTPS I/O (redirect, size and time limits), per-job disk caching through
+ * {@link Cache}, and prompt cancellation. A CoverArt that cannot be fetched is never fatal: the
+ * Audio is still saved, just without a picture.
+ */
 final class CoverArtLoader implements AutoCloseable {
+    /** Converts raw fetched image bytes into the size and format the Store embeds; failures are treated as a missing CoverArt. */
     interface INormalizer { byte[] normalize(byte[] image) throws IOException; }
     private static final int MAX_DOWNLOAD = 2 * 1024 * 1024;
+    // Shared sentinel for "no usable CoverArt"; cached so a failing URL is not refetched within the job.
     private static final byte[] MISSING = new byte[0];
     private final HttpAudioDownloader.IConnections connections;
     private final INormalizer normalizer;
@@ -37,8 +44,14 @@ final class CoverArtLoader implements AutoCloseable {
         private File directory;
         private boolean closed;
 
+        /** Remember the parent directory only; the per-job temp directory is created lazily on first use. */
         Cache(File parent) { this.parent = parent; }
 
+        /**
+         * Return the cached bytes for the key, or run the operation once and cache its result as a file named by the key's hash.
+         * Concurrent callers for the same key wait (polling the cancellation check every 100 ms) instead of fetching twice;
+         * a failed or cancelled operation writes nothing and releases the slot, and a failed write removes its partial file.
+         */
         byte[] get(String key, DownloadRetryHandler.IOperation<byte[]> operation,
                 ICancellation check) throws Exception {
             String name = StableIds.hash(key);
@@ -80,6 +93,7 @@ final class CoverArtLoader implements AutoCloseable {
             }
         }
 
+        /** Mark the cache closed, wake any waiters, and delete the temp directory with its files; later gets fail. */
         @Override public synchronized void close() throws IOException {
             closed = true;
             notifyAll();
@@ -91,6 +105,7 @@ final class CoverArtLoader implements AutoCloseable {
         }
     }
 
+    /** Wire the loader to its HTTP connection factory, image normalizer, shared job cache and the job's cancellation check. */
     CoverArtLoader(HttpAudioDownloader.IConnections connections, INormalizer normalizer,
             Cache cache, ICancellation stop) {
         this.connections = connections;
@@ -132,6 +147,10 @@ final class CoverArtLoader implements AutoCloseable {
         }
     }
 
+    /**
+     * Fetch the URL and normalize it, rejecting an empty result or one above the embeddable size cap.
+     * Throws on any problem so the caller can cache the failure as a miss.
+     */
     private byte[] normalize(String url) throws Exception {
         byte[] image = normalizer.normalize(fetch(url));
         if (image.length == 0 || image.length > CoverArtResizer.MAX_BYTES) {
@@ -180,6 +199,10 @@ final class CoverArtLoader implements AutoCloseable {
         throw new IOException("The cover art redirected too many times.");
     }
 
+    /**
+     * Read the response body in 16 KiB chunks, failing once it passes the download limit.
+     * The read timeout is recomputed before every chunk so the whole fetch stays inside its overall deadline.
+     */
     private byte[] read(HttpURLConnection connection, long deadline) throws Exception {
         try (InputStream input = connection.getInputStream();
              ByteArrayOutputStream output = new ByteArrayOutputStream()) {
@@ -196,17 +219,20 @@ final class CoverArtLoader implements AutoCloseable {
         }
     }
 
+    /** Milliseconds left until the nanoTime deadline, capped at 5 s per socket operation; throws once the deadline has passed. */
     private static int timeout(long deadline) throws java.net.SocketTimeoutException {
         long remaining = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());
         if (remaining <= 0) throw new java.net.SocketTimeoutException("The cover art request timed out.");
         return (int) Math.min(remaining, 5_000);
     }
 
+    /** Throw InterruptedException if this loader was closed or the thread interrupted, then defer to the job's cancellation check. */
     private void check() throws InterruptedException {
         if (cancelled.get() || Thread.currentThread().isInterrupted()) throw new InterruptedException();
         stop.check();
     }
 
+    /** Cancel the loader and disconnect the in-flight connection so a blocked read aborts immediately; the shared Cache is not closed here. */
     @Override public void close() {
         cancelled.set(true);
         HttpURLConnection connection = active;

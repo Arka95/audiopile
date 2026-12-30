@@ -11,7 +11,13 @@ import java.util.regex.Pattern;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
-/** Pure adapter from Apple public server-rendered playlist data to Audiopile's portable metadata. */
+/**
+ * Pure parser for Apple Music public playlist pages, with no network access. It reads the JSON in
+ * the {@code <script id="serialized-server-data">} element, finds the section with the requested
+ * playlist's header ({@code containerDetailHeaderLockup}) and its tracks ({@code trackLockup}) and
+ * returns the ordered Track entries (id, title, artists, album, duration, URL, CoverArt) as a
+ * {@link ProviderPlaylist}. Missing or inconsistent data raises an {@link ImportFailure}.
+ */
 public final class ApplePlaylistMetadata {
     private static final Pattern SCRIPT = Pattern.compile(
             "<script\\b([^>]*)>(.*?)</script\\s*>", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
@@ -30,6 +36,7 @@ public final class ApplePlaylistMetadata {
         boolean foundHeader = false;
         try {
             JSONArray pages = new JSONObject(serverData(html)).getJSONArray("data");
+            // Path: data[].data.sections[]; sections with other itemKinds (recommendations) are ignored.
             for (int page = 0; page < pages.length(); page++) {
                 JSONObject data = pages.getJSONObject(page).optJSONObject("data");
                 if (data == null) continue;
@@ -55,6 +62,7 @@ public final class ApplePlaylistMetadata {
                 if (header != null) {
                     foundHeader = true;
                     if (items != null) return adapt(normalized, header, items);
+                    // A header reporting zero tracks has no track section, so an empty playlist is valid.
                     if (header.optInt("trackCount", -1) == 0) return adapt(normalized, header, new JSONArray());
                 }
             }
@@ -65,6 +73,13 @@ public final class ApplePlaylistMetadata {
         throw ImportFailure.sourceUnavailable("The public Apple Music playlist metadata is unavailable.");
     }
 
+    /**
+     * Converts the matched header and track items into a {@link ProviderPlaylist}.
+     * Requires a title and a Track count equal to the item count (when the header states one),
+     * and validates each item as an HTTPS {@code music.apple.com} song with a numeric store id,
+     * title and artist (falling back to subtitle links). Violations raise SOURCE_FORMAT_CHANGED or
+     * SOURCE_INCOMPLETE; the result is flagged complete only when the header gave a count.
+     */
     private static ProviderPlaylist adapt(String url, JSONObject header, JSONArray items)
             throws JSONException, ImportFailure {
         String name = header.optString("title").strip();
@@ -99,8 +114,10 @@ public final class ApplePlaylistMetadata {
         return new ProviderPlaylist(url, name, tracks, expected >= 0, expected, coverArt(header));
     }
 
-    /** Request mobile-sized JPEGs from Apple's public cover art template.
-     * Missing optional image metadata leaves the playlist cover available as fallback.
+    /**
+     * Returns a 256x256 JPEG CoverArt URL from the item's {@code artwork.dictionary.url} template.
+     * The {@code {w}}, {@code {h}} and {@code {f}} placeholders are filled in; an empty string
+     * means no artwork, so callers can fall back to the playlist cover.
      */
     private static String coverArt(JSONObject item) {
         JSONObject coverArt = item.optJSONObject("artwork");
@@ -109,11 +126,19 @@ public final class ApplePlaylistMetadata {
                 .replace("{w}", "256").replace("{h}", "256").replace("{f}", "jpg");
     }
 
+    /**
+     * Reads {@code identifiers.storeAdamID} from a content descriptor; Apple uses it for both
+     * playlist ({@code pl.} ids) and song ids. Returns an empty string when the descriptor or id is absent.
+     */
     private static String identifier(JSONObject descriptor) {
         JSONObject ids = descriptor == null ? null : descriptor.optJSONObject("identifiers");
         return ids == null ? "" : ids.optString("storeAdamID");
     }
 
+    /**
+     * Joins the {@code title} of each link object into a comma-separated string, skipping blanks.
+     * Used for artists ({@code subtitleLinks}) and album ({@code tertiaryLinks}); null gives "".
+     */
     private static String linkTitles(JSONArray links) throws JSONException {
         List<String> titles = new ArrayList<>();
         if (links != null) {
@@ -125,6 +150,10 @@ public final class ApplePlaylistMetadata {
         return String.join(", ", titles);
     }
 
+    /**
+     * Returns the body of the {@code <script id="serialized-server-data">} element.
+     * Scans script tags with a case-insensitive regex; raises SOURCE_UNAVAILABLE when absent.
+     */
     private static String serverData(String html) throws ImportFailure {
         Matcher scripts = SCRIPT.matcher(html);
         while (scripts.find()) {

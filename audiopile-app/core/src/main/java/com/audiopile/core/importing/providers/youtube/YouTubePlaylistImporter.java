@@ -8,10 +8,20 @@ import com.audiopile.core.model.PlaylistLink;
 import com.audiopile.core.model.Provider;
 import com.audiopile.core.model.ProviderPlaylist;
 import java.util.Objects;
-/** Imports YouTube and YouTube Music playlist metadata into the unchanged shared action chain. */
+/**
+ * Provider importer for YouTube and YouTube Music playlists in the shared action chain.
+ * It recognizes playlist links through {@link YouTubeLinks} (any URL with a {@code list=} value)
+ * and delegates the actual page/API reading to an injected {@link IPlaylistImporter}.
+ * It returns the Track entries (title, artists, duration and per-video identity) as a
+ * {@link ProviderPlaylist}.
+ */
 public final class YouTubePlaylistImporter extends ProviderPlaylistImporter {
     private final IPlaylistImporter metadata;
 
+    /**
+     * Creates the importer for {@link Provider#YOUTUBE} around the given metadata reader.
+     * The reader is required (null fails fast) and is used for every extraction.
+     */
     public YouTubePlaylistImporter(IPlaylistImporter metadata) {
         super(Provider.YOUTUBE);
         this.metadata = Objects.requireNonNull(metadata);

@@ -1,15 +1,21 @@
 package com.audiopile.core.image;
 
 import java.io.IOException;
-/** Decoded picture as packed 0xRRGGBB pixels, with the one operation cover art needs: a centered square crop. */
+/** Decoded cover art as an in-memory grid of packed 0xRRGGBB pixels (no alpha). It enforces the size limits that
+ * protect against decompression bombs and provides the one operation cover art needs: a centered square
+ * crop with scaling.
+ */
 final class RasterImage {
+    /** Longest accepted width or height in pixels. */
     static final int MAX_SIDE = 16_384;
+    /** Largest accepted pixel count, which caps the {@code int[]} allocation at about 32 MB. */
     static final long MAX_PIXELS = 8_000_000L;
 
     private final int width;
     private final int height;
     private final int[] pixels;
 
+    /** Allocates a black picture after validating the dimensions, so decoders can size it from untrusted headers. */
     RasterImage(int width, int height) throws IOException {
         requireValidSize(width, height);
         this.width = width;
@@ -17,6 +23,9 @@ final class RasterImage {
         this.pixels = new int[width * height];
     }
 
+    /** Rejects non-positive sizes, sides above {@link #MAX_SIDE} and areas above {@link #MAX_PIXELS}; the area is
+     * multiplied as a {@code long} so a huge width times height cannot overflow into a small valid value.
+     */
     static void requireValidSize(int width, int height) throws IOException {
         if (width <= 0 || height <= 0 || width > MAX_SIDE || height > MAX_SIDE || (long) width * height > MAX_PIXELS) {
             throw new IOException("The cover art dimensions are invalid.");
@@ -29,12 +38,14 @@ final class RasterImage {
 
     int rgb(int x, int y) { return pixels[y * width + x]; }
 
+    /** Stores a pixel packed as red in bits 16-23, green in 8-15, blue in 0-7; callers pass components already in 0..255. */
     void setRgb(int x, int y, int red, int green, int blue) {
         pixels[y * width + x] = red << 16 | green << 8 | blue;
     }
 
-    /** Crop the centered square and shrink it to size by averaging the source pixels behind each output pixel.
-     * Pictures smaller than the target are enlarged by repeating pixels.
+    /** Crops the largest centered square (side = shorter edge) and resamples it to size x size with a box filter:
+     * each output pixel averages the source rectangle it covers. Pictures smaller than the target are enlarged
+     * because {@link #span} always yields at least one source pixel, which repeats pixels.
      */
     RasterImage centeredSquare(int size) throws IOException {
         int side = Math.min(width, height);
@@ -53,11 +64,17 @@ final class RasterImage {
         return square;
     }
 
+    /** Returns the exclusive end of the source range for output index: ceil((index+1)*side/size) relative to the
+     * crop origin, forced to be at least from+1 (never empty) and at most the crop edge. Uses long math to avoid overflow.
+     */
     private static int span(int from, int origin, int side, int index, int size) {
         int to = origin + (int) (((long) (index + 1) * side + size - 1) / size);
         return Math.min(origin + side, Math.max(from + 1, to));
     }
 
+    /** Sums each color channel separately over the half-open rectangle and divides by the pixel count
+     * (integer truncation); averaging per channel avoids mixing bits of the packed value. The rectangle is never empty.
+     */
     private int average(int fromX, int toX, int fromY, int toY) {
         long red = 0;
         long green = 0;

@@ -7,7 +7,14 @@ import java.net.URI;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Set;
-/** Validates YouTube/Music playlist URLs and preserves case-sensitive playlist/video identities. */
+/**
+ * Link helper for YouTube and YouTube Music. It recognizes playlist URLs ({@code /playlist},
+ * {@code /watch} and {@code /embed/videoseries} carrying {@code list=}, plus {@code youtu.be}
+ * short links with {@code list=}) and single-video URLs ({@code watch?v=}, {@code youtu.be/ID}).
+ * It returns canonical playlist/video URLs and stable Track ids, keeping the case-sensitive
+ * playlist and 11-character video identifiers unchanged. Invalid input raises
+ * {@link IllegalArgumentException}.
+ */
 public final class YouTubeLinks {
     private YouTubeLinks() {}
 
@@ -23,6 +30,7 @@ public final class YouTubeLinks {
             throw new IllegalArgumentException("Use a YouTube playlist link containing list=.");
         }
         String id = null;
+        // Scan the raw query for exactly one list=<id>; duplicates are ambiguous and rejected.
         if (uri.getRawQuery() != null) {
             for (String part : uri.getRawQuery().split("&")) {
                 String[] pair = part.split("=", 2);
@@ -37,15 +45,27 @@ public final class YouTubeLinks {
         return "https://www.youtube.com/playlist?list=" + id;
     }
 
+    /**
+     * Extracts the raw playlist id from any supported playlist link.
+     * It canonicalizes first (so validation errors are raised there) and slices after {@code list=}.
+     */
     static String playlistId(String url) {
         String normalized = canonical(url);
         return normalized.substring(normalized.indexOf("list=") + 5);
     }
 
+    /**
+     * Builds the stable Track id for a YouTube video from its 11-character video id.
+     * The id is validated by {@code videoId} and namespaced under the YouTube provider.
+     */
     public static String trackId(String id) {
         return StableIds.providerTrackId(Provider.YOUTUBE, videoId(id));
     }
 
+    /**
+     * Builds the canonical {@code https://www.youtube.com/watch?v=} URL for a validated video id.
+     * Fails with {@link IllegalArgumentException} when the id is not 11 URL-safe characters.
+     */
     static String trackUrl(String id) {
         return "https://www.youtube.com/watch?v=" + videoId(id);
     }
@@ -64,6 +84,7 @@ public final class YouTubeLinks {
                 id = uri.getPath().substring(1);
             } else if (Set.of("youtube.com", "www.youtube.com", "music.youtube.com", "m.youtube.com")
                     .contains(String.valueOf(uri.getHost())) && "/watch".equals(uri.getPath())) {
+                // Watch links carry the video id in the v= query parameter.
                 id = "";
                 for (String part : String.valueOf(uri.getRawQuery()).split("&")) {
                     String[] pair = part.split("=", 2);
@@ -79,6 +100,10 @@ public final class YouTubeLinks {
         return trackUrl(id);
     }
 
+    /**
+     * Validates a bare video id against {@code [A-Za-z0-9_-]{11}} and returns it unchanged.
+     * Rejects anything else so URLs or signed CDN strings never become Track identities.
+     */
     private static String videoId(String id) {
         if (!id.matches("[A-Za-z0-9_-]{11}")) {
             throw new IllegalArgumentException("The YouTube video identifier is invalid.");
@@ -86,6 +111,10 @@ public final class YouTubeLinks {
         return id;
     }
 
+    /**
+     * Percent-decodes one raw query component as UTF-8.
+     * The checked charset-name exception cannot occur for UTF-8 and is rethrown as unchecked.
+     */
     private static String decode(String value) {
         try {
             return URLDecoder.decode(value, StandardCharsets.UTF_8.name());

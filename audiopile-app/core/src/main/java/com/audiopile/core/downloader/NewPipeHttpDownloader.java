@@ -13,7 +13,11 @@ import java.util.Map;
 import org.schabi.newpipe.extractor.downloader.Downloader;
 import org.schabi.newpipe.extractor.downloader.Request;
 import org.schabi.newpipe.extractor.downloader.Response;
-/** Bounded metadata HTTP transport for NewPipe; interrupted extraction threads own their requests. */
+/**
+ * Bounded metadata HTTP transport for NewPipe; interrupted extraction threads own their requests.
+ * Enforces connect/read timeouts, a 16 MiB response cap and thread-interrupt cancellation, and converts network
+ * failures into {@link ImportFailure} values that the retry handler understands.
+ */
 final class NewPipeHttpDownloader extends Downloader {
     private static final int MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
     static final String USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 "
@@ -68,6 +72,7 @@ final class NewPipeHttpDownloader extends Downloader {
         }
     }
 
+    /** Throw InterruptedIOException if the extraction thread was interrupted, so cancellation aborts a request mid-read. */
     private static void interrupted() throws InterruptedIOException {
         if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException("Extraction cancelled.");
     }

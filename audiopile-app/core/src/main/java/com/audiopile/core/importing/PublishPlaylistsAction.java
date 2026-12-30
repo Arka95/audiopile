@@ -9,7 +9,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-/** Finalizes committed audio into portable playlists and exports metadata on every workflow outcome. */
+/**
+ * Workflow step 3 (always runs, even after a failure or cancellation): reads a
+ * {@code PublicationRequest} (the prepared playlist plus the Tracks committed in this run), writes
+ * the downloaded Tracks into the portable playlist document, marks them published, stamps the sync
+ * time when the whole run succeeded, and exports Store metadata. It returns a {@code Published} result
+ * as the final output of the workflow.
+ */
 final class PublishPlaylistsAction
         implements IImportAction<ImportStages.PublicationRequest, ImportStages.Published> {
     private final IPlaylistStore store;
@@ -25,7 +31,12 @@ final class PublishPlaylistsAction
     /** The published result plus the playlist whose last-synced time was persisted, if any. */
     private record Outcome(ImportStages.Published published, StoredPlaylist synced) {}
 
-    /** Publishes, then always exports metadata; an export failure never hides a publication failure. */
+    /**
+     * Publishes, then always exports metadata, so the Store export reflects whatever was committed.
+     * If publishing fails, the export is still attempted and its failure is only suppressed on the
+     * original one. If the export fails after a sync-time stamp was written, the stamp is rolled back
+     * to the previous value so a playlist is never marked synced without its metadata exported.
+     */
     @Override public ImportStages.Published execute(ImportStages.PublicationRequest request) throws Exception {
         Outcome outcome;
         try {
@@ -53,6 +64,7 @@ final class PublishPlaylistsAction
         return outcome.published();
     }
 
+    /** Writes the Store's metadata export through the library, timed as the {@code metadata_export} stage. */
     private void exportMetadata() throws Exception {
         run.metrics.measure("metadata_export", () -> {
             library.exportMetadata(store);
@@ -60,6 +72,13 @@ final class PublishPlaylistsAction
         });
     }
 
+    /**
+     * Merges the Store rows with the run's committed journal (the journal wins, so Tracks downloaded
+     * in this run are included), then publishes the downloaded but unpublished Tracks. The
+     * playlist document is created, or an existing one adopted, only while the playlist has none; its
+     * location is saved before the Tracks are marked published.
+     * The sync time is stamped only when all downloads completed with no failed Track.
+     */
     private Outcome publish(ImportStages.PublicationRequest request) throws Exception {
         StoredPlaylist synced = null;
         if (request.playlist().isEmpty()) return new Outcome(new ImportStages.Published(Optional.empty(), 0), null);

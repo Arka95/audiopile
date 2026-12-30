@@ -7,11 +7,19 @@ import com.audiopile.core.model.StoredTrack;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-/** Stable CSV columns shared with the desktop tool, plus checkpoint fields for both backends. */
+/**
+ * Column lists and row conversion for the portable CSV store files, plus the checkpoint fields (status, local
+ * path, attempts, ...) used by both the CSV and SQLite backends.
+ *
+ * <p>The header names are the file format shared with the desktop tool, so they are fixed even where they differ
+ * from current vocabulary ({@code song_id}, {@code song_key}, {@code artwork_url}). Static and stateless.
+ */
 public final class StoreColumns {
+    /** Ordered header of the playlists file (and of the SQLite playlists table). */
     public static final List<String> PLAYLISTS = List.of(
             "playlist_name", "playlist_url", "document_uri", "count_verified", "expected_count", "updated_at",
             "playlist_type", "last_synced_at");
+    /** Ordered header of the tracks file (and of the SQLite {@code songs} table, whose name is a saved name). */
     public static final List<String> TRACKS = List.of(
             "song_id", "song_title", "artist_name", "album_name", "playlist_name",
             "playlist_position", "duration", "song_url", "playlist_url", "source_profile",
@@ -20,12 +28,14 @@ public final class StoreColumns {
 
     private StoreColumns() {}
 
+    /** Maps a playlist to its columns in {@link #PLAYLISTS} order; booleans and numbers are rendered as plain text. */
     public static Map<String, String> row(StoredPlaylist playlist) {
         return ordered(PLAYLISTS, List.of(playlist.name(), playlist.url(), playlist.documentUri(),
                 Boolean.toString(playlist.countVerified()), Integer.toString(playlist.expectedCount()),
                 Long.toString(playlist.updatedAt()), playlist.type().name(), Long.toString(playlist.lastSyncedAt())));
     }
 
+    /** Maps a stored track to its columns in {@link #TRACKS} order; the playlist name is repeated on every row so the file is readable on its own, and the duration is written as mm:ss. */
     public static Map<String, String> row(StoredTrack stored, String playlistName) {
         ProviderTrack track = stored.track();
         return ordered(TRACKS, List.of(track.trackId(), track.title(), track.artist(), track.album(),
@@ -36,6 +46,7 @@ public final class StoreColumns {
                 track.coverArtUrl(), track.playlistCoverArtUrl()));
     }
 
+    /** Parses a playlist row tolerantly: missing columns become empty text, unparsable numbers fall back (expected count -1, times 0), and the type is resolved by {@code playlistType}. */
     public static StoredPlaylist playlist(Map<String, String> row) {
         return new StoredPlaylist(value(row, "playlist_url"), value(row, "playlist_name"),
                 value(row, "document_uri"), Boolean.parseBoolean(value(row, "count_verified")),
@@ -43,6 +54,7 @@ public final class StoreColumns {
                 number(row, "last_synced_at", 0));
     }
 
+    /** Uses the stored provider name unless it is missing, UNKNOWN or not a known provider, in which case the type is inferred from the playlist URL. */
     private static Provider playlistType(Map<String, String> row) {
         try {
             Provider stored = Provider.valueOf(value(row, "playlist_type"));
@@ -53,8 +65,10 @@ public final class StoreColumns {
         return StoredPlaylist.inferType(value(row, "playlist_url"));
     }
 
-    /** Read legacy rows as pending imports when the checkpoint columns are absent.
-     * The caller supplies an occurrence key so repeated tracks retain distinct membership.
+    /**
+     * Parses a track row, reading legacy rows as pending imports when the checkpoint columns are absent (blank
+     * status means pending, return code -1). The caller supplies the key to use when the row has no
+     * {@code song_key}, so repeated tracks retain distinct membership.
      */
     public static StoredTrack track(Map<String, String> row, String defaultKey) {
         ProviderTrack track = new ProviderTrack(value(row, "song_id"), value(row, "song_title"),
@@ -71,6 +85,7 @@ public final class StoreColumns {
                 value(row, "source_profile"));
     }
 
+    /** Parses {@code ss}, {@code mm:ss} or {@code h:mm:ss} into seconds; returns -1 for null, malformed or overflowing text (each part multiplies the running total by 60 with overflow checks). */
     public static long duration(String value) {
         if (value == null || !value.matches("\\d+(?::\\d+){0,2}")) {
             return -1;
@@ -86,6 +101,7 @@ public final class StoreColumns {
         }
     }
 
+    /** Renders seconds as {@code mm:ss} (minutes may exceed 59); an unknown (negative) duration becomes an empty cell. */
     private static String formatDuration(long seconds) {
         if (seconds < 0) {
             return "";
@@ -93,6 +109,7 @@ public final class StoreColumns {
         return String.format(java.util.Locale.ROOT, "%02d:%02d", seconds / 60, seconds % 60);
     }
 
+    /** Reads a numeric cell, returning {@code fallback} when it is absent, blank or not a number so one bad cell does not reject the row. */
     private static long number(Map<String, String> row, String key, long fallback) {
         try {
             return Long.parseLong(value(row, key));
@@ -105,6 +122,7 @@ public final class StoreColumns {
         return row.getOrDefault(key, "");
     }
 
+    /** Pairs each column name with the value at the same index, preserving column order for CSV and SQL binding. */
     private static Map<String, String> ordered(List<String> fields, List<String> values) {
         Map<String, String> row = new LinkedHashMap<>();
         for (int index = 0; index < fields.size(); index++) {

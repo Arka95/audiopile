@@ -1,14 +1,25 @@
 package com.audiopile.core.library;
-/** Validates user-entered local playlist names so they are safe M3U file names. */
+/**
+ * Validates user-entered local playlist names so they are safe to use as M3U file names on any storage
+ * the library may live on.
+ *
+ * <p>Static and stateless. The limits (length, forbidden characters, leading dot) are chosen to work on the
+ * most restrictive supported file system, not just the current one.
+ */
 public final class PlaylistNames {
+    /** Name of the built-in playlist created for the user's favourite tracks. */
     public static final String FAVOURITES = "Favourites";
     static final int MAX_LENGTH = 100;
     private static final String FORBIDDEN = "/\\:*?\"<>|";
 
     private PlaylistNames() {}
 
-    /** Trim and check a requested playlist name.
-     * Rejects blanks, file-system reserved characters, leading dots and overly long names.
+    /**
+     * Trims the requested name and checks it, in order: not blank, at most {@value #MAX_LENGTH} characters, no
+     * leading dot (it would be hidden), and no file-system reserved or control characters.
+     *
+     * @return the trimmed, valid name
+     * @throws LibraryException with a user-readable message for the first rule that fails
      */
     public static String validate(String requested) throws LibraryException {
         String name = requested == null ? "" : requested.strip();

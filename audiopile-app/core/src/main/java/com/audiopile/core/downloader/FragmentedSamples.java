@@ -14,7 +14,12 @@ import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Reads the movie fragments (moof/traf/trun) of one track into a flat list of AAC sample locations. */
+/**
+ * Reads the movie fragments (moof/traf/trun) of one track into a flat list of AAC sample locations.
+ * Used by the M4A repackager to turn a fragmented MP4 (as served for streamed Audio) into a plain sample table.
+ * All offsets and sizes are validated against the buffer so a malformed file fails with an IOException instead of
+ * an out-of-bounds read.
+ */
 final class FragmentedSamples {
     /** One AAC sample: where its bytes start in the source, its length and its duration. */
     record Sample(int offset, int size, int duration) {}
@@ -24,6 +29,7 @@ final class FragmentedSamples {
 
     private record FragmentHeader(long base, TrackDefaults defaults) {}
 
+    /** Static-only holder; never instantiated. */
     private FragmentedSamples() {}
 
     /** Collect every sample of the wanted track from the movie fragments, in file order.
@@ -50,7 +56,11 @@ final class FragmentedSamples {
         return samples;
     }
 
-    /** Read the track fragment header flags and apply any base offset, duration and size overrides. */
+    /**
+     * Parse a tfhd box: 4 bytes of version/flags then the 4-byte track id (hence position += 8), followed by optional
+     * fields in flag order (0x1 base data offset, 0x2 sample description index, 0x8 default duration, 0x10 default size).
+     * Without 0x1 the base is the start of the enclosing moof. The optional bytes are bounds-checked before reading.
+     */
     private static FragmentHeader fragmentHeader(ByteBuffer d, Box tfhd, int moofStart, TrackDefaults defaults)
             throws IOException {
         int position = tfhd.payload();
@@ -69,7 +79,12 @@ final class FragmentedSamples {
         return new FragmentHeader(base, new TrackDefaults(duration, size));
     }
 
-    /** Append the samples of one trun run and return the offset following its last sample. */
+    /**
+     * Append the samples of one trun box and return the offset following its last sample (the next run's default start).
+     * Per-run flags: 0x1 data offset relative to the fragment base, 0x4 first-sample flags (skipped); per-sample fields
+     * 0x100 duration, 0x200 size, 0x400 flags and 0x800 composition offset (the last two skipped). The entry table size is
+     * checked against the box before reading, and every sample must lie inside the buffer.
+     */
     private static long readRun(ByteBuffer d, Box trun, FragmentHeader fragment, long cursor, List<Sample> samples)
             throws IOException {
         int position = trun.payload();
@@ -96,7 +111,10 @@ final class FragmentedSamples {
         return at;
     }
 
-    /** Find the track extends (trex) defaults of the track inside the movie's mvex box, or zeros when absent. */
+    /**
+     * Find the trex entry of the track inside the movie's mvex box and read its default sample duration and size
+     * (payload offsets 12 and 16 after version/flags, track id and description index); zeros when absent.
+     */
     static TrackDefaults defaults(ByteBuffer d, List<Box> movie, int trackId) throws IOException {
         for (Box mvex : movie) {
             if (!mvex.type().equals("mvex")) continue;

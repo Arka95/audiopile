@@ -15,17 +15,26 @@ import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.LinkedHashMap;
 import java.util.Map;
-/** ID3v2.3 attribution compatible with Mutagen's standard and TXXX frames. */
+/** Reads and writes ID3v2 tags in MP3 Audio files: ID3v2.3 text frames (TIT2, TPE1, TALB) plus TXXX user-defined
+ * frames for the Track id and source URL, which common taggers also understand. It also extracts and adds an APIC
+ * front cover. Writers copy the encoded audio bytes unchanged into a temporary file and replace the original.
+ */
 public final class Mp3AudioMetadata {
+    /** The attribution found in an MP3's ID3 tag; missing values are empty strings. */
     public record Tags(String title, String artist, String album, String trackId, String youtubeUrl) {}
     private static final Tags EMPTY = new Tags("", "", "", "", "");
+    /** Upper bound on the tag size loaded into memory when handling cover art (32 MiB). */
     private static final int MAX_COVER_ART_TAG_BYTES = 32 * 1024 * 1024;
+    /** A parsed ID3 tag for cover art work: its 10-byte header, the tag body, where the frames end and padding
+     * begins, the existing picture bytes (empty if none) and the original tag size including the header. */
     private record CoverArtTag(byte[] header, byte[] body, int framesEnd, byte[] picture, int originalBytes) {}
 
     private Mp3AudioMetadata() {}
 
-    /** Replace owned temporary MP3 tags while preserving the original audio bytes.
-     * CSV/Amazon metadata owns title/artist/album and the same two TXXX identifiers as the portable store.
+    /** Replaces the file's ID3 tag with a fresh ID3v2.3 tag built from the Track (title, artist, album frames, plus
+     * song_id and youtube_url TXXX frames; blank values are omitted), then copies the original audio bytes after it.
+     * The new file is written to a sibling temporary file, synced, and moved over the original, so a failure
+     * leaves the original untouched.
      */
     public static void write(File file, ProviderTrack track, String youtubeUrl) throws IOException {
         ByteArrayOutputStream frames = new ByteArrayOutputStream();
@@ -39,7 +48,7 @@ public final class Mp3AudioMetadata {
              FileOutputStream output = new FileOutputStream(temporary)) {
             long skip = existingTagBytes(file);
             skip(input, skip);
-            output.write(new byte[]{'I', 'D', '3', 3, 0, 0});
+            output.write(new byte[]{'I', 'D', '3', 3, 0, 0}); // "ID3", version 2.3.0, no flags
             output.write(synchsafe(frames.size()));
             frames.writeTo(output);
             byte[] buffer = new byte[32768];
@@ -59,8 +68,10 @@ public final class Mp3AudioMetadata {
         }
     }
 
-    /** Read only bounded text frames from ID3v2.3 or ID3v2.4 files.
-     * Cover art and unrelated frames are streamed past without loading media into memory.
+    /** Reads only the bounded text frames (TIT2, TPE1, TALB, TXXX up to 1 MiB) from an ID3v2.3 or v2.4 tag; a file
+     * without such a tag yields empty Tags. It skips the optional extended header (v2.4 sizes include their own
+     * 4 bytes, v2.3 do not), then walks 10-byte frame headers (name, size, flags) until padding or the tag end,
+     * validating every size against the remaining tag bytes. Cover art and other frames are streamed past unread.
      */
     public static Tags read(InputStream source) throws IOException {
         DataInputStream input = new DataInputStream(source);
@@ -74,9 +85,9 @@ public final class Mp3AudioMetadata {
                 || (header[3] != 3 && header[3] != 4)) {
             return EMPTY;
         }
-        int remaining = unsynchsafe(header, 6);
+        int remaining = unsynchsafe(header, 6); // tag size (excluding the 10-byte header) is 4 synchsafe bytes
         Map<String, String> values = new LinkedHashMap<>();
-        if ((header[5] & 0x40) != 0) {
+        if ((header[5] & 0x40) != 0) { // header flag: extended header present
             byte[] size = new byte[4];
             input.readFully(size);
             int extended = header[3] == 4 ? unsynchsafe(size, 0) - 4 : integer(size, 0);
@@ -90,11 +101,11 @@ public final class Mp3AudioMetadata {
             byte[] frame = new byte[10];
             input.readFully(frame);
             remaining -= 10;
-            if (frame[0] == 0) {
+            if (frame[0] == 0) { // zero byte starts the padding area: no more frames
                 break;
             }
             String name = new String(frame, 0, 4, StandardCharsets.ISO_8859_1);
-            int size = header[3] == 4 ? unsynchsafe(frame, 4) : integer(frame, 4);
+            int size = header[3] == 4 ? unsynchsafe(frame, 4) : integer(frame, 4); // v2.4 frame sizes are synchsafe
             if (size < 0 || size > remaining) {
                 throw new IOException("Invalid ID3 frame length.");
             }
@@ -113,24 +124,27 @@ public final class Mp3AudioMetadata {
                 values.getOrDefault("youtube_url", ""));
     }
 
-    /** Read embedded APIC image bytes from bounded ID3v2.3/v2.4 metadata.
-     * Unsupported tag layouts fail safely so optional enrichment cannot replace existing cover art.
+    /** Returns the embedded APIC picture bytes of an ID3v2.3/v2.4 tag, or an empty array if there is none.
+     * Layouts this code cannot safely parse (unsynchronisation, extended header, bad frames) throw, so optional
+     * enrichment can never be mistaken for "no cover art" and replace an existing picture.
      */
     public static byte[] readCoverArt(InputStream source) throws IOException {
         return coverArtTag(source).picture();
     }
 
-    /** Add a front-cover APIC frame while retaining every original frame and encoded audio byte.
-     * Only the caller's private staging file is replaced after the complete tagged copy is synced.
+    /** Adds a JPEG front-cover APIC frame to a staging copy when the file has no picture yet (does nothing if it
+     * already has one or no cover art is given). The new frame is appended after the existing frames and uses up
+     * existing padding if it fits, otherwise the tag grows; the header size is rewritten, then the tag and the
+     * untouched audio bytes are written to a temporary file, synced and moved over the original.
      */
     public static void addMissingCoverArt(File file, byte[] coverArt) throws IOException {
         CoverArtTag tag;
         try (InputStream input = new FileInputStream(file)) { tag = coverArtTag(input); }
         if (tag.picture().length > 0 || coverArt == null || coverArt.length == 0) return;
         ByteArrayOutputStream picture = new ByteArrayOutputStream();
-        picture.write(0);
+        picture.write(0); // text encoding 0 = ISO-8859-1 for the MIME type and description
         picture.write("image/jpeg".getBytes(StandardCharsets.ISO_8859_1));
-        picture.write(new byte[]{0, 3, 0});
+        picture.write(new byte[]{0, 3, 0}); // MIME terminator, picture type 3 (front cover), empty description terminator
         picture.write(coverArt);
         ByteArrayOutputStream added = new ByteArrayOutputStream();
         frame(added, "APIC", picture.toByteArray(), tag.header()[3]);
@@ -146,7 +160,7 @@ public final class Mp3AudioMetadata {
                 output.write(header);
                 output.write(tag.body(), 0, tag.framesEnd());
                 added.writeTo(output);
-                output.write(new byte[size - tag.framesEnd() - added.size()]);
+                output.write(new byte[size - tag.framesEnd() - added.size()]); // zero padding up to the declared tag size
                 byte[] buffer = new byte[32768];
                 int count;
                 while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
@@ -158,8 +172,10 @@ public final class Mp3AudioMetadata {
         }
     }
 
-    /** Parse supported tag framing without decoding or rebuilding unrelated metadata.
-     * Extended/unsynchronised layouts remain untouched rather than risking checksums or frame offsets.
+    /** Loads the whole ID3 tag (up to 32 MiB) and walks its frames to find the APIC picture and where padding starts.
+     * A file with no ID3 header is treated as an empty v2.3 tag. Only unflagged v2.3/v2.4 tags are accepted
+     * (any header flag besides the experimental bit, such as unsynchronisation, an extended header or a footer,
+     * is rejected, as are frame flags on APIC and non-zero padding) so rewriting cannot corrupt offsets or checksums.
      */
     private static CoverArtTag coverArtTag(InputStream source) throws IOException {
         byte[] header = new byte[10];
@@ -199,8 +215,9 @@ public final class Mp3AudioMetadata {
         return new CoverArtTag(header, body, position, picture, 10 + size);
     }
 
-    /** Separate APIC MIME/type/description fields from the actual embedded image payload.
-     * Both single-byte and UTF-16 description terminators are retained and understood.
+    /** Extracts the image bytes from an APIC frame payload: text encoding byte, MIME type up to its NUL, one picture-type
+     * byte, a description ended by a single NUL (or a double NUL for UTF-16 encodings 1 and 2), then the image data.
+     * A frame with no image bytes after the description is reported as incomplete.
      */
     private static byte[] picture(byte[] body, int start, int end) throws IOException {
         if (start >= end) throw new IOException("The existing ID3 picture is incomplete.");
@@ -216,6 +233,10 @@ public final class Mp3AudioMetadata {
         throw new IOException("The existing ID3 picture is incomplete.");
     }
 
+    /** Decodes one text frame payload into {@code values}, keeping the first value seen per key. The first byte
+     * selects the charset (0 ISO-8859-1, 1 UTF-16 with BOM, 2 UTF-16BE, 3 UTF-8); text frames are stored under their
+     * frame name, TXXX frames under their description, and only the first NUL-separated string of a value is kept.
+     */
     private static void decodeFrame(Map<String, String> values, String name, byte[] data) {
         if (data.length < 2) {
             return;
@@ -242,6 +263,10 @@ public final class Mp3AudioMetadata {
         }
     }
 
+    /** Returns how many bytes at the file start belong to an existing ID3v2 tag (10-byte header + synchsafe size,
+     * plus a 10-byte footer when a v2.4 footer flag is set), or 0 if there is none. A tag that fills the whole
+     * file is rejected because no audio would remain.
+     */
     private static long existingTagBytes(File file) throws IOException {
         try (DataInputStream input = new DataInputStream(new FileInputStream(file))) {
             byte[] header = new byte[10];
@@ -260,6 +285,7 @@ public final class Mp3AudioMetadata {
         }
     }
 
+    /** Appends a v2.3 text frame holding the value as UTF-16 with BOM (encoding byte 1); blank values are skipped. */
     private static void textFrame(ByteArrayOutputStream output, String name, String value) throws IOException {
         if (value.isBlank()) {
             return;
@@ -270,6 +296,9 @@ public final class Mp3AudioMetadata {
         frame(output, name, payload.toByteArray());
     }
 
+    /** Appends a TXXX frame: encoding byte 1, the description (key) in UTF-16, a two-byte NUL terminator, then the
+     * value in UTF-16; blank values are skipped.
+     */
     private static void customFrame(ByteArrayOutputStream output, String name, String value) throws IOException {
         if (value.isBlank()) {
             return;
@@ -282,10 +311,14 @@ public final class Mp3AudioMetadata {
         frame(output, "TXXX", payload.toByteArray());
     }
 
+    /** Appends a frame in ID3v2.3 form; overload below selects the version. */
     private static void frame(ByteArrayOutputStream output, String name, byte[] bytes) throws IOException {
         frame(output, name, bytes, 3);
     }
 
+    /** Writes a frame header (4-byte name, 4-byte size, 2 zero flag bytes) and payload; the size is synchsafe in
+     * v2.4 and a plain big-endian integer in v2.3.
+     */
     private static void frame(ByteArrayOutputStream output, String name, byte[] bytes, int version) throws IOException {
         output.write(name.getBytes(StandardCharsets.ISO_8859_1));
         int size = bytes.length;
@@ -295,21 +328,27 @@ public final class Mp3AudioMetadata {
         output.write(bytes);
     }
 
+    /** Encodes a size as 4 synchsafe bytes: 7 significant bits each, top bit 0, so the tag size can never look like an MPEG sync. */
     private static byte[] synchsafe(int size) {
         return new byte[]{(byte) (size >>> 21 & 127), (byte) (size >>> 14 & 127),
                 (byte) (size >>> 7 & 127), (byte) (size & 127)};
     }
 
+    /** Decodes 4 synchsafe bytes (7 bits each, most significant first) at the offset back into an int. */
     private static int unsynchsafe(byte[] bytes, int offset) {
         return (bytes[offset] & 127) << 21 | (bytes[offset + 1] & 127) << 14
                 | (bytes[offset + 2] & 127) << 7 | bytes[offset + 3] & 127;
     }
 
+    /** Reads a plain big-endian 32-bit integer (ID3v2.3 frame and extended header sizes); negative for values above 2^31. */
     private static int integer(byte[] bytes, int offset) {
         return (bytes[offset] & 255) << 24 | (bytes[offset + 1] & 255) << 16
                 | (bytes[offset + 2] & 255) << 8 | bytes[offset + 3] & 255;
     }
 
+    /** Advances the stream by exactly {@code bytes}, retrying when {@code skip} returns 0 by consuming one byte, and
+     * throws {@link EOFException} if the stream ends first.
+     */
     private static void skip(InputStream input, long bytes) throws IOException {
         while (bytes > 0) {
             long skipped = input.skip(bytes);

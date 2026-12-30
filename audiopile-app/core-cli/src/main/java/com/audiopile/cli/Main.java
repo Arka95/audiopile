@@ -23,6 +23,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *
  * <p>{@code import <playlist-url> --root <folder>} downloads a playlist into the folder's Music,
  * Playlists and data sub-folders. See {@link #USAGE} for the options.
+ *
+ * <p>Responsible for parsing arguments, wiring the directory-backed host objects into a
+ * {@link PlaylistImportJob}, printing progress, mapping failures to exit codes (0 success, 1 failure or
+ * failed tracks, 2 bad arguments, 130 cancelled) and turning Ctrl+C into a cancellation.
  */
 public final class Main {
     static final String USAGE = """
@@ -43,10 +47,16 @@ public final class Main {
 
     private Main() {}
 
+    /** Process entry point: runs the command on the real console streams and exits with its code. */
     public static void main(String[] args) {
         System.exit(run(args, System.out, System.err));
     }
 
+    /**
+     * Parses arguments, runs the import and returns the exit code; kept separate from {@code main} so tests
+     * can supply their own streams. The interrupt flag is restored after cancellation, and other failures
+     * are classified into a short code (with the stack trace only under {@code --verbose}).
+     */
     static int run(String[] args, PrintStream out, PrintStream err) {
         Arguments arguments;
         try {
@@ -70,6 +80,12 @@ public final class Main {
         }
     }
 
+    /**
+     * Builds the host for one library root and runs the import on the calling thread. State is kept in a
+     * properties file named from a SHA-256 prefix of the root id so each library has separate state; downloads
+     * use a temporary work folder that is always deleted. A shutdown hook is registered for the run so Ctrl+C
+     * cancels cleanly, and removed again afterwards. Returns 1 when any track failed.
+     */
     private static int runImport(Arguments arguments, PrintStream out) throws Exception {
         Path root = arguments.root();
         Files.createDirectories(arguments.stateDir());
@@ -108,7 +124,7 @@ public final class Main {
         }
     }
 
-    /** Asks the running import to stop on Ctrl+C and waits briefly so its temp files are removed. */
+    /** Asks the running import to stop on Ctrl+C and waits briefly so its temp files are removed. The shutdown hook runs this: it sets the stop flag, interrupts the importer thread, then joins it for up to 5 seconds. */
     private static void stop(AtomicBoolean stopRequested, Thread importer) {
         stopRequested.set(true);
         importer.interrupt();
@@ -119,13 +135,14 @@ public final class Main {
         }
     }
 
+    /** Deletes a file or folder bottom-up (children first), ignoring failures; used only for the temporary work folder. */
     private static void deleteTree(File file) {
         File[] children = file.listFiles();
         if (children != null) for (File child : children) deleteTree(child);
         file.delete();
     }
 
-    /** Prints a line whenever the workflow moves to a new stage or finishes a track. */
+    /** Prints a line whenever the workflow moves to a new stage or finishes a track; synchronized because parallel downloads report concurrently. */
     private static final class ProgressPrinter implements IProgressListener {
         private final PrintStream out;
         private String lastStage = "";
@@ -135,6 +152,7 @@ public final class Main {
             this.out = out;
         }
 
+        /** Prints one line per change of stage or completed count, dropping repeated snapshots. */
         @Override public synchronized void update(ImportProgress progress) {
             if (progress.stage().equals(lastStage) && progress.completed() == lastCompleted) return;
             lastStage = progress.stage();
@@ -144,10 +162,15 @@ public final class Main {
         }
     }
 
-    /** The parsed command line. */
+    /** The parsed and validated command line; defaults are listed in {@link #USAGE}. */
     record Arguments(String url, Path root, PlaylistStores.Backend backend, AudioFormat format, int bitrate,
                      int parallel, boolean coverArt, boolean retryOnly, boolean verbose,
                      Path stateDir) {
+        /**
+         * Reads {@code import <url>} followed by options in any order. Fails with
+         * {@link IllegalArgumentException} (printed with the usage text) for an unknown option, a missing
+         * value or {@code --root}, a non-numeric number or a bitrate not in {@link AudioSettings#BITRATES}.
+         */
         static Arguments parse(String[] args) {
             if (args.length < 2 || !args[0].equals("import")) {
                 throw new IllegalArgumentException("Expected: import <playlist-url> --root <folder>");
@@ -184,11 +207,13 @@ public final class Main {
                     stateDir);
         }
 
+        /** Returns the argument at {@code index} (the one after an option name), or fails naming the option that lacks a value. */
         private static String value(String[] args, int index) {
             if (index >= args.length) throw new IllegalArgumentException("Missing value for " + args[index - 1]);
             return args[index];
         }
 
+        /** Parses a whole number, converting the parse failure into the argument error shown to the user. */
         private static int number(String text) {
             try {
                 return Integer.parseInt(text);

@@ -15,7 +15,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-/** Downloads unique identities in bounded batches while preserving durable per-occurrence outcomes. */
+/**
+ * Workflow step 2: downloads the audio for every Track in the {@code Prepared} stage and hands a
+ * {@code Downloaded} stage (the same prepared data plus the run summary) to the publish step.
+ * Occurrences of the same Track identity are grouped so each identity is downloaded once, groups run
+ * in bounded parallel batches, and every occurrence's outcome (downloaded, reused or failed) is
+ * checkpointed to the Store as soon as it is known so an interrupted run can resume.
+ */
 final class DownloadAudioAction implements IImportAction<ImportStages.Prepared, ImportStages.Downloaded> {
     private final IPlaylistStore store;
     private final IAudioDownloaderFactory downloaders;
@@ -35,6 +41,11 @@ final class DownloadAudioAction implements IImportAction<ImportStages.Prepared, 
         this.run = run;
     }
 
+    /**
+     * Groups the prepared occurrences by Track identity (keeping playlist order) and downloads the
+     * groups through {@code DownloadBatches}, which cancels the native downloaders on failure.
+     * Returns the prepared data with the final counters once every occurrence is accounted for.
+     */
     @Override public ImportStages.Downloaded execute(ImportStages.Prepared prepared) throws Exception {
         Map<String, List<StoredTrack>> identities = new LinkedHashMap<>();
         for (StoredTrack track : prepared.tracks()) {
@@ -45,6 +56,11 @@ final class DownloadAudioAction implements IImportAction<ImportStages.Prepared, 
         return new ImportStages.Downloaded(prepared, run.summary(prepared.tracks().size()));
     }
 
+    /**
+     * Processes the occurrences of one Track identity sequentially with a single downloader that is
+     * closed afterwards. Each result is written to the Store before the next occurrence starts, and
+     * later duplicates reuse earlier outcomes from this group, so audio is fetched at most once.
+     */
     private void processGroup(List<StoredTrack> group, ImportStages.Prepared prepared) throws Exception {
         ProviderTrack track = group.get(0).track();
         Map<String, StoredTrack> outcomes = new HashMap<>();
@@ -70,6 +86,11 @@ final class DownloadAudioAction implements IImportAction<ImportStages.Prepared, 
         }
     }
 
+    /**
+     * Resolves one occurrence in order of cheapness: keep an already-downloaded row, copy the outcome
+     * of an earlier duplicate in this group, reuse audio already known to the Store or the library,
+     * and only then download with retries. Reused paths also get a one-time CoverArt enrichment.
+     */
     private StoredTrack process(StoredTrack original, Map<String, StoredTrack> outcomes,
             ImportStages.Prepared prepared, IAudioDownloader downloader) throws Exception {
         if (StoredTrack.DOWNLOADED.equals(original.status())) {
@@ -98,8 +119,10 @@ final class DownloadAudioAction implements IImportAction<ImportStages.Prepared, 
         return new TrackAttempt(original, prepared, downloader).executeWithRetry();
     }
 
-    /** Enrich each reused path once while retaining successful audio checkpoints on optional failures.
-     * Cancellation still escapes to the workflow's mandatory recovery publication.
+    /**
+     * Embeds CoverArt into reused audio, once per path per run ({@code coverArtChecked}), and only when
+     * the downloader supports it. Optional failures are swallowed so the audio checkpoint is kept,
+     * but cancellation still escapes to the workflow's mandatory recovery publication.
      */
     private void enrichCoverArt(ExistingAudio audio, ProviderTrack track,
             IAudioDownloader downloader) throws Exception {
@@ -116,10 +139,16 @@ final class DownloadAudioAction implements IImportAction<ImportStages.Prepared, 
         }
     }
 
+    /** Publishes a "downloading" progress update naming the playlist, the current Track title and attempt number. */
     private void progress(ImportStages.Prepared prepared, String title, int attempt) {
         run.progress("downloading", prepared.playlist().name(), prepared.tracks().size(), title, attempt);
     }
 
+    /**
+     * Mutable state of the retry loop for one occurrence: the current stored row, the chosen audio
+     * URL, the search variant, URLs excluded after auth failures, and whether the next download must
+     * be fresh. One instance is used per occurrence and is never shared between threads.
+     */
     private final class TrackAttempt {
         private StoredTrack current;
         private final ImportStages.Prepared prepared;
@@ -136,6 +165,12 @@ final class DownloadAudioAction implements IImportAction<ImportStages.Prepared, 
             url = track.youtubeUrl();
         }
 
+        /**
+         * Runs the download under {@code DownloadRetryHandler}, resuming the attempt budget persisted
+         * for this run. Before each attempt the incremented attempt count is checkpointed to the Store,
+         * so a crash cannot grant extra attempts. Returns the downloaded row or a failed row with the
+         * classified error code.
+         */
         private StoredTrack executeWithRetry() throws Exception {
             int used = run.metrics.runId().equals(current.attemptRunId()) ? current.attempts() : 0;
             DownloadRetryHandler.Outcome<String> outcome = retry.run(used, this::execute, attempt -> {
@@ -151,6 +186,11 @@ final class DownloadAudioAction implements IImportAction<ImportStages.Prepared, 
                     : current.failed(url, outcome.failure().code().value(), outcome.failure().returnCode());
         }
 
+        /**
+         * One attempt: search for an audio URL if none is known, download the file, save it into the
+         * library, then record the downloaded row in the run's committed journal so publication can
+         * include it even if the workflow later fails. Returns the saved audio path.
+         */
         private String execute() throws Exception {
             if (url.isBlank()) {
                 url = run.metrics.measure("youtube_lookup",
@@ -166,6 +206,12 @@ final class DownloadAudioAction implements IImportAction<ImportStages.Prepared, 
             return path;
         }
 
+        /**
+         * Prepares the next attempt for the strategy chosen by the retry handler: AUDIO_SEARCH moves to
+         * the next search variant (dropping and excluding the URL when auth was required),
+         * FRESH_DOWNLOAD quarantines the invalid source and forces a fresh download, and BACKOFF
+         * just waits. Returns false when retrying cannot help (untitled Track, nothing to quarantine).
+         */
         private boolean recover(DownloadRetryHandler.Strategy strategy, ImportFailure failure) throws Exception {
             if (strategy == DownloadRetryHandler.Strategy.AUDIO_SEARCH) {
                 if (current.track().title().isBlank()) return false;

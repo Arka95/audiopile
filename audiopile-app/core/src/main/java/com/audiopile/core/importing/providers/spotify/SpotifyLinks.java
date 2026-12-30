@@ -6,7 +6,13 @@ import com.audiopile.core.model.Provider;
 import java.net.URI;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-/** Spotify playlist URL validation and lossless IDs for Audiopile's portable store. */
+/**
+ * Link helper for Spotify. It recognizes public playlist URLs on {@code open.spotify.com}
+ * (plain, {@code /intl-xx/} locale-prefixed and {@code /embed/} paths with a 22-character base62
+ * playlist id) and {@code spotify:track:} URIs. It returns the canonical playlist/embed URLs,
+ * {@code spotify:playlist:} URIs, Track source URLs and stable Track ids, keeping the
+ * case-sensitive Spotify ids intact.
+ */
 public final class SpotifyLinks {
     private static final Pattern PATH = Pattern.compile(
             "/(?:intl-[a-zA-Z]{2}/|embed/)?playlist/([a-zA-Z0-9]{22})/?");
@@ -37,10 +43,18 @@ public final class SpotifyLinks {
         return URI.create(target).getPath().startsWith("/embed/") ? embed(normalized) : normalized;
     }
 
+    /**
+     * Builds the public embed-page URL ({@code /embed/playlist/<id>}) for a playlist link.
+     * The embed page exposes a richer track list than the capped main page.
+     */
     static String embed(String url) {
         return canonical(url).replace("/playlist/", "/embed/playlist/");
     }
 
+    /**
+     * Converts a playlist link to its {@code spotify:playlist:<id>} URI.
+     * This is the key under which the page's JSON state stores the playlist entity.
+     */
     static String playlistUri(String url) {
         String normalized = canonical(url);
         return "spotify:playlist:" + normalized.substring(normalized.lastIndexOf('/') + 1);
@@ -53,10 +67,19 @@ public final class SpotifyLinks {
         return StableIds.providerTrackId(Provider.SPOTIFY, nativeTrackId(uri));
     }
 
+    /**
+     * Builds the public {@code open.spotify.com/track/<id>} URL from a {@code spotify:track:} URI.
+     * Fails with {@link IllegalArgumentException} when the URI is not a track.
+     */
     static String trackUrl(String uri) {
         return "https://open.spotify.com/track/" + nativeTrackId(uri);
     }
 
+    /**
+     * Extracts the 22-character base62 id from a {@code spotify:track:<id>} URI.
+     * Anything else (episodes, local files, other item types) is rejected with
+     * {@link IllegalArgumentException}.
+     */
     private static String nativeTrackId(String uri) {
         Matcher track = TRACK.matcher(uri);
         if (!track.matches()) throw new IllegalArgumentException("The Spotify item is not a track.");

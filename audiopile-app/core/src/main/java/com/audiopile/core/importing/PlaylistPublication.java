@@ -8,10 +8,19 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-/** Reconciles pending remote occurrences without replacing local M3U edits or ordering. */
+/**
+ * Pure helpers for the portable M3U playlist: building a safe filename from a playlist name and
+ * merging newly downloaded Tracks into an existing entry list. The merge only adds what is missing
+ * and never reorders or removes entries, so edits the user made to the playlist file survive.
+ */
 public final class PlaylistPublication {
     private PlaylistPublication() {}
 
+    /**
+     * Turns a playlist name into a portable {@code .m3u} filename: replaces characters illegal on
+     * common filesystems, strips leading/trailing dots and spaces, caps the length at 160, falls back
+     * to "Playlist" when empty, and prefixes reserved device names such as CON or LPT1 with an underscore.
+     */
     public static String filename(String name) {
         String safe = name.replaceAll("[<>:\"/\\\\|?*\\x00-\\x1f]", "_")
                 .replaceAll("^[. ]+|[. ]+$", "");
@@ -22,8 +31,12 @@ public final class PlaylistPublication {
         return safe + ".m3u";
     }
 
-    /** Retain per-occurrence M3U markers to make crash recovery idempotent.
-     * Previously published rows never restore tracks deliberately removed in the editor.
+    /**
+     * Returns the entries plus every downloaded, not yet published Track that is missing. Entries
+     * carry an import key (the Track's Store key) so a repeated run, for example after a crash, does
+     * not add them twice. A pending Track whose Audio path already appears as an unmarked entry
+     * adopts that entry (it just gets the key) instead of a duplicate. Published Tracks never come
+     * back, so entries the user removed stay removed.
      */
     public static List<PlaylistEntry> appendMissing(List<PlaylistEntry> existing, List<StoredTrack> tracks) {
         List<PlaylistEntry> result = new ArrayList<>(existing);
@@ -38,6 +51,7 @@ public final class PlaylistPublication {
             }
         }
         for (StoredTrack stored : tracks) {
+            // A published Track whose key marker was lost still owns its unmarked entry; reserve it so a pending Track at the same path cannot take it.
             if (stored.published() && !known.contains(stored.key())) {
                 java.util.ArrayDeque<Integer> matches = unmarked.get(normalize(stored.localPath()));
                 if (matches != null && !matches.isEmpty()) matches.removeFirst();
@@ -62,6 +76,7 @@ public final class PlaylistPublication {
         return result;
     }
 
+    /** Lower-cases a path and converts backslashes to slashes so Windows and POSIX spellings compare equal. */
     private static String normalize(String value) {
         return value.replace('\\', '/').toLowerCase(Locale.ROOT);
     }

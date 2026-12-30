@@ -6,9 +6,14 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.zip.DataFormatException;
 import java.util.zip.Inflater;
-/** Decodes non-interlaced 8-bit PNGs (gray, gray+alpha, RGB, RGBA, palette); transparency is composited on black. */
+/** Decodes non-interlaced 8-bit PNGs (gray, gray+alpha, RGB, RGBA, palette); transparency is composited on black.
+ * It collects the IHDR, PLTE and IDAT chunks, inflates the concatenated zlib stream, reverses the per-row
+ * filters and converts each pixel to a packed RGB {@link RasterImage}. Chunk CRCs are not verified; anything
+ * unsupported or damaged fails with an {@link IOException}.
+ */
 final class PngDecoder {
     private static final byte[] SIGNATURE = {(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
+    // PNG color type codes from the IHDR chunk.
     private static final int GRAY = 0;
     private static final int RGB = 2;
     private static final int PALETTE = 3;
@@ -17,6 +22,7 @@ final class PngDecoder {
 
     private PngDecoder() {}
 
+    /** True when the data starts with the 8-byte PNG signature; used to choose between the PNG and JPEG decoders. */
     static boolean matches(byte[] data) {
         if (data.length < SIGNATURE.length) return false;
         for (int index = 0; index < SIGNATURE.length; index++) {
@@ -25,6 +31,11 @@ final class PngDecoder {
         return true;
     }
 
+    /** Walks the chunk list (each is a 4-byte big-endian length, 4-byte type, data, 4-byte CRC, so 12 bytes of
+     * overhead): IHDR gives size and format (only 8-bit, deflate, standard filtering and no interlacing are accepted),
+     * PLTE the palette, IDAT parts are joined into one zlib stream, IEND stops. Declared lengths are checked
+     * against the data before use; the size limits are checked before the pixel buffer is sized.
+     */
     static RasterImage decode(byte[] data) throws IOException {
         int width = 0;
         int height = 0;
@@ -43,6 +54,7 @@ final class PngDecoder {
                 width = (int) unsignedInt(data, start);
                 height = (int) unsignedInt(data, start + 4);
                 colorType = data[start + 9] & 0xFF;
+                // IHDR layout: width(4) height(4) bit depth(1) color type(1) compression(1) filter(1) interlace(1).
                 if (data[start + 8] != 8 || data[start + 10] != 0 || data[start + 11] != 0 || data[start + 12] != 0) {
                     throw new IOException("This PNG encoding is not supported.");
                 }
@@ -61,6 +73,9 @@ final class PngDecoder {
         return unfilter(raw, width, height, colorType, samples, palette);
     }
 
+    /** Maps the IHDR color type to the number of 8-bit samples per pixel (gray and palette 1, gray+alpha 2,
+     * RGB 3, RGBA 4); unknown types, including the initial -1 when no IHDR was seen, are rejected.
+     */
     private static int samplesPerPixel(int colorType) throws IOException {
         return switch (colorType) {
             case GRAY, PALETTE -> 1;
@@ -71,6 +86,10 @@ final class PngDecoder {
         };
     }
 
+    /** Inflates the zlib stream into exactly the expected size (one filter byte plus the row bytes, per row).
+     * Allocating only the expected size, rather than trusting the stream, bounds memory; a short result is
+     * truncation, and extra data is ignored. The {@link Inflater} is always released.
+     */
     private static byte[] inflate(byte[] compressed, long expected) throws IOException {
         byte[] raw = new byte[(int) expected];
         Inflater inflater = new Inflater();
@@ -91,7 +110,10 @@ final class PngDecoder {
         }
     }
 
-    /** Undo the per-row PNG filters and convert each row to RGB. */
+    /** Undoes the per-row PNG filters and converts each row to RGB. Each row starts with a filter-type byte; every
+     * byte is added (mod 256) to a predictor from the left, upper and upper-left bytes, where "left" is one pixel
+     * ({@code samples} bytes) back. The previous row is kept in {@code prior} and the two buffers are swapped per row.
+     */
     private static RasterImage unfilter(byte[] raw, int width, int height, int colorType, int samples,
             byte[] palette) throws IOException {
         RasterImage image = new RasterImage(width, height);
@@ -115,6 +137,9 @@ final class PngDecoder {
         return image;
     }
 
+    /** Returns the predictor for a PNG filter type: 0 None, 1 Sub (left), 2 Up, 3 Average of left and up (floored),
+     * 4 Paeth; any other type is an invalid row.
+     */
     private static int predictor(int filter, int left, int up, int upLeft) throws IOException {
         return switch (filter) {
             case 0 -> 0;
@@ -126,6 +151,9 @@ final class PngDecoder {
         };
     }
 
+    /** The PNG Paeth predictor: estimates left + up - upLeft and returns whichever of the three neighbors is
+     * closest to it, preferring left, then up, on ties (the order the specification requires).
+     */
     private static int paeth(int left, int up, int upLeft) {
         int estimate = left + up - upLeft;
         int distanceLeft = Math.abs(estimate - left);
@@ -135,6 +163,10 @@ final class PngDecoder {
         return distanceUp <= distanceUpLeft ? up : upLeft;
     }
 
+    /** Converts one unfiltered pixel starting at {@code at} to RGB: gray replicates the shade, alpha variants
+     * are premultiplied against black ({@code channel * alpha / 255}), and palette indexes look up three bytes
+     * per entry, failing if the index lies beyond the PLTE data.
+     */
     private static void writePixel(RasterImage image, int x, int y, byte[] line, int at, int colorType,
             byte[] palette) throws IOException {
         switch (colorType) {
@@ -157,6 +189,7 @@ final class PngDecoder {
         }
     }
 
+    /** Reads a big-endian 32-bit unsigned value as a {@code long} (PNG lengths and sizes use this byte order). */
     private static long unsignedInt(byte[] data, int at) {
         return (data[at] & 0xFFL) << 24 | (data[at + 1] & 0xFFL) << 16 | (data[at + 2] & 0xFFL) << 8
                 | (data[at + 3] & 0xFFL);

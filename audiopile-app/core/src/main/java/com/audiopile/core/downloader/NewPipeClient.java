@@ -28,10 +28,15 @@ import org.schabi.newpipe.extractor.stream.AudioTrackType;
 import org.schabi.newpipe.extractor.stream.DeliveryMethod;
 import org.schabi.newpipe.extractor.stream.StreamInfo;
 import org.schabi.newpipe.extractor.stream.StreamInfoItem;
-/** Adapts the pinned Java NewPipe SDK to typed metadata/search/stream ports without native runtimes. */
+/**
+ * Adapts the pinned Java NewPipe SDK to the typed playlist, search and stream ports of the YouTube downloader.
+ * Responsible for one-time SDK initialization, paging through playlist continuations, mapping results into model
+ * types, and classifying parser failures; it needs no native runtime and honors the job's cancellation between calls.
+ */
 public final class NewPipeClient implements YouTubeAudioDownloader.IExtractor {
     private static boolean initialized;
 
+    /** Initialize the NewPipe SDK with the bounded HTTP transport exactly once per process; synchronized so concurrent jobs share it. */
     static synchronized void initialize() {
         if (!initialized) {
             NewPipe.init(new NewPipeHttpDownloader());
@@ -99,6 +104,10 @@ public final class NewPipeClient implements YouTubeAudioDownloader.IExtractor {
         return parsing;
     }
 
+    /**
+     * Fail with a source-format-changed error when entries are expected but none were read and the errors look like parser
+     * failures, so a YouTube layout change is reported instead of silently importing an empty playlist.
+     */
     static void requireReadableTracks(long remaining, List<StreamInfoItem> items, List<Throwable> errors)
             throws ImportFailure {
         if (remaining > 0 && items.isEmpty() && errors.stream().anyMatch(NewPipeClient::isPlaylistParserFailure)) {
@@ -106,7 +115,7 @@ public final class NewPipeClient implements YouTubeAudioDownloader.IExtractor {
         }
     }
 
-    /** Extract a bounded candidate list for the shared audio matcher, leaving retries to the workflow.
+    /** Extract a bounded candidate list (at most five videos) for the shared audio matcher, leaving retries to the workflow.
      * Search results carry canonical watch URLs and source attribution rather than media/CDN URLs.
      */
     @Override public List<AudioCandidate> search(String query, ICancellation stop) throws Exception {
