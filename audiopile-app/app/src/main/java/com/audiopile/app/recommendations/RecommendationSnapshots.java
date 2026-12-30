@@ -1,7 +1,7 @@
 package com.audiopile.app.recommendations;
 
-import com.audiopile.app.importing.ImportIds;
-import com.audiopile.app.importing.providers.youtube.YouTubeLinks;
+import com.audiopile.core.importing.providers.youtube.YouTubeLinks;
+import com.audiopile.core.model.StableIds;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -117,7 +117,7 @@ public final class RecommendationSnapshots {
     /** Remove a successfully published recording from every saved playlist in its library, even off-screen. */
     public void added(String root, OnlineSong song) throws IOException {
         synchronized (LOCK) {
-            File[] files = new File(directory, ImportIds.hash(root)).listFiles(
+            File[] files = new File(directory, StableIds.hash(root)).listFiles(
                     (parent, name) -> name.endsWith(".json"));
             if (files == null) return;
             IOException failure = null;
@@ -136,7 +136,7 @@ public final class RecommendationSnapshots {
     }
 
     private File file(String root, String uri) {
-        return new File(new File(directory, ImportIds.hash(root)), ImportIds.hash(uri) + ".json");
+        return new File(new File(directory, StableIds.hash(root)), StableIds.hash(uri) + ".json");
     }
 
     private static Snapshot mergeRemovals(Snapshot previous, Snapshot incoming) {

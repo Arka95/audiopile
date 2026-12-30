@@ -30,15 +30,14 @@ import com.audiopile.core.model.ProviderTrack;
 import com.audiopile.app.data.storage.LibraryPreferences;
 import com.audiopile.app.data.storage.PlaylistRepository;
 import com.audiopile.app.data.storage.StorageException;
-import com.audiopile.app.importing.ImportIds;
-import com.audiopile.app.importing.ImportFailure;
+import com.audiopile.core.importing.ImportFailure;
 import com.audiopile.core.importing.ImportMetrics;
-import com.audiopile.app.importing.providers.youtube.YouTubeLinks;
-import com.audiopile.app.importing.PlaylistType;
-import com.audiopile.app.importing.RemoteTrack;
-import com.audiopile.app.importing.SongRetryHandler;
-import com.audiopile.app.importing.audio.NewPipeDownloader;
+import com.audiopile.core.importing.providers.youtube.YouTubeLinks;
+import com.audiopile.core.interfaces.IAudioDownloaderFactory;
+import com.audiopile.core.interfaces.ICancellation;
+import com.audiopile.core.model.StableIds;
 import com.audiopile.app.recommendations.OnlineSong;
+import com.audiopile.app.recommendations.RecommendedAudio;
 import com.audiopile.app.recommendations.TemporaryRecommendationAudio;
 
 import java.io.File;
@@ -61,7 +60,7 @@ public final class RecommendedSongWorker extends Worker {
     private static final String TARGET_TAG = "target:";
     private static final String ROOT_TAG = "root:";
     private static final String ORIGIN_TAG = "origin:";
-    private volatile NewPipeDownloader.Group downloader;
+    private volatile IAudioDownloaderFactory downloader;
     private volatile int downloadPercent = -1;
 
     public RecommendedSongWorker(@NonNull Context context, @NonNull WorkerParameters parameters) {
@@ -87,7 +86,7 @@ public final class RecommendedSongWorker extends Worker {
                 .setConstraints(new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .setBackoffCriteria(androidx.work.BackoffPolicy.LINEAR, 10, TimeUnit.SECONDS).build();
         WorkManager.getInstance(context).enqueueUniqueWork(
-                "audiopile-recommended:" + ImportIds.hash(libraryRoot + "\n"
+                "audiopile-recommended:" + StableIds.hash(libraryRoot + "\n"
                         + playlist.getName() + "\n" + song.url()),
                 ExistingWorkPolicy.KEEP, request);
     }
@@ -131,15 +130,14 @@ public final class RecommendedSongWorker extends Worker {
         if (preferences.getLibraryRoot() == null || url == null || playlistUri == null
                 || !preferences.getLibraryRoot().toString().equals(capturedRoot)) return Result.failure(output());
         setProgressAsync(output());
-        SongRetryHandler.Cancellation cancellation = () -> {
+        ICancellation cancellation = () -> {
             if (isStopped() || Thread.currentThread().isInterrupted()) throw new InterruptedException();
         };
         try {
             url = YouTubeLinks.canonicalVideo(url);
-            RemoteTrack track = new RemoteTrack(
-                    ImportIds.providerSongId(PlaylistType.YOUTUBE, url.substring(url.length() - 11)),
-                    getInputData().getString(KEY_TITLE), getInputData().getString("artist"), "", 0,
-                    getInputData().getLong("duration", 0), url);
+            OnlineSong song = new OnlineSong(url, getInputData().getString(KEY_TITLE),
+                    getInputData().getString("artist"), getInputData().getLong("duration", 0));
+            ProviderTrack track = RecommendedAudio.track(song);
             cancellation.check();
             PlaylistRepository repository = ((AudiopileApplication) context).getPlaylistRepository();
             // Validate the captured document before downloading; never fall back to a same-name replacement.
@@ -154,21 +152,19 @@ public final class RecommendedSongWorker extends Worker {
             LibraryFiles files = new LibraryFiles(context, preferences.getLibraryRoot());
             ImportLibrary library = new ImportLibrary(new AndroidLibraryRoot(files, repository), repository,
                     new ImportMetrics(getId().toString()));
-            ProviderTrack providerTrack = track.toProvider();
             TemporaryRecommendationAudio.Lease cached = null;
             try {
-                ExistingAudio existing = library.existing(providerTrack);
+                ExistingAudio existing = library.existing(track);
                 if (existing != null) {
                     cancellation.check();
                     repository.addTracks(target.getDocumentUri(), List.of(existing.path()));
                 } else {
                     cached = ((AudiopileApplication) context).getRecommendedAudio().acquire(
-                            new OnlineSong(url, track.title(), track.artist(), track.durationSeconds()),
-                            cancellation, progress, group -> downloader = group);
+                            song, cancellation, progress, factory -> downloader = factory);
                     String sourceUrl = url;
                     cached.publish(audio -> {
                         cancellation.check();
-                        String path = library.save(audio, providerTrack, sourceUrl);
+                        String path = library.save(audio, track, sourceUrl);
                         cancellation.check();
                         repository.addTracks(target.getDocumentUri(), List.of(path));
                     });
@@ -176,7 +172,7 @@ public final class RecommendedSongWorker extends Worker {
                 try {
                     new com.audiopile.app.recommendations.RecommendationSnapshots(
                             new java.io.File(context.getFilesDir(), "recommendation-lists"))
-                            .added(capturedRoot, new OnlineSong(url, track.title(), track.artist(), track.durationSeconds()));
+                            .added(capturedRoot, song);
                 } catch (java.io.IOException persistence) {
                     android.util.Log.w("AudiopileRecommend",
                             "Recommendation pruning: " + persistence.getClass().getSimpleName());
@@ -216,7 +212,7 @@ public final class RecommendedSongWorker extends Worker {
     }
 
     @Override public void onStopped() {
-        NewPipeDownloader.Group active = downloader;
+        IAudioDownloaderFactory active = downloader;
         if (active != null) active.cancel();
         super.onStopped();
     }

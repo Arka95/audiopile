@@ -10,7 +10,7 @@ import androidx.work.NetworkType;
 import androidx.work.OneTimeWorkRequest;
 import androidx.work.WorkInfo;
 import androidx.work.WorkManager;
-import com.audiopile.app.importing.ImportIds;
+import com.audiopile.core.model.StableIds;
 import com.audiopile.core.model.PlaylistLink;
 
 import java.util.ArrayList;
@@ -43,7 +43,7 @@ public final class ImportJobs {
         WorkManager manager = WorkManager.getInstance(context);
         long created = System.currentTimeMillis();
         for (PlaylistLink playlist : playlists) {
-            manager.enqueueUniqueWork("audiopile-sync:" + ImportIds.hash(playlist.url()), ExistingWorkPolicy.KEEP,
+            manager.enqueueUniqueWork("audiopile-sync:" + StableIds.hash(playlist.url()), ExistingWorkPolicy.KEEP,
                     request(playlist, false, java.util.UUID.randomUUID().toString(), created++));
         }
     }
@@ -61,7 +61,7 @@ public final class ImportJobs {
      */
     public static void syncAndWait(Context context, PlaylistLink playlist) throws IOException {
         await(WorkManager.getInstance(context).enqueueUniqueWork(
-                "audiopile-sync:" + ImportIds.hash(playlist.url()), ExistingWorkPolicy.KEEP,
+                "audiopile-sync:" + StableIds.hash(playlist.url()), ExistingWorkPolicy.KEEP,
                 request(playlist, false, java.util.UUID.randomUUID().toString(), System.currentTimeMillis()))
                 .getResult());
     }

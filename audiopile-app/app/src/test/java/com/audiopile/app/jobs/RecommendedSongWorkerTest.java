@@ -3,7 +3,7 @@ package com.audiopile.app.jobs;
 import static org.junit.Assert.*;
 
 import com.audiopile.app.data.storage.StorageException;
-import com.audiopile.app.importing.ImportFailure;
+import com.audiopile.core.importing.ImportFailure;
 
 import org.junit.Test;
 

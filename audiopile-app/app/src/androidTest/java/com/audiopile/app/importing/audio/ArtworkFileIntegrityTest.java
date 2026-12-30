@@ -12,9 +12,11 @@ import androidx.test.platform.app.InstrumentationRegistry;
 
 import com.audiopile.app.data.storage.LibraryFiles;
 import com.audiopile.app.data.storage.LibraryPreferences;
-import com.audiopile.app.importing.RemoteTrack;
+import com.audiopile.core.downloader.M4aRepackager;
+import com.audiopile.core.image.CoverArtResizer;
 import com.audiopile.core.metadata.AudioMetadata;
 import com.audiopile.core.model.AudioFormat;
+import com.audiopile.core.model.ProviderTrack;
 
 import org.junit.After;
 import org.junit.Assume;
@@ -34,7 +36,7 @@ import static org.junit.Assert.*;
 /** Explicitly opted-in SAF checks modify only synthetic audio in a newly owned hidden test folder. */
 @RunWith(AndroidJUnit4.class)
 public class ArtworkFileIntegrityTest {
-    private static final RemoteTrack TRACK = new RemoteTrack(
+    private static final ProviderTrack TRACK = new ProviderTrack(
             "artwork-fixture", "Artwork fixture", "Synthetic artist", "Synthetic album", 1, 2, "");
     private Context context;
     private LibraryFiles files;
@@ -59,8 +61,8 @@ public class ArtworkFileIntegrityTest {
                 .getAssets().open("fragmented-aac.m4a")) {
             Files.copy(input, source.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         }
-        M4aAudioContainer.prepare(source, AudioFormat.M4A, () -> {});
-        AudioMetadata.write(source, TRACK.toProvider(), "");
+        M4aRepackager.prepare(source, AudioFormat.M4A, () -> {});
+        AudioMetadata.write(source, TRACK, "");
         DocumentFile target = directory.createFile("audio/mp4", "fixture.m4a");
         assertNotNull(target);
         try (InputStream input = Files.newInputStream(source.toPath());
@@ -110,7 +112,7 @@ public class ArtworkFileIntegrityTest {
         assertArrayEquals(samples, AudioContainerIntegrityTest.encodedSamples(published));
         AudioContainerIntegrityTest.assertDecodingAndSeeking(published);
         try (InputStream input = files.openAudio(path)) {
-            assertEquals(new AudioMetadata.Tags(TRACK.title(), TRACK.artist(), TRACK.album(), TRACK.songId(), ""),
+            assertEquals(new AudioMetadata.Tags(TRACK.title(), TRACK.artist(), TRACK.album(), TRACK.trackId(), ""),
                     AudioMetadata.read(input, path));
         }
         byte[] before = Files.readAllBytes(published.toPath());
@@ -143,7 +145,7 @@ public class ArtworkFileIntegrityTest {
             bitmap.eraseColor(Color.GREEN);
             ByteArrayOutputStream output = new ByteArrayOutputStream();
             assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output));
-            return BitmapArtwork.normalize(output.toByteArray());
+            return CoverArtResizer.normalize(output.toByteArray());
         } finally { bitmap.recycle(); }
     }
 

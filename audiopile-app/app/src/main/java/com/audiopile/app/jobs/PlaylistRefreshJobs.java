@@ -10,7 +10,7 @@ import androidx.work.OneTimeWorkRequest;
 import androidx.work.WorkInfo;
 import androidx.work.WorkManager;
 
-import com.audiopile.app.importing.ImportIds;
+import com.audiopile.core.model.StableIds;
 
 /** Queues durable metadata-only refreshes separately from audio import/download jobs. */
 public final class PlaylistRefreshJobs {
@@ -36,6 +36,6 @@ public final class PlaylistRefreshJobs {
         return request;
     }
 
-    public static String rootTag(String root) { return "refresh-root:" + ImportIds.hash(root); }
+    public static String rootTag(String root) { return "refresh-root:" + StableIds.hash(root); }
     public static boolean isRemote(WorkInfo work) { return work.getTags().contains(REMOTE_TAG); }
 }

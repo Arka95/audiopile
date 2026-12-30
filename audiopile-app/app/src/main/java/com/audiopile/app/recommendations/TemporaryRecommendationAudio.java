@@ -1,6 +1,6 @@
 package com.audiopile.app.recommendations;
 
-import com.audiopile.app.importing.SongRetryHandler;
+import com.audiopile.core.interfaces.ICancellation;
 
 import java.io.File;
 import java.io.IOException;
@@ -69,7 +69,7 @@ public final class TemporaryRecommendationAudio {
 
     /** Detach a cancelled waiting consumer promptly without cancelling a producer needed by another consumer. */
     public Lease acquire(String key, Transfer transfer, IntConsumer progress,
-                         SongRetryHandler.Cancellation stop) throws Exception {
+                         ICancellation stop) throws Exception {
         if (!key.matches("[A-Za-z0-9_-]+")) throw new IllegalArgumentException("Invalid temporary audio identity.");
         while (true) {
             if (Thread.currentThread().isInterrupted()) throw new InterruptedException();

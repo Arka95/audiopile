@@ -8,9 +8,10 @@ import android.media.MediaMetadataRetriever;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 
-import com.audiopile.app.importing.RemoteTrack;
+import com.audiopile.core.downloader.M4aRepackager;
 import com.audiopile.core.metadata.AudioMetadata;
 import com.audiopile.core.model.AudioFormat;
+import com.audiopile.core.model.ProviderTrack;
 
 import org.junit.After;
 import org.junit.Before;
@@ -27,10 +28,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.Assert.*;
 
-/** Opt-in real Android container/tag/decode checks using bundled synthetic audio and owned cache files. */
+/** Opt-in real Android container/tag/decode checks of core's M4A output, using bundled synthetic audio and owned cache files. */
 @RunWith(AndroidJUnit4.class)
 public class AudioContainerIntegrityTest {
-    private static final RemoteTrack TRACK = new RemoteTrack(
+    private static final ProviderTrack TRACK = new ProviderTrack(
             "youtube:616263", "Caf\u00e9", "Artist & Guest", "Album", 1, 2, "");
     private static final String URL = "https://www.youtube.com/watch?v=abcdefghijk";
     private File directory;
@@ -54,12 +55,12 @@ public class AudioContainerIntegrityTest {
     static void assertRoundTrip(File file) throws Exception {
         byte[] sourceSamples = encodedSamples(file);
         assertThrows(AudioMetadata.InvalidAudioException.class,
-                () -> AudioMetadata.write(file, TRACK.toProvider(), URL));
-        M4aAudioContainer.prepare(file, AudioFormat.M4A, () -> {});
-        AudioMetadata.write(file, TRACK.toProvider(), URL);
+                () -> AudioMetadata.write(file, TRACK, URL));
+        M4aRepackager.prepare(file, AudioFormat.M4A, () -> {});
+        AudioMetadata.write(file, TRACK, URL);
         assertArrayEquals(sourceSamples, encodedSamples(file));
         try (InputStream input = Files.newInputStream(file.toPath())) {
-            assertEquals(new AudioMetadata.Tags(TRACK.title(), TRACK.artist(), TRACK.album(), TRACK.songId(), URL),
+            assertEquals(new AudioMetadata.Tags(TRACK.title(), TRACK.artist(), TRACK.album(), TRACK.trackId(), URL),
                     AudioMetadata.read(input, file.getName()));
         }
         assertPlatformTags(file);
@@ -73,7 +74,7 @@ public class AudioContainerIntegrityTest {
     static void assertCancellation(File file) throws Exception {
         byte[] original = Files.readAllBytes(file.toPath());
         AtomicInteger checks = new AtomicInteger();
-        assertThrows(InterruptedException.class, () -> M4aAudioContainer.prepare(file, AudioFormat.M4A, () -> {
+        assertThrows(InterruptedException.class, () -> M4aRepackager.prepare(file, AudioFormat.M4A, () -> {
             if (checks.incrementAndGet() >= 4) throw new InterruptedException();
         }));
         assertArrayEquals(original, Files.readAllBytes(file.toPath()));

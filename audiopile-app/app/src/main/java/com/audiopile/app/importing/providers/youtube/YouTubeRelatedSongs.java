@@ -1,21 +1,16 @@
 package com.audiopile.app.importing.providers.youtube;
 
-import com.audiopile.app.importing.AudioCandidate;
+import com.audiopile.core.downloader.NewPipeClient;
+import com.audiopile.core.model.AudioCandidate;
 import com.audiopile.core.model.AudioFormat;
 import com.audiopile.app.recommendations.OnlineSong;
 import com.audiopile.app.recommendations.RelatedSongsSource;
-
-import org.schabi.newpipe.extractor.InfoItem;
-import org.schabi.newpipe.extractor.ServiceList;
-import org.schabi.newpipe.extractor.playlist.PlaylistInfo;
-import org.schabi.newpipe.extractor.stream.StreamInfo;
-import org.schabi.newpipe.extractor.stream.StreamInfoItem;
 
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
-/** YouTube related-songs source: search a seed, then read its related videos and radio mix via NewPipe. */
+/** YouTube related-songs source: search a seed, then read its related videos and radio mix via core's NewPipe client. */
 public final class YouTubeRelatedSongs implements RelatedSongsSource {
     private static final int MIN_RELATED = 10;
     private final NewPipeClient client = new NewPipeClient();
@@ -34,12 +29,10 @@ public final class YouTubeRelatedSongs implements RelatedSongsSource {
                 return client.search(query, YouTubeRelatedSongs::checkInterrupted);
             }
             public List<OnlineSong> related(String url) throws Exception {
-                checkInterrupted();
-                return songs(StreamInfo.getInfo(ServiceList.YouTube, url).getRelatedItems());
+                return songs(client.related(url, YouTubeRelatedSongs::checkInterrupted));
             }
             public List<OnlineSong> mix(String url) throws Exception {
-                checkInterrupted();
-                return songs(PlaylistInfo.getInfo(ServiceList.YouTube, url).getRelatedItems());
+                return songs(client.mix(url, YouTubeRelatedSongs::checkInterrupted));
             }
         };
     }
@@ -88,17 +81,12 @@ public final class YouTubeRelatedSongs implements RelatedSongsSource {
                 .orElseThrow(() -> new IllegalStateException("No playable audio stream."));
     }
 
-    private static List<OnlineSong> songs(List<? extends InfoItem> items) {
+    /** Maps core's download candidates (canonical watch URL, title, uploader, duration) to the app's recommendation song type. */
+    private static List<OnlineSong> songs(List<AudioCandidate> candidates) {
         List<OnlineSong> result = new ArrayList<>();
-        if (items == null) return result;
-        for (InfoItem item : items) {
-            if (!(item instanceof StreamInfoItem stream)) continue;
-            try {
-                result.add(new OnlineSong(YouTubeLinks.canonicalVideo(stream.getUrl()), stream.getName(),
-                        stream.getUploaderName(), stream.getDuration()));
-            } catch (IllegalArgumentException ignored) {
-                // Shorts, channels and other non-watch rows cannot be downloaded.
-            }
+        for (AudioCandidate candidate : candidates) {
+            result.add(new OnlineSong(candidate.url(), candidate.title(), candidate.channel(),
+                    candidate.durationSeconds()));
         }
         return result;
     }

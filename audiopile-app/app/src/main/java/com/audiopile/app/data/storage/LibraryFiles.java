@@ -194,7 +194,7 @@ public final class LibraryFiles {
      */
     String renamePlaylist(DocumentFile document, String name) throws IOException {
         String oldUri = document.getUri().toString();
-        String key = com.audiopile.app.importing.ImportIds.hash(rootUri + "\n" + oldUri);
+        String key = com.audiopile.core.model.StableIds.hash(rootUri + "\n" + oldUri);
         String previous = replacementJournal().getString(key, null);
         rememberPlaylistReplacement(oldUri, name, oldUri);
         try {
@@ -212,7 +212,7 @@ public final class LibraryFiles {
 
     private String rememberPlaylistReplacement(String uri, String name, String updated) throws IOException {
         try {
-            String key = com.audiopile.app.importing.ImportIds.hash(rootUri + "\n" + uri);
+            String key = com.audiopile.core.model.StableIds.hash(rootUri + "\n" + uri);
             var record = new org.json.JSONObject().put("root", rootUri.toString())
                     .put("uri", uri).put("name", name);
             if (!updated.isEmpty()) record.put("updated", updated);
@@ -251,7 +251,7 @@ public final class LibraryFiles {
     public String playlistName(String documentUri, String fallback) throws IOException {
         if (!documentUri.isBlank()) {
             try {
-                String key = com.audiopile.app.importing.ImportIds.hash(rootUri + "\n" + documentUri);
+                String key = com.audiopile.core.model.StableIds.hash(rootUri + "\n" + documentUri);
                 String value = replacementJournal().getString(key, null);
                 if (value != null) {
                     org.json.JSONObject record = new org.json.JSONObject(value);

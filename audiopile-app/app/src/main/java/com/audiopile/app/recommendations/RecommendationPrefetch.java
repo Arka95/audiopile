@@ -1,6 +1,6 @@
 package com.audiopile.app.recommendations;
 
-import com.audiopile.app.importing.SongRetryHandler;
+import com.audiopile.core.interfaces.ICancellation;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -17,7 +17,7 @@ public final class RecommendationPrefetch implements AutoCloseable {
     }
 
     /** Cancellation belongs to this background consumer, but a surviving explicit consumer protects its producer. */
-    public static final class Control implements SongRetryHandler.Cancellation {
+    public static final class Control implements ICancellation {
         private volatile boolean retired;
         private volatile boolean cancelled;
         private volatile BooleanSupplier shared = () -> false;

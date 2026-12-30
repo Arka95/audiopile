@@ -35,7 +35,7 @@ import com.audiopile.app.recommendations.RecommendationSnapshots;
 import com.audiopile.app.recommendations.RecommendationSettings;
 import com.audiopile.app.recommendations.RecommendationPrefetch;
 import com.audiopile.app.data.model.LibraryTrack;
-import com.audiopile.app.importing.audio.NewPipeDownloader;
+import com.audiopile.core.interfaces.IAudioDownloaderFactory;
 import com.audiopile.app.ui.common.Event;
 import com.audiopile.app.ui.common.UiState;
 
@@ -88,7 +88,7 @@ public final class PlaylistRecommendationsViewModel extends AndroidViewModel {
     private MediaPlayer player;
     private AudioFocusRequest audioFocus;
     private TemporaryRecommendationAudio.Lease previewAudio;
-    private final Set<NewPipeDownloader.Group> previewTransfers = ConcurrentHashMap.newKeySet();
+    private final Set<IAudioDownloaderFactory> previewTransfers = ConcurrentHashMap.newKeySet();
     private boolean previewPreparing;
     private int previewPercent = -1;
     private String previewing;
@@ -419,7 +419,7 @@ public final class PlaylistRecommendationsViewModel extends AndroidViewModel {
         String root = libraryRoot;
         network.submit(() -> {
             TemporaryRecommendationAudio.Lease cached = null;
-            java.util.concurrent.atomic.AtomicReference<NewPipeDownloader.Group> owned =
+            java.util.concurrent.atomic.AtomicReference<IAudioDownloaderFactory> owned =
                     new java.util.concurrent.atomic.AtomicReference<>();
             try {
                 var audioStore = ((AudiopileApplication) getApplication()).getRecommendedAudio();

@@ -5,7 +5,7 @@ import android.content.SharedPreferences;
 
 import androidx.documentfile.provider.DocumentFile;
 
-import com.audiopile.app.importing.ImportIds;
+import com.audiopile.core.model.StableIds;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -149,7 +149,7 @@ final class PlaylistRecovery {
     private void markLinked(LibraryFiles files, String uri) throws IOException {
         try {
             SharedPreferences journal = files.replacementJournal();
-            String key = ImportIds.hash(preferences.getLibraryRoot() + "\n" + uri);
+            String key = StableIds.hash(preferences.getLibraryRoot() + "\n" + uri);
             String value = journal.getString(key, null);
             if (value == null) return;
             JSONObject record = new JSONObject(value).put("linked", true);
