@@ -25,7 +25,13 @@ public final class PlaylistArtwork {
     private static final int[] ARTWORK = {R.drawable.carnival_art, R.drawable.dance_art,
             R.drawable.depression_art, R.drawable.edm_art, R.drawable.explosion_art,
             R.drawable.gym_art, R.drawable.underwater_art, R.drawable.vinyl_art,
-            R.drawable.trance_hippie_art, R.drawable.royal_opera_art};
+            R.drawable.trance_hippie_art, R.drawable.royal_opera_art,
+            R.drawable.burning_city_art, R.drawable.desert_galaxy_art, R.drawable.echoing_faces_art,
+            R.drawable.genre_blast_art, R.drawable.good_old_times_art, R.drawable.gothic_cathedral_art,
+            R.drawable.indian_lofi_art, R.drawable.mind_storm_art, R.drawable.neon_drift_art,
+            R.drawable.nitro_jump_art, R.drawable.racer_queen_art, R.drawable.street_racer_art,
+            R.drawable.veiled_voice_art, R.drawable.wanderlust_compass_art, R.drawable.wildflower_dream_art,
+            R.drawable.winter_cabin_art};
 
     private PlaylistArtwork() {}
 
