@@ -231,7 +231,7 @@ public final class PlaylistRepository {
      * Only the dragged document is deleted; audio, target identity and catalog stay unchanged.
      */
     public synchronized void mergePlaylists(String sourceUri, String targetUri) throws StorageException {
-        PlaylistMerge.merge(new PlaylistMerge.Files() {
+        PlaylistMerge.merge(new PlaylistMerge.IFiles() {
             @Override public PlaylistDocument load(String uri) throws StorageException {
                 return loadPlaylist(uri);
             }
@@ -419,7 +419,7 @@ public final class PlaylistRepository {
     private void deleteAudioLocked(String path, boolean blacklist) throws IOException, StorageException {
         DocumentFile target = musicFile(path);
         try (SongDownloadState checkpoints = new SongDownloadState(appContext, preferences, path, blacklist)) {
-            SongDeletion.delete(new SongDeletion.Storage() {
+            SongDeletion.delete(new SongDeletion.IStorage() {
                 public List<PlaylistDocument> playlists() throws StorageException {
                     DocumentFile directory = requireChildDirectory("Playlists", true);
                     recovery.recoverAll(directory);

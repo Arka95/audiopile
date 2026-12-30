@@ -208,7 +208,7 @@ public class PlaylistActionsTest {
         assertFalse(fixture.lock.isLocked());
     }
 
-    private static final class Fixture implements PlaylistActions.Stores, PlaylistActions.Jobs {
+    private static final class Fixture implements PlaylistActions.IStores, PlaylistActions.IJobs {
         final Map<String, String> disk = new HashMap<>();
         final Set<String> active = new HashSet<>();
         final List<String> queued = new ArrayList<>();
@@ -234,7 +234,7 @@ public class PlaylistActionsTest {
         }
 
         PlaylistActions actions(ReentrantLock configurationLock) {
-            return new PlaylistActions(this, new PlaylistActions.LocalFiles() {
+            return new PlaylistActions(this, new PlaylistActions.ILocalFiles() {
                 @Override public void delete(String uri) { deletedFiles.add(uri); }
                 @Override public PlaylistDocument rename(String uri, String name) throws StorageException {
                     if (failRename) throw new StorageException("Rename rejected");

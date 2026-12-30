@@ -27,7 +27,7 @@ import com.audiopile.app.ui.common.TapFeedback;
 import java.util.List;
 
 public final class SongAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
-    public interface Listener {
+    public interface IListener {
         void onRemoveRequested(int position, PlaylistEntry entry);
         void onShareRequested(PlaylistEntry entry);
         void onQueueRequested(PlaylistEntry entry);
@@ -48,13 +48,13 @@ public final class SongAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
     private static final Object RECOMMENDATION_STATE = new Object();
 
     private final PlaylistSongList entries = new PlaylistSongList();
-    private final Listener listener;
+    private final IListener listener;
     private final boolean editable;
     private LocalArtworkLoader artwork;
     private UiState<PlaylistRecommendationsViewModel.Batch> recommendations = UiState.idle();
     private boolean playlistBusy;
 
-    public SongAdapter(Listener listener, boolean editable) {
+    public SongAdapter(IListener listener, boolean editable) {
         this.listener = listener;
         this.editable = editable;
     }

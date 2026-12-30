@@ -36,11 +36,11 @@ final class PlaylistRecovery {
         }
     }
 
-    static void recoverNamed(String name, BackupRecovery recovery) throws IOException {
+    static void recoverNamed(String name, IBackupRecovery recovery) throws IOException {
         for (String extension : List.of(".m3u", ".m3u8")) recovery.recover(name + extension);
     }
 
-    interface BackupRecovery {
+    interface IBackupRecovery {
         void recover(String name) throws IOException;
     }
 

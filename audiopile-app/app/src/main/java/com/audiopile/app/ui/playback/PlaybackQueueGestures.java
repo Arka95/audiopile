@@ -16,18 +16,18 @@ import java.util.Set;
 
 /** Adds lifted long-press dragging and left-swipe removal to playback queue rows. */
 final class PlaybackQueueGestures extends ItemTouchHelper.SimpleCallback {
-    interface Actions {
+    interface IActions {
         boolean canDrag();
         void gesturing(boolean active);
         boolean move(int from, int to);
         void remove(int position);
     }
 
-    private final Actions actions;
+    private final IActions actions;
     private final SwipeRemovalDecoration removal;
     private final Set<RecyclerView.ViewHolder> activeRows = new HashSet<>();
 
-    PlaybackQueueGestures(RecyclerView list, Actions actions) {
+    PlaybackQueueGestures(RecyclerView list, IActions actions) {
         super(ItemTouchHelper.UP | ItemTouchHelper.DOWN, ItemTouchHelper.LEFT);
         this.actions = actions;
         removal = new SwipeRemovalDecoration(list.getContext());

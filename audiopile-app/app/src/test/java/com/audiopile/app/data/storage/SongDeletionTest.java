@@ -65,7 +65,7 @@ public final class SongDeletionTest {
         M3uCodec codec = new M3uCodec();
         String original = "#EXTM3U\n#PLAYLIST:Keep\n#EXTINF:10,Song\n#CUSTOM:track\n"
                 + TARGET + "\n#trailing comment\n";
-        class TextStorage implements SongDeletion.Storage {
+        class TextStorage implements SongDeletion.IStorage {
             String text = original;
             public List<PlaylistDocument> playlists() throws StorageException {
                 try {
@@ -99,7 +99,7 @@ public final class SongDeletionTest {
         assertTrue(storage.text.contains("#trailing comment"));
     }
 
-    private static final class FakeStorage implements SongDeletion.Storage {
+    private static final class FakeStorage implements SongDeletion.IStorage {
         final Map<String, List<PlaylistEntry>> entries = new LinkedHashMap<>();
         final List<String> operations = new ArrayList<>();
         boolean fileExists = true;

@@ -17,7 +17,7 @@ import com.audiopile.app.ui.common.TapFeedback;
  * with vibration on threshold crossings, volume steps, skips and rejected skips.
  */
 final class NowPlayingGestures implements View.OnTouchListener {
-    interface Actions {
+    interface IActions {
         boolean canTransport(PlaybackGesture.Transport transport);
         void transport(PlaybackGesture.Transport transport);
     }
@@ -28,12 +28,12 @@ final class NowPlayingGestures implements View.OnTouchListener {
     private static final long SPRING_MILLIS = 220;
 
     private final AudioManager audio;
-    private final Actions actions;
+    private final IActions actions;
     private PlaybackGesture gesture;
     private int lastVolume;
     private boolean armed;
 
-    NowPlayingGestures(View artwork, Actions actions) {
+    NowPlayingGestures(View artwork, IActions actions) {
         audio = artwork.getContext().getSystemService(AudioManager.class);
         this.actions = actions;
         artwork.setOnTouchListener(this);

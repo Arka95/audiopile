@@ -14,13 +14,13 @@ import java.util.List;
 
 /** Reads remote playlist snapshots from the selected Store without editing local M3U files. */
 public final class RemotePlaylistRepository {
-    public interface StoreFactory {
+    public interface IStoreFactory {
         IPlaylistStore open() throws IOException;
     }
 
-    private final StoreFactory stores;
+    private final IStoreFactory stores;
 
-    public RemotePlaylistRepository(StoreFactory stores) {
+    public RemotePlaylistRepository(IStoreFactory stores) {
         this.stores = stores;
     }
 

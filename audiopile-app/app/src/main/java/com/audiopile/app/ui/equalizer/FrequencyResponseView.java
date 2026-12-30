@@ -22,7 +22,7 @@ import com.audiopile.app.audio.eq.EqSettings;
  */
 public final class FrequencyResponseView extends View {
     /** Receives node selection and drag edits from the graph. */
-    public interface Listener {
+    public interface IListener {
         void onBandSelected(int index);
         void onBandDragged(int index, double frequencyHz, double gainDb);
     }
@@ -46,7 +46,7 @@ public final class FrequencyResponseView extends View {
     private final double[] responseDb = new double[CURVE_POINTS];
     private EqSettings settings;
     private int selected = -1, dragging = -1;
-    private Listener listener;
+    private IListener listener;
 
     public FrequencyResponseView(Context context, @Nullable AttributeSet attrs) {
         super(context, attrs);
@@ -68,7 +68,7 @@ public final class FrequencyResponseView extends View {
         ring.setStrokeWidth(dp(2));
     }
 
-    public void setListener(Listener value) { listener = value; }
+    public void setListener(IListener value) { listener = value; }
 
     /** Show new settings and highlight the selected band; recomputes the curve once per call. */
     public void render(EqSettings value, int selectedIndex) {

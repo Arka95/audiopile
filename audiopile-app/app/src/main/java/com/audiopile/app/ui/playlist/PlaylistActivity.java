@@ -51,7 +51,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
-public final class PlaylistActivity extends NavigationActivity implements SongAdapter.Listener {
+public final class PlaylistActivity extends NavigationActivity implements SongAdapter.IListener {
     private static final String EXTRA_PLAYLIST_URI = "playlist_uri";
     private static final String EXTRA_PLAYLIST_NAME = "playlist_name";
     private static final String EXTRA_REMOTE_URL = "remote_playlist_url";

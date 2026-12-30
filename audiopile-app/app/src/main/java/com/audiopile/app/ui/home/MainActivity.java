@@ -161,7 +161,7 @@ public final class MainActivity extends NavigationActivity {
     }
 
     private void setupPlaylistList() {
-        adapter = new PlaylistAdapter(new PlaylistAdapter.Listener() {
+        adapter = new PlaylistAdapter(new PlaylistAdapter.IListener() {
             @Override public void onPlaylistSelected(PlaylistSummary playlist) { openPlaylist(playlist); }
             @Override public void onSyncRequested(PlaylistSummary playlist) {
                 if (!viewModel.isPreparingSync() && !playlistActions.isBusy()) {
@@ -422,7 +422,7 @@ public final class MainActivity extends NavigationActivity {
     private void setupDownloads() {
         WorkManager manager = WorkManager.getInstance(this);
         LibraryPreferences preferences = new LibraryPreferences(this);
-        DownloadJobAdapter.Actions actions = new DownloadJobAdapter.Actions() {
+        DownloadJobAdapter.IActions actions = new DownloadJobAdapter.IActions() {
             @Override public void cancel(WorkInfo job) { manager.cancelWorkById(job.getId()); }
             @Override public void retry(WorkInfo job) {
                 ImportJobs.retry(MainActivity.this, job);

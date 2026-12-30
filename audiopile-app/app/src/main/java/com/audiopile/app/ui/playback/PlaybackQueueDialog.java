@@ -53,7 +53,7 @@ final class PlaybackQueueDialog extends BottomSheetDialog implements Player.List
         list.setId(R.id.playback_queue_list);
         list.setLayoutManager(new LinearLayoutManager(context));
         list.setAdapter(adapter);
-        new PlaybackQueueGestures(list, new PlaybackQueueGestures.Actions() {
+        new PlaybackQueueGestures(list, new PlaybackQueueGestures.IActions() {
             @Override public boolean canDrag() { return !player.getShuffleModeEnabled(); }
             @Override public void gesturing(boolean active) {
                 gesturing = active;

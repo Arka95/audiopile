@@ -71,7 +71,7 @@ public class PlaylistMergeTest {
         assertFalse(files.documents.containsKey("source"));
     }
 
-    private static final class Fixture implements PlaylistMerge.Files {
+    private static final class Fixture implements PlaylistMerge.IFiles {
         final Map<String, PlaylistDocument> documents = new HashMap<>();
         final List<String> operations = new ArrayList<>();
         boolean failSave;

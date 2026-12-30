@@ -117,7 +117,7 @@ public class RecommendationRowsTest {
         return bounds;
     }
 
-    private static final class Actions implements SongAdapter.Listener {
+    private static final class Actions implements SongAdapter.IListener {
         int here, other, preview, dismiss;
         public void onAddRecommendation(OnlineSong song) { here++; }
         public void onChooseRecommendationDestination(OnlineSong song) { other++; }

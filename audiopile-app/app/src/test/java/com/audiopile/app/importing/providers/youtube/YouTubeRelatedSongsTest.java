@@ -15,7 +15,7 @@ public class YouTubeRelatedSongsTest {
     private static final String URL = "https://www.youtube.com/watch?v=AAAAAAAAAAA";
     private static final OnlineSong SONG = new OnlineSong(URL, "Song", "Artist", 200);
 
-    private static class Metadata implements YouTubeRelatedSongs.Metadata {
+    private static class Metadata implements YouTubeRelatedSongs.IMetadata {
         boolean relatedFails;
         boolean mixFails;
         String requestedMix;

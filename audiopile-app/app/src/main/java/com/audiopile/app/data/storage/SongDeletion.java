@@ -9,7 +9,7 @@ import java.util.Locale;
 
 /** Removes every local membership and checkpoint before deleting the audio file last. */
 public final class SongDeletion {
-    public interface Storage {
+    public interface IStorage {
         List<PlaylistDocument> playlists() throws StorageException;
         String writePlaylist(String uri, List<PlaylistEntry> entries) throws StorageException;
         void clearCheckpoints() throws StorageException;
@@ -23,7 +23,7 @@ public final class SongDeletion {
     /** Prepare all affected playlists, then checkpoint metadata before deleting the file.
      * Failures compensate prior edits while the original audio still exists.
      */
-    public static void delete(Storage storage, String path) throws StorageException {
+    public static void delete(IStorage storage, String path) throws StorageException {
         List<PlaylistDocument> playlists = storage.playlists();
         List<Written> changed = new ArrayList<>();
         boolean metadataStarted = false;

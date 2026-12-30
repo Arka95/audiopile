@@ -242,7 +242,7 @@ public final class NowPlayingActivity extends AppCompatActivity {
 
     private void setupGestures() {
         setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
-        new NowPlayingGestures(view.artwork, new NowPlayingGestures.Actions() {
+        new NowPlayingGestures(view.artwork, new NowPlayingGestures.IActions() {
             @Override public boolean canTransport(PlaybackGesture.Transport direction) {
                 if (player == null || player.getCurrentMediaItem() == null) return false;
                 return direction == PlaybackGesture.Transport.PREVIOUS ? player.hasPreviousMediaItem()
