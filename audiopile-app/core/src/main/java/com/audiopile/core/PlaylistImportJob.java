@@ -27,6 +27,7 @@ import com.audiopile.core.store.PlaylistStores;
 import com.audiopile.core.store.StoreHost;
 import java.io.File;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -40,9 +41,19 @@ import java.util.function.Consumer;
  * the playlist store and the library together; the host only supplies {@link Host} and {@link Options}.
  */
 public final class PlaylistImportJob {
-    /** What the host platform provides. {@code browsers} may be {@code null} when Amazon Music is not supported. */
+    /** What the host platform provides. Hosts without a browser pass {@link Host#NO_BROWSER}. */
     public record Host(ILibraryRoot root, IStoreDatabases databases, IStateStore state,
-                       IBrowserSession.IFactory browsers, File workDirectory) {}
+                       IBrowserSession.IFactory browsers, File workDirectory) {
+        /** Rejects Amazon Music playlists, which can only be read through a browser. */
+        public static final IBrowserSession.IFactory NO_BROWSER = navigationAllowed -> {
+            throw new ImportFailure(ImportFailure.Code.INVALID_INPUT, -1,
+                    "Amazon Music playlists need a browser, which this host does not provide.");
+        };
+
+        public Host {
+            Objects.requireNonNull(browsers, "browsers");
+        }
+    }
 
     /** Per-run choices. */
     public record Options(PlaylistStores.Backend backend, AudioSettings audio, int parallelDownloads,
@@ -102,12 +113,8 @@ public final class PlaylistImportJob {
     }
 
     private PlaylistImporterRegistry importers(YouTubeAudioDownloader.Group downloaders) {
-        IBrowserSession.IFactory browsers = host.browsers() != null ? host.browsers() : navigationAllowed -> {
-            throw new ImportFailure(ImportFailure.Code.INVALID_INPUT, -1,
-                    "Amazon Music playlists need a browser, which this host does not provide.");
-        };
         return new PlaylistImporterRegistry(List.of(
-                new AmazonPlaylistImporter(browsers),
+                new AmazonPlaylistImporter(host.browsers()),
                 new AppleMusicPlaylistImporter(new HttpPlaylistPageReader(AppleMusicLinks::redirect)),
                 new SpotifyPlaylistImporter(new HttpPlaylistPageReader(SpotifyLinks::redirect)),
                 new YouTubePlaylistImporter(downloaders::readPlaylist)));
