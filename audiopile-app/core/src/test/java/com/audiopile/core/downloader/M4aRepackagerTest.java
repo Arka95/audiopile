@@ -79,17 +79,69 @@ public class M4aRepackagerTest {
         M4aRepackager.prepare(write(Arrays.copyOf(bytes, bytes.length - 5)), AudioFormat.M4A, () -> {});
     }
 
+    @Test(expected = InvalidAudioException.class) public void fragmentsOfAnotherTrackAreRejected() throws Exception {
+        M4aRepackager.prepare(write(fragmentedM4a("mp4a", 2)), AudioFormat.M4A, () -> {});
+    }
+
+    @Test public void cancellationBeforeStartLeavesTheFileUntouched() throws Exception {
+        byte[] bytes = fragmentedM4a("mp4a");
+        File file = write(bytes);
+
+        assertCancelled(file, 1);
+
+        assertArrayEquals(bytes, Files.readAllBytes(file.toPath()));
+        assertNoTemporaryFiles();
+    }
+
+    @Test public void cancellationAfterTheNewFileIsWrittenLeavesTheOriginalAndNoTemporaryFile() throws Exception {
+        byte[] bytes = fragmentedM4a("mp4a");
+        File file = write(bytes);
+        int[] checks = {0};
+        M4aRepackager.prepare(write(bytes, "counting.m4a"), AudioFormat.M4A, () -> checks[0]++);
+
+        assertCancelled(file, checks[0]);
+
+        assertArrayEquals(bytes, Files.readAllBytes(file.toPath()));
+        assertNoTemporaryFiles();
+    }
+
+    private static void assertCancelled(File file, int cancelAtCheck) throws Exception {
+        int[] checks = {0};
+        try {
+            M4aRepackager.prepare(file, AudioFormat.M4A, () -> {
+                if (++checks[0] == cancelAtCheck) throw new InterruptedException("cancelled");
+            });
+        } catch (InterruptedException expected) {
+            return;
+        }
+        throw new AssertionError("Expected an InterruptedException");
+    }
+
+    private void assertNoTemporaryFiles() {
+        String[] leftovers = folder.getRoot().list((directory, name) -> name.startsWith("container-"));
+        assertEquals(0, leftovers.length);
+    }
+
     private File write(byte[] bytes) throws Exception {
-        File file = folder.newFile("source.m4a");
+        return write(bytes, "source.m4a");
+    }
+
+    private File write(byte[] bytes, String name) throws Exception {
+        File file = folder.newFile(name);
         Files.write(file.toPath(), bytes);
         return file;
     }
 
     /** One AAC track whose samples sit in two movie fragments, as YouTube streams deliver them. */
     private static byte[] fragmentedM4a(String sampleType) {
+        return fragmentedM4a(sampleType, 1);
+    }
+
+    /** The fragments always belong to track 1, so another {@code trackId} leaves the movie track without samples. */
+    private static byte[] fragmentedM4a(String sampleType, int trackId) {
         byte[] movie = box("moov", concat(
                 box("mvhd", header(1000, 0)),
-                box("trak", concat(box("tkhd", trackHeader(1)),
+                box("trak", concat(box("tkhd", trackHeader(trackId)),
                         box("mdia", concat(box("mdhd", header(44100, 0)),
                                 box("minf", box("stbl", box("stsd", sampleDescription(sampleType)))))))),
                 box("mvex", box("trex", ints(0, 1, 1, 1024, 0, 0)))));

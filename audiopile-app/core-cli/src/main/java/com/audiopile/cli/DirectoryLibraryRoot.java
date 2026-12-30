@@ -31,7 +31,8 @@ final class DirectoryLibraryRoot implements ILibraryRoot {
     }
 
     @Override public String id() {
-        return root.toUri().toString();
+        String uri = root.toUri().toString();
+        return uri.endsWith("/") ? uri : uri + "/";
     }
 
     @Override public ITextFiles csvFiles() throws IOException {

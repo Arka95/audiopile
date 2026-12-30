@@ -51,6 +51,43 @@ public class CoverArtResizerTest {
         throw new AssertionError("Expected an IOException");
     }
 
+    @Test public void singlePixelImageIsEnlargedToTheSquareSize() throws Exception {
+        BufferedImage source = new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB);
+        source.setRGB(0, 0, 0xE02020);
+
+        BufferedImage image = decode(CoverArtResizer.normalize(encode(source, "png")));
+
+        assertEquals(CoverArtResizer.SIZE, image.getWidth());
+        assertEquals(CoverArtResizer.SIZE, image.getHeight());
+        assertNear(0xE02020, image.getRGB(128, 128));
+    }
+
+    @Test public void truncatedJpegAndPngAreRejected() throws Exception {
+        for (String format : new String[]{"jpg", "png"}) {
+            byte[] whole = encode(stripes(200, 200), format);
+            assertRejected(java.util.Arrays.copyOf(whole, whole.length / 2));
+        }
+    }
+
+    @Test public void unsupportedWebpImageIsRejected() {
+        byte[] webpHeader = {'R', 'I', 'F', 'F', 0x20, 0, 0, 0, 'W', 'E', 'B', 'P', 'V', 'P', '8', ' ', 0, 0, 0, 0};
+
+        assertRejected(webpHeader);
+    }
+
+    @Test public void emptyInputIsRejected() {
+        assertRejected(new byte[0]);
+    }
+
+    private static void assertRejected(byte[] image) {
+        try {
+            CoverArtResizer.normalize(image);
+        } catch (IOException expected) {
+            return;
+        }
+        throw new AssertionError("Expected an IOException");
+    }
+
     private static void assertNear(int expected, int actual) {
         for (int shift = 0; shift <= 16; shift += 8) {
             int difference = Math.abs(((expected >> shift) & 0xFF) - ((actual >> shift) & 0xFF));

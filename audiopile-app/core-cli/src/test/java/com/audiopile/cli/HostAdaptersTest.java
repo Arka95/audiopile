@@ -3,12 +3,19 @@ package com.audiopile.cli;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
+import com.audiopile.core.interfaces.IPlaylistStore;
 import com.audiopile.core.interfaces.ISqlDatabase;
+import com.audiopile.core.model.ProviderTrack;
+import com.audiopile.core.model.StoredPlaylist;
+import com.audiopile.core.model.StoredTrack;
+import com.audiopile.core.store.PlaylistStores;
+import com.audiopile.core.store.StoreHost;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.junit.Rule;
 import org.junit.Test;
@@ -67,4 +74,35 @@ public class HostAdaptersTest {
     @Test(expected = IOException.class) public void audioPathsCannotEscapeTheMusicFolder() throws Exception {
         new DirectoryLibraryRoot(folder.getRoot().toPath()).openAudio("../Music/../data/secret.m4a");
     }
+
+    @Test public void sqliteStoreKeepsPlaylistsAndTracksAcrossReopeningAndExportsPortableCsv() throws Exception {
+        String url = "https://music.youtube.com/playlist?list=PL123";
+        StoreHost host = storeHost();
+        ProviderTrack provider = new ProviderTrack("track-id", "Track Title", "Artist", "Album", 1, 180, "");
+        try (IPlaylistStore store = PlaylistStores.open(host, PlaylistStores.Backend.SQLITE)) {
+            store.putPlaylist(new StoredPlaylist(url, "Playlist", "", true, 1, 0));
+            store.putTrack(StoredTrack.pending("track-key", url, provider));
+        }
+
+        try (IPlaylistStore reopened = PlaylistStores.open(host, PlaylistStores.Backend.SQLITE)) {
+            assertEquals("Playlist", reopened.playlist(url).name());
+            assertEquals(1, reopened.tracks(url).size());
+            assertEquals("Track Title", reopened.tracks(url).get(0).track().title());
+            assertEquals(Map.of(url, 1), reopened.trackCounts());
+
+            PlaylistStores.exportPortable(reopened, host.root(), host.exportState());
+        }
+
+        try (IPlaylistStore portable = PlaylistStores.open(host, PlaylistStores.Backend.CSV)) {
+            assertEquals("Playlist", portable.playlist(url).name());
+            assertEquals("Track Title", portable.tracks(url).get(0).track().title());
+        }
+    }
+
+    private StoreHost storeHost() throws IOException {
+        Path base = folder.getRoot().toPath();
+        return new StoreHost(new DirectoryLibraryRoot(base.resolve("library")),
+                new JdbcStoreDatabases(base.resolve("databases")), new FileStateStore(base.resolve("state.properties")));
+    }
 }
+
