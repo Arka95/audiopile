@@ -1,6 +1,6 @@
 package com.audiopile.core.downloader;
 
-import com.audiopile.core.interfaces.Cancellation;
+import com.audiopile.core.interfaces.ICancellation;
 import com.audiopile.core.importing.DownloadRetryHandler;
 import com.audiopile.core.importing.ImportFailure;
 import com.audiopile.core.importing.providers.youtube.YouTubeLinks;
@@ -29,7 +29,7 @@ import org.schabi.newpipe.extractor.stream.DeliveryMethod;
 import org.schabi.newpipe.extractor.stream.StreamInfo;
 import org.schabi.newpipe.extractor.stream.StreamInfoItem;
 /** Adapts the pinned Java NewPipe SDK to typed metadata/search/stream ports without native runtimes. */
-public final class NewPipeClient implements YouTubeAudioDownloader.Extractor {
+public final class NewPipeClient implements YouTubeAudioDownloader.IExtractor {
     private static boolean initialized;
 
     static synchronized void initialize() {
@@ -42,7 +42,7 @@ public final class NewPipeClient implements YouTubeAudioDownloader.Extractor {
     /** Follow native playlist pages until completion, cancellation or an unavailable continuation.
      * Already exposed tracks survive continuation failures, retaining the original source count.
      */
-    @Override public ProviderPlaylist playlist(PlaylistLink source, Cancellation stop) throws Exception {
+    @Override public ProviderPlaylist playlist(PlaylistLink source, ICancellation stop) throws Exception {
         stop.check();
         initialize();
         PlaylistInfo info = PlaylistInfo.getInfo(ServiceList.YouTube, source.url());
@@ -109,7 +109,7 @@ public final class NewPipeClient implements YouTubeAudioDownloader.Extractor {
     /** Extract a bounded candidate list for the shared recording matcher, leaving retries to the workflow.
      * Search results carry canonical watch URLs and source attribution rather than media/CDN URLs.
      */
-    @Override public List<AudioCandidate> search(String query, Cancellation stop) throws Exception {
+    @Override public List<AudioCandidate> search(String query, ICancellation stop) throws Exception {
         stop.check();
         initialize();
         var handler = ServiceList.YouTube.getSearchQHFactory().fromQuery(query, List.of("videos"), "");
@@ -133,7 +133,7 @@ public final class NewPipeClient implements YouTubeAudioDownloader.Extractor {
     /** Return directly downloadable audio-only streams with their offered container and bitrate.
      * Manifest-only and segmented streams are excluded because they require a separate remux stage.
      */
-    @Override public List<AudioFormat.Stream> streams(String url, Cancellation stop) throws Exception {
+    @Override public List<AudioFormat.Stream> streams(String url, ICancellation stop) throws Exception {
         stop.check();
         initialize();
         StreamInfo info = StreamInfo.getInfo(ServiceList.YouTube, url);

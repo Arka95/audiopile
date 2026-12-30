@@ -1,6 +1,6 @@
 package com.audiopile.core.importing;
 
-import com.audiopile.core.interfaces.Cancellation;
+import com.audiopile.core.interfaces.ICancellation;
 
 import com.audiopile.core.importing.providers.amazon.AmazonLinks;
 import com.audiopile.core.importing.providers.apple.AppleMusicLinks;
@@ -33,7 +33,7 @@ public class PlaylistImporterRegistryTest {
         AtomicInteger calls = new AtomicInteger();
         ProviderPlaylistImporter custom = new ProviderPlaylistImporter(Provider.SPOTIFY) {
             protected String canonicalUrl(String url) { return url.split("\\?", 2)[0]; }
-            protected ProviderPlaylist extract(PlaylistLink playlist, Cancellation cancellation) {
+            protected ProviderPlaylist extract(PlaylistLink playlist, ICancellation cancellation) {
                 calls.incrementAndGet();
                 return new ProviderPlaylist(playlist, "Synthetic playlist", List.of(), true, 0);
             }
@@ -60,7 +60,7 @@ public class PlaylistImporterRegistryTest {
     }
 
     @Test public void pastedLinksAreValidatedAndDeduplicatedWithoutExtraction() {
-        PlaylistPageReader reader = (url, stop) -> { throw new AssertionError("Validation must remain offline"); };
+        IPlaylistPageReader reader = (url, stop) -> { throw new AssertionError("Validation must remain offline"); };
         PlaylistImporterRegistry registry = new PlaylistImporterRegistry(List.of(
                 new AppleMusicPlaylistImporter(reader), new SpotifyPlaylistImporter(reader),
                 new YouTubePlaylistImporter((playlist, stop) -> {
@@ -81,7 +81,7 @@ public class PlaylistImporterRegistryTest {
         AtomicInteger amazonReads = new AtomicInteger();
         ProviderPlaylistImporter amazon = new ProviderPlaylistImporter(Provider.AMAZON) {
             protected String canonicalUrl(String url) { return AmazonLinks.canonical(url); }
-            protected ProviderPlaylist extract(PlaylistLink playlist, Cancellation stop) {
+            protected ProviderPlaylist extract(PlaylistLink playlist, ICancellation stop) {
                 amazonReads.incrementAndGet();
                 return new ProviderPlaylist(playlist, "Amazon", List.of(), true, 0);
             }

@@ -1,6 +1,6 @@
 package com.audiopile.core.downloader;
 
-import com.audiopile.core.interfaces.Cancellation;
+import com.audiopile.core.interfaces.ICancellation;
 import com.audiopile.core.metadata.AudioMetadata.InvalidAudioException;
 import com.audiopile.core.model.AudioFormat;
 
@@ -38,14 +38,14 @@ public final class M4aRepackager {
     private record TrackDefaults(int duration, int size) {}
 
     @FunctionalInterface
-    private interface ChildRewrite {
+    private interface IChildRewrite {
         byte[] apply(Box child) throws IOException;
     }
 
     /** Replace the file with a conventional M4A when it holds movie fragments; keep it when it does not.
      * The new file is written beside the source and moved over it only after it is complete.
      */
-    public static void prepare(File file, AudioFormat format, Cancellation stop)
+    public static void prepare(File file, AudioFormat format, ICancellation stop)
             throws IOException, InterruptedException {
         if (format != AudioFormat.M4A) return;
         stop.check();
@@ -57,7 +57,7 @@ public final class M4aRepackager {
         }
     }
 
-    private static void repackage(File file, ByteBuffer source, Cancellation stop)
+    private static void repackage(File file, ByteBuffer source, ICancellation stop)
             throws IOException, InterruptedException {
         List<Box> top = boxes(source, 0, source.limit());
         if (top.stream().noneMatch(box -> box.type().equals("moof"))) return;
@@ -89,7 +89,7 @@ public final class M4aRepackager {
     }
 
     private static void write(File target, ByteBuffer source, List<Sample> samples, long dataSize, byte[] movie,
-            Cancellation stop) throws IOException, InterruptedException {
+            ICancellation stop) throws IOException, InterruptedException {
         try (DataOutputStream output = new DataOutputStream(new BufferedOutputStream(
                 Files.newOutputStream(target.toPath())))) {
             output.write(FILE_TYPE);
@@ -108,7 +108,7 @@ public final class M4aRepackager {
      * Each trun run locates its bytes from the fragment's base offset plus its data offset.
      */
     private static List<Sample> fragmentSamples(ByteBuffer d, List<Box> top, int trackId, TrackDefaults defaults,
-            Cancellation stop) throws IOException, InterruptedException {
+            ICancellation stop) throws IOException, InterruptedException {
         List<Sample> samples = new ArrayList<>();
         for (Box moof : top) {
             if (!moof.type().equals("moof")) continue;
@@ -327,7 +327,7 @@ public final class M4aRepackager {
 
         private byte[] raw(Box box) { return Arrays.copyOfRange(source.array(), box.start(), box.end()); }
 
-        private byte[] container(Box parent, ChildRewrite rewrite) throws IOException {
+        private byte[] container(Box parent, IChildRewrite rewrite) throws IOException {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             for (Box child : boxes(source, parent.payload(), parent.end())) {
                 byte[] rewritten = rewrite.apply(child);

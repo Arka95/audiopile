@@ -1,6 +1,6 @@
 package com.audiopile.core.store;
 
-import com.audiopile.core.interfaces.TextFiles;
+import com.audiopile.core.interfaces.ITextFiles;
 import com.audiopile.core.model.ProviderTrack;
 import com.audiopile.core.model.StoredPlaylist;
 import com.audiopile.core.model.StoredTrack;
@@ -126,7 +126,7 @@ public class DriveStoreRefreshTest {
     }
 
     private static CsvPlaylistStore store(Map<String, String> disk) throws IOException {
-        return new CsvPlaylistStore(new TextFiles() {
+        return new CsvPlaylistStore(new ITextFiles() {
             public String read(String name) { return disk.getOrDefault(name, ""); }
             public void write(String name, String text) { disk.put(name, text); }
         });

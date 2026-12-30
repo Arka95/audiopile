@@ -1,6 +1,7 @@
 package com.audiopile.core.store;
 
-import com.audiopile.core.interfaces.TextFiles;
+import com.audiopile.core.interfaces.IPlaylistStore;
+import com.audiopile.core.interfaces.ITextFiles;
 import com.audiopile.core.model.ProviderTrack;
 import com.audiopile.core.model.StoredPlaylist;
 import com.audiopile.core.model.StoredTrack;
@@ -61,7 +62,7 @@ public class PlaylistStoresTest {
     @Test public void storeMutationsAreRejectedWhenPendingChangeCannotBeRecorded() throws Exception {
         Map<String, String> disk = new HashMap<>();
         try (CsvPlaylistStore delegate = new CsvPlaylistStore(memoryFiles(disk));
-             PlaylistStore tracked = new ChangeTrackingPlaylistStore(delegate, () -> {
+             IPlaylistStore tracked = new ChangeTrackingPlaylistStore(delegate, () -> {
                  throw new IOException("Unable to record pending change");
              })) {
             assertThrows(IOException.class, () -> tracked.putPlaylist(
@@ -74,7 +75,7 @@ public class PlaylistStoresTest {
     @Test public void storeWritesAndDeletionMarkThePhoneStoreDirty() throws Exception {
         Map<String, String> disk = new HashMap<>();
         int[] marked = {0};
-        try (PlaylistStore tracked = new ChangeTrackingPlaylistStore(
+        try (IPlaylistStore tracked = new ChangeTrackingPlaylistStore(
                 new CsvPlaylistStore(memoryFiles(disk)), () -> marked[0]++)) {
             tracked.putPlaylist(new StoredPlaylist("source", "Name", "", true, 1, 0));
             tracked.putTrack(StoredTrack.pending("one", "source",
@@ -105,8 +106,8 @@ public class PlaylistStoresTest {
         }
     }
 
-    private static TextFiles memoryFiles(Map<String, String> files) {
-        return new TextFiles() {
+    private static ITextFiles memoryFiles(Map<String, String> files) {
+        return new ITextFiles() {
             @Override public String read(String name) { return files.getOrDefault(name, ""); }
             @Override public void write(String name, String text) { files.put(name, text); }
         };

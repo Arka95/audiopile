@@ -1,7 +1,8 @@
 package com.audiopile.core.store;
 
 import com.audiopile.core.model.StableIds;
-import com.audiopile.core.interfaces.TextFiles;
+import com.audiopile.core.interfaces.IPlaylistStore;
+import com.audiopile.core.interfaces.ITextFiles;
 import com.audiopile.core.model.Provider;
 import com.audiopile.core.model.ProviderTrack;
 import com.audiopile.core.model.StoredPlaylist;
@@ -124,7 +125,7 @@ public class CsvPlaylistStoreTest {
             store.putTrack(StoredTrack.pending("one", "source",
                     new ProviderTrack("ID", "Title", "Artist", "", 1, 120, "")));
         }
-        TextFiles failing = new TextFiles() {
+        ITextFiles failing = new ITextFiles() {
             @Override public String read(String name) { return disk.getOrDefault(name, ""); }
             @Override public void write(String name, String text) throws IOException {
                 if (name.equals(CsvPlaylistStore.PLAYLIST_FILE)) throw new IOException("Full disk");
@@ -167,24 +168,24 @@ public class CsvPlaylistStoreTest {
         StoredPlaylist original = new StoredPlaylist("source", "Original", "", true, 1, 0);
         StoredTrack originalTrack = StoredTrack.pending("one", "source",
                 new ProviderTrack("ID", "Title", "Artist", "", 1, 120, ""));
-        try (PlaylistStore store = new CsvPlaylistStore(files(disk, false))) {
+        try (IPlaylistStore store = new CsvPlaylistStore(files(disk, false))) {
             store.putPlaylist(original);
             store.putTrack(originalTrack);
         }
-        TextFiles failing = new TextFiles() {
+        ITextFiles failing = new ITextFiles() {
             @Override public String read(String name) { return disk.getOrDefault(name, ""); }
             @Override public void write(String name, String text) throws IOException {
                 if (name.equals(CsvPlaylistStore.PLAYLIST_FILE)) throw new IOException("Full disk");
                 disk.put(name, text);
             }
         };
-        try (PlaylistStore store = new CsvPlaylistStore(failing)) {
+        try (IPlaylistStore store = new CsvPlaylistStore(failing)) {
             assertThrows(IOException.class, () -> store.replacePlaylist(
                     new StoredPlaylist("source", "Changed", "", true, 0, 0), List.of()));
             assertEquals(original, store.playlist("source"));
             assertEquals(List.of(originalTrack), store.tracks("source"));
         }
-        try (PlaylistStore reopened = new CsvPlaylistStore(files(disk, false))) {
+        try (IPlaylistStore reopened = new CsvPlaylistStore(files(disk, false))) {
             assertEquals(original, reopened.playlist("source"));
             assertEquals(List.of(originalTrack), reopened.tracks("source"));
         }
@@ -192,7 +193,7 @@ public class CsvPlaylistStoreTest {
 
     @Test public void invalidReplacementAttributionCannotOverwriteAnotherPlaylistsRows() throws Exception {
         Map<String, String> disk = new HashMap<>();
-        try (PlaylistStore store = new CsvPlaylistStore(files(disk, false))) {
+        try (IPlaylistStore store = new CsvPlaylistStore(files(disk, false))) {
             var source = new StoredPlaylist("source", "Source", "", true, 0, 0);
             store.putPlaylist(source);
             store.putPlaylist(new StoredPlaylist("other", "Other", "", true, 1, 0));
@@ -205,8 +206,8 @@ public class CsvPlaylistStoreTest {
         }
     }
 
-    private static TextFiles files(Map<String, String> content, boolean failWrites) {
-        return new TextFiles() {
+    private static ITextFiles files(Map<String, String> content, boolean failWrites) {
+        return new ITextFiles() {
             public String read(String name) { return content.getOrDefault(name, ""); }
             public void write(String name, String text) throws IOException {
                 if (failWrites) throw new IOException("Full disk");

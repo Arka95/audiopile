@@ -1,7 +1,7 @@
 package com.audiopile.core;
 
 import com.audiopile.core.downloader.YouTubeAudioDownloader;
-import com.audiopile.core.interfaces.Cancellation;
+import com.audiopile.core.interfaces.ICancellation;
 import com.audiopile.core.importing.DownloadRetryHandler;
 import com.audiopile.core.importing.HttpPlaylistPageReader;
 import com.audiopile.core.importing.ImportFailure;
@@ -14,14 +14,15 @@ import com.audiopile.core.importing.providers.apple.AppleMusicPlaylistImporter;
 import com.audiopile.core.importing.providers.spotify.SpotifyLinks;
 import com.audiopile.core.importing.providers.spotify.SpotifyPlaylistImporter;
 import com.audiopile.core.importing.providers.youtube.YouTubePlaylistImporter;
-import com.audiopile.core.interfaces.BrowserSession;
-import com.audiopile.core.interfaces.LibraryRoot;
-import com.audiopile.core.interfaces.StateStore;
-import com.audiopile.core.interfaces.StoreDatabases;
+import com.audiopile.core.interfaces.IBrowserSession;
+import com.audiopile.core.interfaces.ILibraryRoot;
+import com.audiopile.core.interfaces.IPlaylistStore;
+import com.audiopile.core.interfaces.IProgressListener;
+import com.audiopile.core.interfaces.IStateStore;
+import com.audiopile.core.interfaces.IStoreDatabases;
 import com.audiopile.core.library.ImportLibrary;
 import com.audiopile.core.model.AudioSettings;
 import com.audiopile.core.store.DriveStoreRefresh;
-import com.audiopile.core.store.PlaylistStore;
 import com.audiopile.core.store.PlaylistStores;
 import com.audiopile.core.store.StoreHost;
 import java.io.File;
@@ -40,8 +41,8 @@ import java.util.function.Consumer;
  */
 public final class PlaylistImportJob {
     /** What the host platform provides. {@code browsers} may be {@code null} when Amazon Music is not supported. */
-    public record Host(LibraryRoot root, StoreDatabases databases, StateStore state,
-                       BrowserSession.Factory browsers, File workDirectory) {}
+    public record Host(ILibraryRoot root, IStoreDatabases databases, IStateStore state,
+                       IBrowserSession.IFactory browsers, File workDirectory) {}
 
     /** Per-run choices. */
     public record Options(PlaylistStores.Backend backend, AudioSettings audio, int parallelDownloads,
@@ -64,13 +65,13 @@ public final class PlaylistImportJob {
      * @param progress receives progress updates from the workflow
      * @param metricEvents receives timing events for each measured stage
      */
-    public ImportWorkflow.Report run(String url, Cancellation cancellation,
-            ImportWorkflow.ProgressListener progress, Consumer<ImportMetrics.Event> metricEvents) throws Exception {
+    public ImportWorkflow.Report run(String url, ICancellation cancellation,
+            IProgressListener progress, Consumer<ImportMetrics.Event> metricEvents) throws Exception {
         ImportMetrics metrics = new ImportMetrics(UUID.randomUUID().toString(), metricEvents);
         StoreHost storeHost = new StoreHost(host.root(), host.databases(), host.state());
         try {
             refreshDriveStore(storeHost, metrics);
-            try (PlaylistStore store = metrics.measure("store_open",
+            try (IPlaylistStore store = metrics.measure("store_open",
                          () -> PlaylistStores.open(storeHost, options.backend()));
                  YouTubeAudioDownloader.Group downloaders = new YouTubeAudioDownloader.Group(
                          host.workDirectory(), metrics.runId(), options.audio(), cancellation, metrics)) {
@@ -101,7 +102,7 @@ public final class PlaylistImportJob {
     }
 
     private PlaylistImporterRegistry importers(YouTubeAudioDownloader.Group downloaders) {
-        BrowserSession.Factory browsers = host.browsers() != null ? host.browsers() : navigationAllowed -> {
+        IBrowserSession.IFactory browsers = host.browsers() != null ? host.browsers() : navigationAllowed -> {
             throw new ImportFailure(ImportFailure.Code.INVALID_INPUT, -1,
                     "Amazon Music playlists need a browser, which this host does not provide.");
         };

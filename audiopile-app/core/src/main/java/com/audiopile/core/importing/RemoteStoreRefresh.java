@@ -1,13 +1,13 @@
 package com.audiopile.core.importing;
 
-import com.audiopile.core.interfaces.Cancellation;
+import com.audiopile.core.interfaces.ICancellation;
+import com.audiopile.core.interfaces.IPlaylistStore;
 import com.audiopile.core.model.StableIds;
 import com.audiopile.core.model.PlaylistLink;
 import com.audiopile.core.model.ProviderPlaylist;
 import com.audiopile.core.model.ProviderTrack;
 import com.audiopile.core.model.StoredPlaylist;
 import com.audiopile.core.model.StoredTrack;
-import com.audiopile.core.store.PlaylistStore;
 import com.audiopile.core.store.TrackBlacklist;
 import java.io.IOException;
 import java.util.ArrayDeque;
@@ -21,18 +21,18 @@ import java.util.Set;
 public final class RemoteStoreRefresh {
     public record Report(int refreshed, int incomplete, int failed) {}
 
-    public interface Export {
-        void save(PlaylistStore store) throws IOException;
+    public interface IExport {
+        void save(IPlaylistStore store) throws IOException;
     }
 
-    private final PlaylistStore store;
-    private final PlaylistImporter importer;
+    private final IPlaylistStore store;
+    private final IPlaylistImporter importer;
     private final TrackBlacklist blacklist;
-    private final Cancellation cancellation;
-    private final Export export;
+    private final ICancellation cancellation;
+    private final IExport export;
 
-    public RemoteStoreRefresh(PlaylistStore store, PlaylistImporter importer, TrackBlacklist blacklist,
-                                Cancellation cancellation, Export export) {
+    public RemoteStoreRefresh(IPlaylistStore store, IPlaylistImporter importer, TrackBlacklist blacklist,
+                                ICancellation cancellation, IExport export) {
         this.store = store;
         this.importer = importer;
         this.blacklist = blacklist;

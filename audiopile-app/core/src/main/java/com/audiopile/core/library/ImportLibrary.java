@@ -1,19 +1,19 @@
 package com.audiopile.core.library;
 
-import com.audiopile.core.interfaces.Cancellation;
-import com.audiopile.core.importing.DownloadRetryHandler;
 import com.audiopile.core.importing.ImportMetrics;
-import com.audiopile.core.importing.ImportWorkflow;
 import com.audiopile.core.importing.PlaylistPublication;
-import com.audiopile.core.interfaces.LibraryRoot;
-import com.audiopile.core.interfaces.StateStore;
+import com.audiopile.core.interfaces.ICancellation;
+import com.audiopile.core.interfaces.IAudioDownloader;
+import com.audiopile.core.interfaces.IImportLibrary;
+import com.audiopile.core.interfaces.ILibraryRoot;
+import com.audiopile.core.interfaces.IPlaylistStore;
+import com.audiopile.core.interfaces.IStateStore;
 import com.audiopile.core.metadata.AudioMetadata;
+import com.audiopile.core.model.ExistingAudio;
 import com.audiopile.core.model.PlaylistEntry;
 import com.audiopile.core.model.ProviderTrack;
 import com.audiopile.core.model.StoredPlaylist;
 import com.audiopile.core.model.StoredTrack;
-import com.audiopile.core.store.CsvPlaylistStore;
-import com.audiopile.core.store.PlaylistStore;
 import com.audiopile.core.store.PlaylistStores;
 import com.audiopile.core.store.TrackBlacklist;
 import java.io.File;
@@ -22,15 +22,15 @@ import java.io.InputStream;
 import java.io.StringWriter;
 import java.util.List;
 /** Commits downloads and portable metadata to the same user-selected Audiopile root. */
-public final class ImportLibrary implements ImportWorkflow.Library {
-    private final LibraryRoot root;
+public final class ImportLibrary implements IImportLibrary {
+    private final ILibraryRoot root;
     private final PortableAudioIndex index;
     private final Object playlistLock;
     private final TrackBlacklist blacklist;
     private final ImportMetrics metrics;
-    private final StateStore exportState;
+    private final IStateStore exportState;
 
-    public ImportLibrary(LibraryRoot root, StateStore exportState, Object playlistLock, ImportMetrics metrics)
+    public ImportLibrary(ILibraryRoot root, IStateStore exportState, Object playlistLock, ImportMetrics metrics)
             throws IOException {
         this.root = root;
         this.exportState = exportState;
@@ -44,10 +44,10 @@ public final class ImportLibrary implements ImportWorkflow.Library {
         return blacklist.contains(track);
     }
 
-    @Override public synchronized ImportWorkflow.ExistingAudio existing(ProviderTrack track) throws IOException {
+    @Override public synchronized ExistingAudio existing(ProviderTrack track) throws IOException {
         PortableAudioIndex.Cached cached = index.find(track);
-        return cached == null ? null : new ImportWorkflow.ExistingAudio(
-                cached.youtubeUrl(), "../" + LibraryRoot.MUSIC + "/" + cached.path());
+        return cached == null ? null : new ExistingAudio(
+                cached.youtubeUrl(), "../" + ILibraryRoot.MUSIC + "/" + cached.path());
     }
 
     @Override public synchronized String save(File file, ProviderTrack track, String url) throws IOException {
@@ -66,8 +66,8 @@ public final class ImportLibrary implements ImportWorkflow.Library {
     /** Add a missing cover on sync without replacing existing cover art or downloading audio again.
      * The storage layer stages and safely replaces the same path after metadata tagging succeeds.
      */
-    @Override public void enrichCoverArt(ImportWorkflow.ExistingAudio audio, ProviderTrack track,
-            ImportWorkflow.Downloader downloader, Cancellation stop) throws Exception {
+    @Override public void enrichCoverArt(ExistingAudio audio, ProviderTrack track,
+            IAudioDownloader downloader, ICancellation stop) throws Exception {
         if (!AudioMetadata.supportsCoverArt(audio.path())) return;
         synchronized (playlistLock) {
             try (InputStream input = root.openAudio(audio.path())) {
@@ -104,12 +104,12 @@ public final class ImportLibrary implements ImportWorkflow.Library {
         }
     }
 
-    @Override public void exportMetadata(PlaylistStore store) throws IOException {
+    @Override public void exportMetadata(IPlaylistStore store) throws IOException {
         metrics.measureIo("tracker_reconcile", () -> {
             index.reconcile(store);
             return null;
         });
-        if (!(store instanceof CsvPlaylistStore)) {
+        if (!store.writesPortableFiles()) {
             metrics.measureIo("store_export", () -> {
                 PlaylistStores.exportPortable(store, root, exportState);
                 return null;

@@ -1,7 +1,7 @@
 package com.audiopile.core.downloader;
 
 import com.audiopile.core.image.CoverArtResizer;
-import com.audiopile.core.interfaces.Cancellation;
+import com.audiopile.core.interfaces.ICancellation;
 import com.audiopile.core.importing.DownloadRetryHandler;
 import com.audiopile.core.model.StableIds;
 import com.audiopile.core.model.ProviderTrack;
@@ -18,13 +18,13 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 /** Fetches optional source cover art with bounded I/O and a job-local disk cache. */
 final class CoverArtLoader implements AutoCloseable {
-    interface Normalizer { byte[] normalize(byte[] image) throws IOException; }
+    interface INormalizer { byte[] normalize(byte[] image) throws IOException; }
     private static final int MAX_DOWNLOAD = 2 * 1024 * 1024;
     private static final byte[] MISSING = new byte[0];
-    private final HttpAudioDownloader.Connections connections;
-    private final Normalizer normalizer;
+    private final HttpAudioDownloader.IConnections connections;
+    private final INormalizer normalizer;
     private final Cache cache;
-    private final Cancellation stop;
+    private final ICancellation stop;
     private final AtomicBoolean cancelled = new AtomicBoolean();
     private volatile HttpURLConnection active;
 
@@ -39,8 +39,8 @@ final class CoverArtLoader implements AutoCloseable {
 
         Cache(File parent) { this.parent = parent; }
 
-        byte[] get(String key, DownloadRetryHandler.Operation<byte[]> operation,
-                Cancellation check) throws Exception {
+        byte[] get(String key, DownloadRetryHandler.IOperation<byte[]> operation,
+                ICancellation check) throws Exception {
             String name = StableIds.hash(key);
             File entry;
             synchronized (this) {
@@ -91,8 +91,8 @@ final class CoverArtLoader implements AutoCloseable {
         }
     }
 
-    CoverArtLoader(HttpAudioDownloader.Connections connections, Normalizer normalizer,
-            Cache cache, Cancellation stop) {
+    CoverArtLoader(HttpAudioDownloader.IConnections connections, INormalizer normalizer,
+            Cache cache, ICancellation stop) {
         this.connections = connections;
         this.normalizer = normalizer;
         this.cache = cache;
@@ -115,7 +115,7 @@ final class CoverArtLoader implements AutoCloseable {
     /** Cache successful normalized images and bounded misses without converting cancellation to a miss.
      * Optional network/format failures leave the audio usable and can be retried by a later sync.
      */
-    private byte[] optional(String key, DownloadRetryHandler.Operation<byte[]> operation) throws InterruptedException {
+    private byte[] optional(String key, DownloadRetryHandler.IOperation<byte[]> operation) throws InterruptedException {
         if (key.isBlank()) return MISSING;
         check();
         try {

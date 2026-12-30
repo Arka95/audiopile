@@ -1,11 +1,11 @@
 package com.audiopile.core.library;
 
-import com.audiopile.core.interfaces.LibraryRoot;
+import com.audiopile.core.interfaces.ILibraryRoot;
+import com.audiopile.core.interfaces.IPlaylistStore;
 import com.audiopile.core.metadata.AudioMetadata;
 import com.audiopile.core.model.ProviderTrack;
 import com.audiopile.core.model.StoredPlaylist;
 import com.audiopile.core.model.StoredTrack;
-import com.audiopile.core.store.PlaylistStore;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
@@ -22,7 +22,7 @@ import org.json.JSONObject;
 /** Authoritative data/downloaded.json tracker with verified legacy migration and audio tag discovery. */
 public final class PortableAudioIndex {
     public record Cached(ProviderTrack track, String path, String youtubeUrl) {}
-    interface Storage {
+    interface IStorage {
         Optional<String> readCurrent() throws IOException;
         Optional<String> readLegacy() throws IOException;
         void writeCurrent(String text) throws IOException;
@@ -32,15 +32,15 @@ public final class PortableAudioIndex {
     private static final String TRACKER = "downloaded.json";
     private static final String MUSIC_PREFIX = "../Music/";
     private static final String TRACK_KEY = "song"; // saved name in existing downloaded.json files
-    private final Storage storage;
+    private final IStorage storage;
     private final Map<String, Cached> entries = new LinkedHashMap<>();
 
-    public PortableAudioIndex(LibraryRoot root) throws IOException {
-        this(new Storage() {
-            public Optional<String> readCurrent() throws IOException { return root.readMetadata(LibraryRoot.DATA, TRACKER); }
-            public Optional<String> readLegacy() throws IOException { return root.readMetadata(LibraryRoot.MUSIC, TRACKER); }
-            public void writeCurrent(String text) throws IOException { root.writeMetadata(LibraryRoot.DATA, TRACKER, text); }
-            public void deleteLegacy() throws IOException { root.deleteMetadata(LibraryRoot.MUSIC, TRACKER); }
+    public PortableAudioIndex(ILibraryRoot root) throws IOException {
+        this(new IStorage() {
+            public Optional<String> readCurrent() throws IOException { return root.readMetadata(ILibraryRoot.DATA, TRACKER); }
+            public Optional<String> readLegacy() throws IOException { return root.readMetadata(ILibraryRoot.MUSIC, TRACKER); }
+            public void writeCurrent(String text) throws IOException { root.writeMetadata(ILibraryRoot.DATA, TRACKER, text); }
+            public void deleteLegacy() throws IOException { root.deleteMetadata(ILibraryRoot.MUSIC, TRACKER); }
             public List<Cached> discover() throws IOException { return seed(root); }
         });
     }
@@ -48,7 +48,7 @@ public final class PortableAudioIndex {
     /** Load or migrate authoritative records without rescanning existing attributed audio.
      * Merge legacy paths with current entries winning conflicts; verify the new file before deletion.
      */
-    PortableAudioIndex(Storage storage) throws IOException {
+    PortableAudioIndex(IStorage storage) throws IOException {
         this.storage = storage;
         Optional<String> current = storage.readCurrent();
         Optional<String> legacy = storage.readLegacy();
@@ -88,7 +88,7 @@ public final class PortableAudioIndex {
         save();
     }
 
-    public void reconcile(PlaylistStore store) throws IOException {
+    public void reconcile(IPlaylistStore store) throws IOException {
         for (StoredPlaylist playlist : store.playlists()) {
             for (StoredTrack stored : store.tracks(playlist.url())) {
                 if (StoredTrack.DOWNLOADED.equals(stored.status())
@@ -170,7 +170,7 @@ public final class PortableAudioIndex {
         }
     }
 
-    private static List<Cached> seed(LibraryRoot root) throws IOException {
+    private static List<Cached> seed(ILibraryRoot root) throws IOException {
         List<Cached> result = new ArrayList<>();
         Pattern identifier = Pattern.compile("\\[([A-Za-z0-9_-]{11})]");
         for (String audioPath : root.audioPaths()) {

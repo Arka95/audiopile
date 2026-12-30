@@ -1,5 +1,6 @@
 package com.audiopile.core.store;
 
+import com.audiopile.core.interfaces.IPlaylistStore;
 import com.audiopile.core.model.ProviderTrack;
 import com.audiopile.core.model.StoredPlaylist;
 import com.audiopile.core.model.StoredTrack;
@@ -7,15 +8,15 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 /** Records pending phone-side store changes before delegating mutations to SQLite. */
-final class ChangeTrackingPlaylistStore implements PlaylistStore {
-    interface BeforeChange {
+final class ChangeTrackingPlaylistStore implements IPlaylistStore {
+    interface IBeforeChange {
         void mark() throws IOException;
     }
 
-    private final PlaylistStore delegate;
-    private final BeforeChange beforeChange;
+    private final IPlaylistStore delegate;
+    private final IBeforeChange beforeChange;
 
-    ChangeTrackingPlaylistStore(PlaylistStore delegate, BeforeChange beforeChange) {
+    ChangeTrackingPlaylistStore(IPlaylistStore delegate, IBeforeChange beforeChange) {
         this.delegate = delegate;
         this.beforeChange = beforeChange;
     }

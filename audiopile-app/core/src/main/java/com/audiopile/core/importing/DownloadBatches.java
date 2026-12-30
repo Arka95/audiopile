@@ -1,6 +1,6 @@
 package com.audiopile.core.importing;
 
-import com.audiopile.core.interfaces.Cancellation;
+import com.audiopile.core.interfaces.ICancellation;
 
 import java.util.List;
 import java.util.concurrent.ExecutionException;
@@ -12,7 +12,7 @@ import java.util.concurrent.TimeUnit;
 public final class DownloadBatches {
     public static final int HARD_MAX = 10;
     public static final int DEFAULT_PARALLEL = 3;
-    public interface Operation<T> { void run(T item) throws Exception; }
+    public interface IOperation<T> { void run(T item) throws Exception; }
     private DownloadBatches() {}
 
     public static int limit(int requested) {
@@ -22,7 +22,7 @@ public final class DownloadBatches {
     /** Refill each free slot as work completes, propagating task failures and cancellation.
      * Cancellation stops owned native processes and joins tasks before store/playlist finalization.
      */
-    public static <T> void run(List<T> items, int requested, Operation<T> operation, Runnable cancel)
+    public static <T> void run(List<T> items, int requested, IOperation<T> operation, Runnable cancel)
             throws Exception {
         if (items.isEmpty()) return;
         int parallel = Math.min(limit(requested), items.size());

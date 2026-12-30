@@ -1,4 +1,4 @@
-package com.audiopile.core.store;
+package com.audiopile.core.interfaces;
 
 import com.audiopile.core.model.ProviderTrack;
 import com.audiopile.core.model.StoredPlaylist;
@@ -8,7 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 /** Two-relation persistence contract shared by SQLite and portable CSV store adapters. */
-public interface PlaylistStore extends AutoCloseable {
+public interface IPlaylistStore extends AutoCloseable {
     List<StoredPlaylist> playlists() throws IOException;
     StoredPlaylist playlist(String url) throws IOException;
     void putPlaylist(StoredPlaylist playlist) throws IOException;
@@ -47,6 +47,9 @@ public interface PlaylistStore extends AutoCloseable {
         for (StoredPlaylist playlist : playlists()) counts.put(playlist.url(), tracks(playlist.url()).size());
         return counts;
     }
+
+    /** Whether this store already keeps the portable CSV files up to date, so no separate export is needed. */
+    default boolean writesPortableFiles() { return false; }
 
     @Override
     void close();

@@ -3,7 +3,7 @@ package com.audiopile.cli;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
-import com.audiopile.core.interfaces.SqlDatabase;
+import com.audiopile.core.interfaces.ISqlDatabase;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -18,7 +18,7 @@ public class HostAdaptersTest {
     @Rule public TemporaryFolder folder = new TemporaryFolder();
 
     @Test public void failedTransactionRollsBackIncludingNestedWork() throws Exception {
-        try (SqlDatabase database = new JdbcStoreDatabases(folder.getRoot().toPath()).open("test.db")) {
+        try (ISqlDatabase database = new JdbcStoreDatabases(folder.getRoot().toPath()).open("test.db")) {
             database.update("CREATE TABLE items (name TEXT)");
             try {
                 database.inTransaction(() -> {

@@ -5,7 +5,7 @@ import java.util.Arrays;
 import java.util.UUID;
 /** Stages and verifies a text document while retaining a recoverable previous version. */
 final class SafeTextReplacement<D> {
-    interface Files<D> {
+    interface IFiles<D> {
         D find(String name) throws IOException;
         D create(String name) throws IOException;
         String name(D file) throws IOException;
@@ -16,9 +16,9 @@ final class SafeTextReplacement<D> {
     }
 
     private static final String BACKUP = ".audiopile-previous-";
-    private final Files<D> files;
+    private final IFiles<D> files;
 
-    SafeTextReplacement(Files<D> files) { this.files = files; }
+    SafeTextReplacement(IFiles<D> files) { this.files = files; }
 
     /** Restore an interrupted rename or discard a backup after successful publication.
      * A failed restore leaves the backup intact for another recovery attempt.

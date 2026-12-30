@@ -1,8 +1,9 @@
 package com.audiopile.core.importing;
 
+import com.audiopile.core.interfaces.IImportLibrary;
+import com.audiopile.core.interfaces.IPlaylistStore;
 import com.audiopile.core.model.StoredPlaylist;
 import com.audiopile.core.model.StoredTrack;
-import com.audiopile.core.store.PlaylistStore;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -10,12 +11,12 @@ import java.util.Map;
 import java.util.Optional;
 /** Finalizes committed audio into portable playlists and exports metadata on every workflow outcome. */
 final class PublishPlaylistsAction
-        implements ImportAction<ImportStages.PublicationRequest, ImportStages.Published> {
-    private final PlaylistStore store;
-    private final ImportWorkflow.Library library;
+        implements IImportAction<ImportStages.PublicationRequest, ImportStages.Published> {
+    private final IPlaylistStore store;
+    private final IImportLibrary library;
     private final ImportRun run;
 
-    PublishPlaylistsAction(PlaylistStore store, ImportWorkflow.Library library, ImportRun run) {
+    PublishPlaylistsAction(IPlaylistStore store, IImportLibrary library, ImportRun run) {
         this.store = store;
         this.library = library;
         this.run = run;

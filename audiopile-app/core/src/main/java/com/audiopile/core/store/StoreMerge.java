@@ -1,5 +1,6 @@
 package com.audiopile.core.store;
 
+import com.audiopile.core.interfaces.IPlaylistStore;
 import com.audiopile.core.model.StableIds;
 import com.audiopile.core.model.StoredPlaylist;
 import com.audiopile.core.model.StoredTrack;
@@ -17,7 +18,7 @@ public final class StoreMerge {
     /** Merge sources by URL and tracks by identity plus occurrence, retaining downloaded checkpoints.
      * Explicit track exclusions win over both snapshots; missing CSV rows never imply deletion.
      */
-    public static void merge(PlaylistStore target, PlaylistStore source, TrackBlacklist blacklist) throws IOException {
+    public static void merge(IPlaylistStore target, IPlaylistStore source, TrackBlacklist blacklist) throws IOException {
         Set<String> keys = new HashSet<>();
         for (StoredPlaylist playlist : target.playlists()) {
             for (StoredTrack track : target.tracks(playlist.url())) keys.add(track.key());
@@ -43,7 +44,7 @@ public final class StoreMerge {
         }
     }
 
-    private static void mergeTracks(PlaylistStore target, List<StoredTrack> incoming, String url,
+    private static void mergeTracks(IPlaylistStore target, List<StoredTrack> incoming, String url,
                                    TrackBlacklist blacklist, Set<String> keys) throws IOException {
         Map<String, List<StoredTrack>> identities = new HashMap<>();
         for (StoredTrack track : target.tracks(url)) {

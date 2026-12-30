@@ -14,7 +14,7 @@ import java.util.Optional;
  * refer to audio: {@code ../Music/<folder>/<file>} with {@code /} separators. Every method that takes or
  * returns an audio file uses that form. Playlist documents are identified by an opaque host-defined string.
  */
-public interface LibraryRoot {
+public interface ILibraryRoot {
     String MUSIC = "Music";
     String PLAYLISTS = "Playlists";
     String DATA = "data";
@@ -23,7 +23,7 @@ public interface LibraryRoot {
     String id();
 
     /** The CSV files in {@code data}. */
-    TextFiles csvFiles() throws IOException;
+    ITextFiles csvFiles() throws IOException;
 
     /** Reads a bookkeeping file from {@code Music} or {@code data}; empty when it does not exist. */
     Optional<String> readMetadata(String folder, String name) throws IOException;
@@ -41,7 +41,7 @@ public interface LibraryRoot {
     List<String> audioPaths() throws IOException;
 
     /** Embeds cover art into an audio file that has none, replacing the file only if tagging succeeds. */
-    void addMissingCoverArt(String audioPath, byte[] coverArt, Cancellation cancellation) throws Exception;
+    void addMissingCoverArt(String audioPath, byte[] coverArt, ICancellation cancellation) throws Exception;
 
     /** Returns the {@code ../Playlists/} path of an existing playlist document, or an empty string. */
     String existingPlaylist(String documentId, String filename) throws IOException;

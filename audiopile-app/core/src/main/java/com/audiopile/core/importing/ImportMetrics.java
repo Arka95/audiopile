@@ -6,8 +6,8 @@ import java.util.Map;
 import java.util.function.Consumer;
 /** Per-workflow wall time and accumulated action spans without media, URLs or arguments. */
 public final class ImportMetrics {
-    public interface Operation<T> { T run() throws Exception; }
-    public interface IoOperation<T> extends Operation<T> { @Override T run() throws IOException; }
+    public interface IOperation<T> { T run() throws Exception; }
+    public interface IIoOperation<T> extends IOperation<T> { @Override T run() throws IOException; }
     public record Stage(long calls, long failures, long totalMillis) {}
     public record Snapshot(String runId, long wallMillis, Map<String, Stage> stages) {
         public Snapshot { stages = Map.copyOf(stages); }
@@ -30,7 +30,7 @@ public final class ImportMetrics {
     /** Record successful and failed stage durations, including work running in parallel.
      * Best-effort lifecycle events identify an unfinished stage without logging its arguments.
      */
-    public <T> T measure(String action, Operation<T> operation) throws Exception {
+    public <T> T measure(String action, IOperation<T> operation) throws Exception {
         long start = System.nanoTime();
         emit(new Event(runId, action, true, 0, false));
         boolean failed = true;
@@ -50,7 +50,7 @@ public final class ImportMetrics {
     }
 
     /** Time storage operations while preserving their IOException-based public contract. */
-    public <T> T measureIo(String action, IoOperation<T> operation) throws IOException {
+    public <T> T measureIo(String action, IIoOperation<T> operation) throws IOException {
         try {
             return measure(action, operation);
         } catch (IOException | RuntimeException failure) {
