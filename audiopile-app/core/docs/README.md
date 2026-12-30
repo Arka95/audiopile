@@ -19,6 +19,47 @@ Related documents: [project README](../../../README.md) | [core developer guide]
 The run returns an `ImportWorkflow.Report` with counts of downloaded, reused and failed Tracks, and calls an
 `IProgressListener` and a metric-event consumer while it works.
 
+A Track whose download is refused with HTTP 403 (`access_denied`) is retried with a newly extracted stream link for the
+same video (a 403 is usually a bad link, not a bad video); if the same video is refused again, another search result is
+used. A Track that needs sign-in (`auth_required`) is retried with another search result. Each Track gets up to three
+attempts before it is reported as failed.
+
+### Import several playlists as one job
+
+`MultiPlaylistImportJob` imports a list of playlist links as one job. A Track that appears in several playlists is
+downloaded once, and every playlist that contains it is published with that Audio.
+
+| Input | Step and responsibility | Output |
+|---|---|---|
+| Playlist links | **Parse**: read each link in order and stage its playlist and Tracks with the time it took. A link that cannot be read is recorded and skipped; the other links continue. | Staged playlists, per-playlist parse time |
+| Staged playlists | **Store**: save each playlist and its new Tracks through the same step as a single import. | Playlist and Track rows in the Store |
+| Distinct Tracks | **Download**: page through the distinct Tracks of all playlists, download each once and save the result for every occurrence. | Audio files; per-Track outcome in the Store |
+| Stored playlists | **Publish**: write each playlist's M3U file, even after a failure or cancellation. | `Playlists/<name>.m3u` files |
+
+```java
+MultiPlaylistImportJob.Report report = new MultiPlaylistImportJob(host, options, developerOptions)
+        .run(urls, cancellation, progressListener, metricEvents::add);
+```
+
+The report holds the job status, one outcome per playlist, the distinct Track and occurrence counts, and the parse,
+download and total times. The status is `COMPLETED`; `PARTIAL` when a playlist could not be imported or a Track
+failed to download; a cancelled or failed job throws (after publishing what was downloaded) and is recorded as
+`CANCELLED` or `FAILED` when performance stats are on.
+
+### Developer options
+
+`DeveloperOptions` holds two opt-in switches, both off by default. The third developer choice, the SQLite Store
+backend, is `PlaylistImportJob.Options.backend`.
+
+| Switch | Effect when on | Databases it opens |
+|---|---|---|
+| SQLite Store backend (`Options.backend = SQLITE`) | Keep the playlists and Tracks in an SQLite Store instead of CSV files | the Store database |
+| Database staging (`databaseStaging`) | Keep the parsed playlists in a database instead of in memory, so very large jobs need little memory. The job's rows are deleted when it ends, also after a failure or cancellation. | `import-staging.sqlite` |
+| Performance stats (`recordPerformance`) | Record one summary per job and one row per download attempt, including the full failure trace of a failed job. Stats are kept for 7 days and then deleted. | `performance-stats.sqlite` |
+
+When a switch is off its database is never opened. When either is on, the start of a job also recovers earlier jobs
+that were interrupted: a job still `RUNNING` after 24 hours is marked `ABANDONED` and its staged rows are deleted.
+
 ## Vocabulary
 
 | Term | Meaning |
@@ -88,6 +129,24 @@ core-cli\build\install\core-cli\bin\core-cli.bat import <playlist-url> --root .\
 | `--state-dir <folder>` | Folder for the Store databases and saved state; default `~/.audiopile-cli` |
 
 Amazon Music links are rejected by the command-line program because it provides no browser.
+
+Import several playlists as one job. Links can be given on the command line, read from a text file (one link per
+line; blank lines and lines starting with `#` are ignored), or both:
+
+```
+core-cli\build\install\core-cli\bin\core-cli.bat import-many <url> <url> --file links.txt --root .\Audiopile --database-staging --record-performance
+```
+
+`import-many` takes the same options as `import` except `--retry-only`, plus:
+
+| Option | Meaning |
+|---|---|
+| `--file <links.txt>` | Read playlist links from a text file |
+| `--database-staging` | Keep parsed playlists in the `import-staging` database instead of in memory |
+| `--record-performance` | Record job and download timings in the `performance-stats` database for 7 days |
+
+It prints the status, one line per playlist and the totals, and exits with 0 only when the job is `COMPLETED`.
+Both databases are created in `--state-dir`.
 
 ## Run the tests
 

@@ -46,6 +46,8 @@ tasks.register('checkPackageDependencies') {
                 'importing'  : ['model', 'interfaces', 'store'],
                 'downloader' : ['model', 'interfaces', 'image', 'metadata', 'importing', 'importing.providers.youtube'],
                 'library'    : ['model', 'interfaces', 'metadata', 'store', 'importing'],
+                'staging'    : ['model', 'interfaces'],
+                'stats'      : ['model', 'interfaces'],
         ]
         providers.each { allowed["importing.providers.${it}"] = ['model', 'interfaces', 'importing'] }
         def violations = [] as SortedSet

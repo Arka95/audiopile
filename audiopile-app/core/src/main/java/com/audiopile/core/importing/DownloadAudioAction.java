@@ -51,9 +51,22 @@ final class DownloadAudioAction implements IImportAction<ImportStages.Prepared, 
         for (StoredTrack track : prepared.tracks()) {
             identities.computeIfAbsent(track.track().identity(), ignored -> new ArrayList<>()).add(track);
         }
-        DownloadBatches.run(new ArrayList<>(identities.values()), parallelism,
-                group -> processGroup(group, prepared), downloaders::cancel);
+        downloadGroups(new ArrayList<>(identities.values()),
+                new Scope(prepared.playlist().name(), prepared.tracks().size()));
         return new ImportStages.Downloaded(prepared, run.summary(prepared.tracks().size()));
+    }
+
+    /** What progress updates report while groups download: a display name and the number of occurrences in the whole run. */
+    record Scope(String name, int total) {}
+
+    /**
+     * Downloads already grouped occurrences (one group per Track identity, which may span several
+     * playlists) through {@code DownloadBatches}, so each identity is fetched once and every occurrence is
+     * checkpointed. Counters in the run accumulate across calls, which lets the multi-playlist job feed
+     * the identities page by page.
+     */
+    void downloadGroups(List<List<StoredTrack>> groups, Scope scope) throws Exception {
+        DownloadBatches.run(groups, parallelism, group -> processGroup(group, scope), downloaders::cancel);
     }
 
     /**
@@ -61,25 +74,28 @@ final class DownloadAudioAction implements IImportAction<ImportStages.Prepared, 
      * closed afterwards. Each result is written to the Store before the next occurrence starts, and
      * later duplicates reuse earlier outcomes from this group, so audio is fetched at most once.
      */
-    private void processGroup(List<StoredTrack> group, ImportStages.Prepared prepared) throws Exception {
+    private void processGroup(List<StoredTrack> group, Scope scope) throws Exception {
         ProviderTrack track = group.get(0).track();
         Map<String, StoredTrack> outcomes = new HashMap<>();
         IAudioDownloader downloader = downloaders.open(track, percent -> {
             run.percentages.put(track.identity(), Math.max(0, Math.min(100, percent)));
-            run.progress("downloading", prepared.playlist().name(), prepared.tracks().size(), track.title(),
+            run.progress("downloading", scope.name(), scope.total(), track.title(),
                     run.attempts.getOrDefault(track.identity(), 0));
         });
         try (downloader) {
             for (StoredTrack original : group) {
                 run.cancellation.check();
-                progress(prepared, original.track().title(), 0);
-                StoredTrack result = process(original, outcomes, prepared, downloader);
+                progress(scope, original.track().title(), 0);
+                StoredTrack result = process(original, outcomes, scope, downloader);
                 run.metrics.measureIo("store_checkpoint", () -> {
                     store.putTrack(result);
                     return null;
                 });
                 outcomes.put(result.track().identity(), result);
-                if (StoredTrack.FAILED.equals(result.status())) run.failed.incrementAndGet();
+                if (StoredTrack.FAILED.equals(result.status())) {
+                    run.failed.incrementAndGet();
+                    run.failedPlaylists.add(result.playlistUrl());
+                }
                 run.percentages.remove(track.identity());
                 run.completed.incrementAndGet();
             }
@@ -92,7 +108,7 @@ final class DownloadAudioAction implements IImportAction<ImportStages.Prepared, 
      * and only then download with retries. Reused paths also get a one-time CoverArt enrichment.
      */
     private StoredTrack process(StoredTrack original, Map<String, StoredTrack> outcomes,
-            ImportStages.Prepared prepared, IAudioDownloader downloader) throws Exception {
+            Scope scope, IAudioDownloader downloader) throws Exception {
         if (StoredTrack.DOWNLOADED.equals(original.status())) {
             enrichCoverArt(new ExistingAudio(original.youtubeUrl(), original.localPath()),
                     original.track(), downloader);
@@ -116,7 +132,7 @@ final class DownloadAudioAction implements IImportAction<ImportStages.Prepared, 
             run.reused.incrementAndGet();
             return original.completed(cached.youtubeUrl(), cached.path());
         }
-        return new TrackAttempt(original, prepared, downloader).executeWithRetry();
+        return new TrackAttempt(original, scope, downloader).executeWithRetry();
     }
 
     /**
@@ -140,27 +156,29 @@ final class DownloadAudioAction implements IImportAction<ImportStages.Prepared, 
     }
 
     /** Publishes a "downloading" progress update naming the playlist, the current Track title and attempt number. */
-    private void progress(ImportStages.Prepared prepared, String title, int attempt) {
-        run.progress("downloading", prepared.playlist().name(), prepared.tracks().size(), title, attempt);
+    private void progress(Scope scope, String title, int attempt) {
+        run.progress("downloading", scope.name(), scope.total(), title, attempt);
     }
 
     /**
      * Mutable state of the retry loop for one occurrence: the current stored row, the chosen audio
-     * URL, the search variant, URLs excluded after auth failures, and whether the next download must
-     * be fresh. One instance is used per occurrence and is never shared between threads.
+     * URL, the search variant, URLs excluded after auth failures or repeated access-denied failures, the URLs already
+     * retried with a new stream link, and whether the next download must be fresh. One instance is used per
+     * occurrence and is never shared between threads.
      */
     private final class TrackAttempt {
         private StoredTrack current;
-        private final ImportStages.Prepared prepared;
+        private final Scope scope;
         private final IAudioDownloader downloader;
         private final Set<String> excluded = new java.util.HashSet<>();
+        private final Set<String> retriedWithNewLink = new java.util.HashSet<>();
         private String url;
         private int variant;
         private boolean fresh;
 
-        private TrackAttempt(StoredTrack track, ImportStages.Prepared prepared, IAudioDownloader downloader) {
+        private TrackAttempt(StoredTrack track, Scope scope, IAudioDownloader downloader) {
             current = track;
-            this.prepared = prepared;
+            this.scope = scope;
             this.downloader = downloader;
             url = track.youtubeUrl();
         }
@@ -180,7 +198,7 @@ final class DownloadAudioAction implements IImportAction<ImportStages.Prepared, 
                     store.putTrack(current);
                     return null;
                 });
-                progress(prepared, current.track().title(), attempt);
+                progress(scope, current.track().title(), attempt);
             }, this::recover, run.cancellation);
             return outcome.failure() == null ? current
                     : current.failed(url, outcome.failure().code().value(), outcome.failure().returnCode());
@@ -207,10 +225,13 @@ final class DownloadAudioAction implements IImportAction<ImportStages.Prepared, 
         }
 
         /**
-         * Prepares the next attempt for the strategy chosen by the retry handler: AUDIO_SEARCH moves to
-         * the next search variant (dropping and excluding the URL when auth was required),
-         * FRESH_DOWNLOAD quarantines the invalid source and forces a fresh download, and BACKOFF
-         * just waits. Returns false when retrying cannot help (untitled Track, nothing to quarantine).
+         * Prepares the next attempt for the strategy chosen by the retry handler. AUDIO_SEARCH moves to the
+         * next search variant (dropping and excluding the URL when the source demanded sign-in).
+         * NEW_STREAM_LINK handles a refused stream link (HTTP 403): the first refusal keeps the URL so the
+         * downloader extracts a new link for the same video; a second refusal for the same URL excludes it
+         * and searches another video. FRESH_DOWNLOAD quarantines the invalid source and forces a fresh
+         * download, and BACKOFF just waits. Returns false when retrying cannot help (untitled Track in a
+         * search, nothing to quarantine).
          */
         private boolean recover(DownloadRetryHandler.Strategy strategy, ImportFailure failure) throws Exception {
             if (strategy == DownloadRetryHandler.Strategy.AUDIO_SEARCH) {
@@ -220,6 +241,15 @@ final class DownloadAudioAction implements IImportAction<ImportStages.Prepared, 
                     url = "";
                     fresh = false;
                 }
+                variant++;
+                return true;
+            }
+            if (strategy == DownloadRetryHandler.Strategy.NEW_STREAM_LINK) {
+                if (!url.isBlank() && retriedWithNewLink.add(url)) return true;
+                if (current.track().title().isBlank()) return false;
+                if (!url.isBlank()) excluded.add(url);
+                url = "";
+                fresh = false;
                 variant++;
                 return true;
             }

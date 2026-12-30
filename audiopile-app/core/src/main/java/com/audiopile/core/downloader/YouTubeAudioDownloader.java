@@ -170,6 +170,11 @@ public final class YouTubeAudioDownloader implements IAudioDownloader {
                 return output;
             } catch (ImportFailure error) {
                 if (error.code() == ImportFailure.Code.INVALID_SOURCE) invalid = output;
+                if (error.code() == ImportFailure.Code.ACCESS_DENIED) {
+                    // The refused stream link is unusable, so the next attempt extracts a new one for the same video.
+                    clearOutput();
+                    selected = null;
+                }
                 throw error;
             }
         });

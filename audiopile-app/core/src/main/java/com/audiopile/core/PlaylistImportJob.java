@@ -94,22 +94,34 @@ public final class PlaylistImportJob {
      */
     public ImportWorkflow.Report run(String url, ICancellation cancellation,
             IProgressListener progress, ImportMetrics metrics) throws Exception {
-        StoreHost storeHost = new StoreHost(host.root(), host.databases(), host.state());
-        try {
-            refreshDriveStore(storeHost, metrics);
-            try (IPlaylistStore store = metrics.measure("store_open",
-                         () -> PlaylistStores.open(storeHost, options.backend()));
-                 YouTubeAudioDownloaderFactory downloaders = new YouTubeAudioDownloaderFactory(
-                         host.workDirectory(), metrics.runId(), options.audio(), cancellation, metrics)) {
-                ImportLibrary library = new ImportLibrary(
-                        host.root(), host.state(), LOCKS.computeIfAbsent(host.root().id(), id -> new Object()), metrics);
-                ImportWorkflow workflow = new ImportWorkflow(store, importers(downloaders), downloaders,
-                        options.parallelDownloads(), library, new DownloadRetryHandler(), cancellation,
-                        progress, metrics);
-                return workflow.run(url, options.retryOnly());
-            }
+        try (RunWiring wiring = open(cancellation, metrics)) {
+            ImportWorkflow workflow = new ImportWorkflow(wiring.store(), wiring.importer(), wiring.downloaders(),
+                    options.parallelDownloads(), wiring.library(), new DownloadRetryHandler(), cancellation,
+                    progress, metrics);
+            return workflow.run(url, options.retryOnly());
         } catch (PlaylistStores.PortableStoreConflictException conflict) {
             throw driveStoreFailure(conflict);
+        }
+    }
+
+    /**
+     * Opens everything a run needs, in order: reconciles the drive Store (SQLite backend), opens the Store, then
+     * creates the downloader factory, the library and the provider registry. If a later step fails, the Store is
+     * closed again. The caller closes the result; it may throw {@code PortableStoreConflictException}.
+     */
+    RunWiring open(ICancellation cancellation, ImportMetrics metrics) throws Exception {
+        StoreHost storeHost = new StoreHost(host.root(), host.databases(), host.state());
+        refreshDriveStore(storeHost, metrics);
+        IPlaylistStore store = metrics.measure("store_open", () -> PlaylistStores.open(storeHost, options.backend()));
+        try {
+            YouTubeAudioDownloaderFactory downloaders = new YouTubeAudioDownloaderFactory(
+                    host.workDirectory(), metrics.runId(), options.audio(), cancellation, metrics);
+            ImportLibrary library = new ImportLibrary(
+                    host.root(), host.state(), LOCKS.computeIfAbsent(host.root().id(), id -> new Object()), metrics);
+            return new RunWiring(store, importers(downloaders), downloaders, library, downloaders);
+        } catch (Exception | Error failure) {
+            store.close();
+            throw failure;
         }
     }
 
@@ -158,7 +170,7 @@ public final class PlaylistImportJob {
     }
 
     /** Maps a refused portable export to the DRIVE_STORE_* failure code that tells the user which side to fix. */
-    private static ImportFailure driveStoreFailure(PlaylistStores.PortableStoreConflictException conflict) {
+    static ImportFailure driveStoreFailure(PlaylistStores.PortableStoreConflictException conflict) {
         return new ImportFailure(switch (conflict.conflict()) {
             case INVALID_CSV -> ImportFailure.Code.DRIVE_STORE_INVALID;
             case EXTERNAL_CHANGE -> ImportFailure.Code.DRIVE_STORE_CHANGED;
