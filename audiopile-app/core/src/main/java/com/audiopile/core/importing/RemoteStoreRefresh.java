@@ -21,37 +21,30 @@ import java.util.Set;
  * Refreshes every stored playlist's membership and metadata from its provider, without downloading
  * Audio or touching local files. Each playlist is reconciled separately: provider failures are
  * counted and leave that playlist unchanged, successful snapshots replace the Store rows (keeping
- * downloaded Audio references), and the Store is exported after each change with rollback on failure.
+ * downloaded Audio references), and the CSV Store writes each change through, with rollback on failure.
  */
 public final class RemoteStoreRefresh {
     /** Result counts: playlists refreshed, refreshed ones whose provider snapshot was incomplete, and playlists that failed to load. */
     public record Report(int refreshed, int incomplete, int failed) {}
 
-    /** Callback that writes the Store to its portable export after a change. */
-    public interface IExport {
-        void save(IPlaylistStore store) throws IOException;
-    }
-
     private final IPlaylistStore store;
     private final IPlaylistImporter importer;
     private final TrackBlacklist blacklist;
     private final ICancellation cancellation;
-    private final IExport export;
 
-    /** Creates a refresher over the Store; the blacklist filters Tracks and the export is called after each playlist is replaced. */
+    /** Creates a refresher over the Store; the blacklist filters Tracks. */
     public RemoteStoreRefresh(IPlaylistStore store, IPlaylistImporter importer, TrackBlacklist blacklist,
-                                ICancellation cancellation, IExport export) {
+                                ICancellation cancellation) {
         this.store = store;
         this.importer = importer;
         this.blacklist = blacklist;
         this.cancellation = cancellation;
-        this.export = export;
     }
 
     /**
      * Visits each stored playlist once: fetches it from the provider, verifies the response is for
      * the same playlist, then replaces the Store rows. A provider error or mismatched response only
-     * counts as failed and leaves that playlist untouched, while cancellation and storage or export
+     * counts as failed and leaves that playlist untouched, while cancellation and Store
      * failures stop the whole run. Returns the refreshed, incomplete and failed counts.
      */
     public Report run() throws Exception {
@@ -83,10 +76,8 @@ public final class RemoteStoreRefresh {
     }
 
     /**
-     * Replaces one playlist and its Tracks with the reconciled provider snapshot, then exports the
-     * Store. If the export fails, the original playlist and Track rows are restored and exported again
-     * so the Store export and database cannot disagree about membership; the original failure is
-     * rethrown with any recovery failure suppressed.
+     * Replaces one playlist and its Tracks with the reconciled provider snapshot in a single Store call, which
+     * restores the previous rows itself if a write fails.
      */
     private void replace(StoredPlaylist original, ProviderPlaylist remote) throws IOException {
         List<StoredTrack> previous = store.tracks(original.url());
@@ -95,17 +86,6 @@ public final class RemoteStoreRefresh {
                 remote.countVerified(), remote.expectedCount(), System.currentTimeMillis(),
                 original.type(), original.lastSyncedAt());
         store.replacePlaylist(playlist, updated);
-        try {
-            export.save(store);
-        } catch (IOException | RuntimeException failure) {
-            try {
-                store.replacePlaylist(original, previous);
-                export.save(store);
-            } catch (IOException | RuntimeException recovery) {
-                failure.addSuppressed(recovery);
-            }
-            throw failure;
-        }
     }
 
     /**

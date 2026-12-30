@@ -1,7 +1,6 @@
 package com.audiopile.cli;
 
 import com.audiopile.core.model.AudioFormat;
-import com.audiopile.core.store.PlaylistStores;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
@@ -15,7 +14,6 @@ public class MainArgumentsTest {
         Main.Arguments arguments = Main.Arguments.parse(new String[] {"import", "https://example.test/p", "--root", "lib"});
 
         assertEquals("https://example.test/p", arguments.url());
-        assertEquals(PlaylistStores.Backend.SQLITE, arguments.backend());
         assertEquals(AudioFormat.M4A, arguments.format());
         assertEquals(3, arguments.parallel());
         assertFalse(arguments.coverArt());
@@ -25,10 +23,9 @@ public class MainArgumentsTest {
 
     @Test public void everyOptionIsRead() {
         Main.Arguments arguments = Main.Arguments.parse(new String[] {"import", "u", "--root", "lib",
-                "--backend", "csv", "--format", "webm", "--bitrate", "128", "--parallel", "5",
+                "--format", "webm", "--bitrate", "128", "--parallel", "5",
                 "--cover-art", "--retry-only", "--verbose", "--state-dir", "state"});
 
-        assertEquals(PlaylistStores.Backend.CSV, arguments.backend());
         assertEquals(AudioFormat.WEBM, arguments.format());
         assertEquals(128, arguments.bitrate());
         assertEquals(5, arguments.parallel());

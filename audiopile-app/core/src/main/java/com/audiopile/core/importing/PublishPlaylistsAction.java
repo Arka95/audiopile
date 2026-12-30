@@ -13,8 +13,8 @@ import java.util.Optional;
  * Workflow step 3 (always runs, even after a failure or cancellation): reads a
  * {@code PublicationRequest} (the prepared playlist plus the Tracks committed in this run), writes
  * the downloaded Tracks into the portable playlist document, marks them published, stamps the sync
- * time when the whole run succeeded, and exports Store metadata. It returns a {@code Published} result
- * as the final output of the workflow.
+ * time when the whole run succeeded, and reconciles the audio index with the Store. It returns a {@code Published}
+ * result as the final output of the workflow.
  */
 final class PublishPlaylistsAction
         implements IImportAction<ImportStages.PublicationRequest, ImportStages.Published> {
@@ -32,10 +32,10 @@ final class PublishPlaylistsAction
     private record Outcome(ImportStages.Published published, StoredPlaylist synced) {}
 
     /**
-     * Publishes, then always exports metadata, so the Store export reflects whatever was committed.
-     * If publishing fails, the export is still attempted and its failure is only suppressed on the
-     * original one. If the export fails after a sync-time stamp was written, the stamp is rolled back
-     * to the previous value so a playlist is never marked synced without its metadata exported.
+     * Publishes, then always reconciles the audio index, so it reflects whatever was committed.
+     * If publishing fails, the reconcile is still attempted and its failure is only suppressed on the
+     * original one. If the reconcile fails after a sync-time stamp was written, the stamp is rolled back
+     * to the previous value so a playlist is never marked synced without its index reconciled.
      */
     @Override public ImportStages.Published execute(ImportStages.PublicationRequest request) throws Exception {
         Outcome outcome;
@@ -43,14 +43,14 @@ final class PublishPlaylistsAction
             outcome = publish(request);
         } catch (Exception | Error failure) {
             try {
-                exportMetadata();
-            } catch (Exception | Error exportFailure) {
-                failure.addSuppressed(exportFailure);
+                reconcileAudioIndex();
+            } catch (Exception | Error reconcileFailure) {
+                failure.addSuppressed(reconcileFailure);
             }
             throw failure;
         }
         try {
-            exportMetadata();
+            reconcileAudioIndex();
         } catch (Exception | Error failure) {
             if (outcome.synced() != null) {
                 try {
@@ -64,10 +64,10 @@ final class PublishPlaylistsAction
         return outcome.published();
     }
 
-    /** Writes the Store's metadata export through the library, timed as the {@code metadata_export} stage. */
-    private void exportMetadata() throws Exception {
-        run.metrics.measure("metadata_export", () -> {
-            library.exportMetadata(store);
+    /** Reconciles the library's audio index with the Store, timed as the {@code audio_index_reconcile} stage. */
+    private void reconcileAudioIndex() throws Exception {
+        run.metrics.measure("audio_index_reconcile", () -> {
+            library.reconcileAudioIndex(store);
             return null;
         });
     }

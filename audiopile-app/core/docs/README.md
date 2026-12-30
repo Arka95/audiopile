@@ -14,7 +14,7 @@ Related documents: [project README](../../../README.md) | [core developer guide]
 |---|---|---|
 | Playlist link (Spotify, Apple Music, Amazon Music or YouTube) | **Import playlist**: choose the provider importer, read the playlist and its Tracks, validate them, save the playlist and add newly found Tracks to the Store. A retry-only run skips the provider and reuses the stored Tracks. | Playlist and Track rows in the Store |
 | Tracks that have no Audio yet | **Download audio**: find a matching YouTube Audio candidate for each Track, download it, repackage it as a single-track M4A (or keep WebM), write the title, artist and CoverArt tags, and save the file in the library. Each Track's result is saved as soon as it is known, so an interrupted run can resume. | Audio files in the library's `Music` folder; per-Track outcome in the Store |
-| Downloaded Tracks | **Publish playlists**: write the playlist's M3U file, export the Store to portable CSV files when the Store is SQLite, and record the sync time when every Track succeeded. This step also runs after a failure or cancellation, so Audio that was downloaded is never left unpublished. | `Playlists/<name>.m3u` file and portable playlist files |
+| Downloaded Tracks | **Publish playlists**: write the playlist's M3U file, reconcile the audio index with the Store, and record the sync time when every Track succeeded. This step also runs after a failure or cancellation, so Audio that was downloaded is never left unpublished. | `Playlists/<name>.m3u` file |
 
 The run returns an `ImportWorkflow.Report` with counts of downloaded, reused and failed Tracks, and calls an
 `IProgressListener` and a metric-event consumer while it works.
@@ -48,12 +48,10 @@ failed to download; a cancelled or failed job throws (after publishing what was 
 
 ### Developer options
 
-`DeveloperOptions` holds two opt-in switches, both off by default. The third developer choice, the SQLite Store
-backend, is `PlaylistImportJob.Options.backend`.
+`DeveloperOptions` holds two opt-in switches, both off by default.
 
 | Switch | Effect when on | Databases it opens |
 |---|---|---|
-| SQLite Store backend (`Options.backend = SQLITE`) | Keep the playlists and Tracks in an SQLite Store instead of CSV files | the Store database |
 | Database staging (`databaseStaging`) | Keep the parsed playlists in a database instead of in memory, so very large jobs need little memory. The job's rows are deleted when it ends, also after a failure or cancellation. | `import-staging.sqlite` |
 | Performance stats (`recordPerformance`) | Record one summary per job and one row per download attempt, including the full failure trace of a failed job. Stats are kept for 7 days and then deleted. | `performance-stats.sqlite` |
 
@@ -67,7 +65,7 @@ that were interrupted: a job still `RUNNING` after 24 hours is marked `ABANDONED
 | Audio | The sound file of one Track |
 | Track | One playlist entry and its data: title, artist, provider ID and link, CoverArt link |
 | CoverArt | The picture of a Track or a playlist |
-| Store | The saved list of playlists and Tracks, kept as CSV files or an SQLite database |
+| Store | The saved list of playlists and Tracks, kept as two CSV files in the library root |
 | Library root | The folder that holds `Music`, `Playlists` and `data` |
 | Host | The application that embeds core and supplies the platform pieces |
 
@@ -83,10 +81,10 @@ then calls `run`.
 
 ```java
 PlaylistImportJob.Host host = new PlaylistImportJob.Host(
-        libraryRoot, storeDatabases, stateStore,
+        libraryRoot, storeDatabases,
         PlaylistImportJob.Host.NO_BROWSER, workDirectory);
 PlaylistImportJob.Options options = new PlaylistImportJob.Options(
-        PlaylistStores.Backend.SQLITE, audioSettings, 3, false);
+        audioSettings, 3, false);
 ImportWorkflow.Report report = new PlaylistImportJob(host, options)
         .run(url, cancellation, progressListener, metricEvents::add);
 ```
@@ -94,8 +92,7 @@ ImportWorkflow.Report report = new PlaylistImportJob(host, options)
 | Host piece | Interface | Responsibility |
 |---|---|---|
 | Library folder | `ILibraryRoot` | Read and write the `Music`, `Playlists` and `data` files |
-| Store databases | `IStoreDatabases` and `ISqlDatabase` | Open the SQLite Store and run SQL (not needed for the CSV Store) |
-| Small saved state | `IStateStore` | Remember values such as the last portable export between runs |
+| Store databases | `IStoreDatabases` and `ISqlDatabase` | Open the import-staging and performance-stats SQLite databases and run SQL (only needed when a developer option is on) |
 | Browser | `IBrowserSession.IFactory` | Render Amazon Music pages; pass `Host.NO_BROWSER` to reject Amazon links |
 | Work folder | `File` | Temporary files for downloads |
 
@@ -119,7 +116,6 @@ core-cli\build\install\core-cli\bin\core-cli.bat import <playlist-url> --root .\
 | Option | Meaning |
 |---|---|
 | `--root <folder>` | Library folder (required) |
-| `--backend sqlite\|csv` | Store type; default is SQLite |
 | `--format m4a\|webm` | Audio file format |
 | `--bitrate <number>` | Audio bitrate in kbit/s; must be one of the supported values |
 | `--parallel <number>` | Number of Tracks downloaded at the same time |

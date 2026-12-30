@@ -24,7 +24,6 @@ import com.audiopile.core.model.StoredPlaylist;
 import com.audiopile.core.model.StoredTrack;
 import com.audiopile.core.stats.JobStatus;
 import com.audiopile.core.store.CsvPlaylistStore;
-import com.audiopile.core.store.PlaylistStores;
 import java.io.File;
 import java.io.IOException;
 import java.time.Clock;
@@ -176,9 +175,9 @@ public abstract class MultiPlaylistJobScenarios {
     /** Builds a job over the fake wiring with the given databases, switches, clock and stale-job threshold. */
     protected final MultiPlaylistImportJob job(IStoreDatabases databases, DeveloperOptions developer, Clock clock,
             Duration staleAfter) {
-        PlaylistImportJob.Host host = new PlaylistImportJob.Host(null, databases, null,
+        PlaylistImportJob.Host host = new PlaylistImportJob.Host(null, databases,
                 PlaylistImportJob.Host.NO_BROWSER, null);
-        PlaylistImportJob.Options options = new PlaylistImportJob.Options(PlaylistStores.Backend.CSV,
+        PlaylistImportJob.Options options = new PlaylistImportJob.Options(
                 new AudioSettings(AudioFormat.M4A, 192, false), 1, false);
         IPlaylistImporter importer = (link, stop) -> {
             ProviderPlaylist playlist = source.get(link.url());
@@ -249,7 +248,7 @@ public abstract class MultiPlaylistJobScenarios {
                     tracks.stream().filter(track -> StoredTrack.DOWNLOADED.equals(track.status())).toList());
             return "document-" + playlist.name();
         }
-        public void exportMetadata(IPlaylistStore store) {}
+        public void reconcileAudioIndex(IPlaylistStore store) {}
         public void enrichCoverArt(ExistingAudio audio, ProviderTrack track, IAudioDownloader downloader,
                 ICancellation stop) {}
     }

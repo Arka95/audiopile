@@ -103,8 +103,6 @@ public final class DownloadJobAdapter extends ListAdapter<WorkInfo, DownloadJobA
             case SOURCE_FORMAT_CHANGED -> R.string.job_format_changed;
             case SOURCE_INCOMPLETE -> R.string.job_source_incomplete;
             case DRIVE_STORE_INVALID -> R.string.drive_catalog_invalid;
-            case DRIVE_STORE_CHANGED -> R.string.drive_catalog_changed;
-            case DRIVE_STORE_CONFLICT -> R.string.drive_catalog_conflict;
             default -> 0;
         };
     }

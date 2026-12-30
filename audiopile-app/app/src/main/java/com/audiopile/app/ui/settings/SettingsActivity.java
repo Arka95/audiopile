@@ -9,13 +9,10 @@ import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.view.ViewCompat;
-import androidx.lifecycle.ViewModelProvider;
 import androidx.work.WorkManager;
 
 import com.audiopile.app.AudiopileApplication;
 import com.audiopile.app.R;
-import com.audiopile.app.data.catalog.CatalogStores;
-import com.audiopile.app.data.catalog.DriveCatalogRefresh;
 import com.audiopile.app.data.storage.LibraryLocation;
 import com.audiopile.app.data.storage.LibraryPreferences;
 import com.audiopile.app.databinding.ActivitySettingsBinding;
@@ -24,16 +21,14 @@ import com.audiopile.app.importing.audio.AudioFormat;
 import com.audiopile.app.importing.audio.AudioSettings;
 import com.audiopile.app.jobs.ImportJobs;
 import com.audiopile.app.ui.common.ScreenInsets;
-import com.audiopile.app.ui.common.UiState;
 import com.google.android.material.snackbar.Snackbar;
 import com.audiopile.app.ui.common.UiPrompts;
 import com.audiopile.app.recommendations.RecommendationSettings;
 import java.text.NumberFormat;
 
-/** Dedicated library, catalog and download configuration with active-job protection. */
+/** Dedicated library and download configuration with active-job protection. */
 public final class SettingsActivity extends AppCompatActivity {
     private ActivitySettingsBinding binding;
-    private SettingsViewModel viewModel;
     private LibraryPreferences preferences;
     private boolean jobsLoaded;
     private boolean unfinishedJobs;
@@ -46,14 +41,12 @@ public final class SettingsActivity extends AppCompatActivity {
         setContentView(binding.getRoot());
         ScreenInsets.apply(getWindow(), binding.getRoot());
         preferences = new LibraryPreferences(this);
-        viewModel = new ViewModelProvider(this).get(SettingsViewModel.class);
         setTitle(R.string.menu_settings);
         binding.backButton.setOnClickListener(clicked -> {
             com.audiopile.app.ui.common.TapFeedback.click(clicked);
             getOnBackPressedDispatcher().onBackPressed();
         });
         binding.chooseDirectoryButton.setOnClickListener(view -> directoryPicker.launch(LibraryPreferences.defaultRootUri()));
-        binding.backendButton.setOnClickListener(view -> chooseBackend());
         binding.parallelButton.setOnClickListener(view -> chooseParallelDownloads());
         configureAudioSettings();
         configureRecommendationSettings();
@@ -61,30 +54,6 @@ public final class SettingsActivity extends AppCompatActivity {
             jobsLoaded = true;
             unfinishedJobs = work.stream().anyMatch(job -> !job.getState().isFinished());
             render();
-        });
-        viewModel.getSettings().observe(this, state -> {
-            render();
-            int message = switch (state.getStatus()) {
-                case LOADING -> R.string.backend_updating;
-                case SUCCESS -> R.string.backend_updated;
-                case ERROR -> R.string.backend_failed;
-                default -> 0;
-            };
-            if (message != 0) Snackbar.make(binding.getRoot(), message, Snackbar.LENGTH_LONG).show();
-        });
-        viewModel.getDriveRefresh().observe(this, event -> {
-            UiState<DriveCatalogRefresh.Outcome> state = event == null ? null : event.consume();
-            if (state == null) return;
-            int message = state.getStatus() == UiState.Status.ERROR ? R.string.drive_catalog_failed
-                    : switch (state.getData()) {
-                        case LOADED_DRIVE_CATALOG -> R.string.drive_catalog_loaded;
-                        case EXPORTED_PHONE_CATALOG -> R.string.drive_catalog_saved;
-                        case SKIPPED_ACTIVE_IMPORTS -> R.string.drive_catalog_skipped;
-                        case INVALID_DRIVE_CATALOG -> R.string.drive_catalog_invalid;
-                        case CONFLICTING_CATALOGS -> R.string.drive_catalog_conflict;
-                        default -> 0;
-                    };
-            if (message != 0) Snackbar.make(binding.getRoot(), message, Snackbar.LENGTH_LONG).show();
         });
         render();
     }
@@ -97,11 +66,7 @@ public final class SettingsActivity extends AppCompatActivity {
         binding.usbStorageNote.setVisibility(configured
                 && LibraryLocation.isUsbStorage(this, preferences.getLibraryRoot()) ? View.VISIBLE : View.GONE);
         binding.chooseDirectoryButton.setText(configured ? R.string.change_directory : R.string.choose_folder);
-        binding.chooseDirectoryButton.setEnabled(jobsLoaded && !viewModel.isChangingSettings()
-                && (!configured || !unfinishedJobs));
-        binding.backendButton.setEnabled(jobsLoaded && !unfinishedJobs && !viewModel.isChangingSettings());
-        binding.backendButton.setText(preferences.getBackend() == CatalogStores.Backend.SQLITE
-                ? R.string.backend_sqlite_short : R.string.backend_csv_short);
+        binding.chooseDirectoryButton.setEnabled(jobsLoaded && (!configured || !unfinishedJobs));
         binding.parallelButton.setText(NumberFormat.getIntegerInstance().format(preferences.getMaxParallelDownloads()));
         AudioSettings audio = preferences.getAudioSettings();
         binding.preferredFormatDropdown.setText(audioFormatLabel(audio.format()), false);
@@ -114,7 +79,6 @@ public final class SettingsActivity extends AppCompatActivity {
                 NumberFormat.getIntegerInstance().format(recommendations.songCount()));
         ViewCompat.setStateDescription(binding.recommendationCountButton,
                 binding.recommendationCountButton.getText());
-        binding.progress.setVisibility(viewModel.isChangingSettings() ? View.VISIBLE : View.GONE);
         binding.configurationStatus.setVisibility(unfinishedJobs ? View.VISIBLE : View.GONE);
     }
 
@@ -125,7 +89,7 @@ public final class SettingsActivity extends AppCompatActivity {
         if (uri == null) return;
         AudiopileApplication app = (AudiopileApplication) getApplication();
         java.util.concurrent.locks.ReentrantLock lock = app.getLibraryConfigurationLock();
-        if (viewModel.isChangingSettings() || !lock.tryLock()) {
+        if (!lock.tryLock()) {
             Snackbar.make(binding.getRoot(), R.string.configuration_locked, Snackbar.LENGTH_LONG).show();
             return;
         }
@@ -137,25 +101,12 @@ public final class SettingsActivity extends AppCompatActivity {
             getContentResolver().takePersistableUriPermission(uri,
                     Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
             app.getPlaylistRepository().setLibraryRoot(uri);
-            viewModel.refreshDriveCatalog();
             render();
         } catch (SecurityException exception) {
             Snackbar.make(binding.getRoot(), R.string.storage_error, Snackbar.LENGTH_LONG).show();
         } finally {
             lock.unlock();
         }
-    }
-
-    private void chooseBackend() {
-        if (!jobsLoaded || unfinishedJobs || viewModel.isChangingSettings()) return;
-        CatalogStores.Backend current = preferences.getBackend();
-        UiPrompts.dialog(this).setTitle(R.string.catalog_backend)
-                .setSingleChoiceItems(new String[]{getString(R.string.backend_sqlite), getString(R.string.backend_csv)},
-                        current == CatalogStores.Backend.SQLITE ? 0 : 1, (dialog, choice) -> {
-                            dialog.dismiss();
-                            CatalogStores.Backend selected = choice == 0 ? CatalogStores.Backend.SQLITE : CatalogStores.Backend.CSV;
-                            if (selected != current) viewModel.changeBackend(selected);
-                        }).setNegativeButton(android.R.string.cancel, null).show();
     }
 
     private void chooseParallelDownloads() {

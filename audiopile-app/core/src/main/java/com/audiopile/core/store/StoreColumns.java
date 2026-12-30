@@ -9,17 +9,17 @@ import java.util.List;
 import java.util.Map;
 /**
  * Column lists and row conversion for the portable CSV store files, plus the checkpoint fields (status, local
- * path, attempts, ...) used by both the CSV and SQLite backends.
+ * path, attempts, ...) of a Track.
  *
  * <p>The header names are the file format shared with the desktop tool, so they are fixed even where they differ
  * from current vocabulary ({@code song_id}, {@code song_key}, {@code artwork_url}). Static and stateless.
  */
 public final class StoreColumns {
-    /** Ordered header of the playlists file (and of the SQLite playlists table). */
+    /** Ordered header of the playlists file. */
     public static final List<String> PLAYLISTS = List.of(
             "playlist_name", "playlist_url", "document_uri", "count_verified", "expected_count", "updated_at",
             "playlist_type", "last_synced_at");
-    /** Ordered header of the tracks file (and of the SQLite {@code songs} table, whose name is a saved name). */
+    /** Ordered header of the tracks file; {@code song_*} names are saved names kept for compatibility. */
     public static final List<String> TRACKS = List.of(
             "song_id", "song_title", "artist_name", "album_name", "playlist_name",
             "playlist_position", "duration", "song_url", "playlist_url", "source_profile",

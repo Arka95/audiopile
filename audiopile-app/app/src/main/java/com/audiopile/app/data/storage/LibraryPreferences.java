@@ -5,7 +5,6 @@ import android.content.SharedPreferences;
 import android.net.Uri;
 
 import androidx.annotation.Nullable;
-import com.audiopile.app.data.catalog.CatalogStores;
 import com.audiopile.app.importing.audio.AudioSettings;
 import com.audiopile.app.recommendations.RecommendationSettings;
 
@@ -57,14 +56,6 @@ public final class LibraryPreferences {
     public static Uri defaultRootUri() {
         return android.provider.DocumentsContract.buildDocumentUri(
                 "com.android.externalstorage.documents", "primary:Audiopile");
-    }
-
-    public CatalogStores.Backend getBackend() {
-        return CatalogStores.Backend.parse(preferences.getString("catalog_backend", "sqlite"));
-    }
-
-    public void setBackend(CatalogStores.Backend backend) {
-        preferences.edit().putString("catalog_backend", backend.value()).apply();
     }
 
     public int getMaxParallelDownloads() {

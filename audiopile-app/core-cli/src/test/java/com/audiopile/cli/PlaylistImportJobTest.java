@@ -13,8 +13,6 @@ import com.audiopile.core.model.AudioSettings;
 import com.audiopile.core.model.PlaylistLink;
 import com.audiopile.core.model.StoredPlaylist;
 import com.audiopile.core.store.CsvPlaylistStore;
-import com.audiopile.core.store.PlaylistStores;
-import com.audiopile.core.store.StoreHost;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
@@ -29,10 +27,9 @@ public class PlaylistImportJobTest {
         Path base = folder.getRoot().toPath();
         PlaylistImportJob.Host host = new PlaylistImportJob.Host(
                 new DirectoryLibraryRoot(base.resolve("library")), new JdbcStoreDatabases(base.resolve("databases")),
-                new FileStateStore(base.resolve("state.properties")), PlaylistImportJob.Host.NO_BROWSER,
-                folder.newFolder("work"));
+                PlaylistImportJob.Host.NO_BROWSER, folder.newFolder("work"));
         PlaylistImportJob job = new PlaylistImportJob(host, new PlaylistImportJob.Options(
-                PlaylistStores.Backend.CSV, new AudioSettings(AudioFormat.M4A, 192, false), 1, false));
+                new AudioSettings(AudioFormat.M4A, 192, false), 1, false));
 
         Exception failure = assertThrows(Exception.class,
                 () -> job.run("https://example.com/not-a-playlist", () -> {}, progress -> {}, event -> {}));
@@ -42,7 +39,7 @@ public class PlaylistImportJobTest {
 
     @Test public void hostRequiresABrowserFactory() throws Exception {
         assertThrows(NullPointerException.class,
-                () -> new PlaylistImportJob.Host(null, null, null, null, folder.getRoot()));
+                () -> new PlaylistImportJob.Host(null, null, null, folder.getRoot()));
     }
 
     @Test public void hostWithoutBrowserFailsWhenOneIsOpened() {
@@ -54,23 +51,22 @@ public class PlaylistImportJobTest {
 
     @Test public void remoteRefreshCountsPlaylistsItCannotReadWithoutTouchingTheNetwork() throws Exception {
         PlaylistImportJob.Host host = host(folder.getRoot().toPath());
-        try (IPlaylistStore store = PlaylistStores.open(
-                new StoreHost(host.root(), host.databases(), host.state()), PlaylistStores.Backend.CSV)) {
+        try (IPlaylistStore store = new CsvPlaylistStore(host.root().csvFiles())) {
             store.putPlaylist(new StoredPlaylist("https://example.com/unsupported", "Unsupported", "", false, -1, 0));
         }
 
-        RemoteStoreRefresh.Report report = job(host, PlaylistStores.Backend.CSV)
+        RemoteStoreRefresh.Report report = job(host)
                 .refreshRemote(() -> {}, new ImportMetrics("test"));
 
         assertEquals(new RemoteStoreRefresh.Report(0, 0, 1), report);
     }
 
-    @Test public void remoteRefreshReportsAnInvalidDriveStoreBeforeReadingAnyPlaylist() throws Exception {
+    @Test public void remoteRefreshReportsAnInvalidStoreBeforeReadingAnyPlaylist() throws Exception {
         PlaylistImportJob.Host host = host(folder.getRoot().toPath());
         host.root().csvFiles().write(CsvPlaylistStore.PLAYLIST_FILE, "playlist_name,playlist_url\nRemote,source\n");
         host.root().csvFiles().write(CsvPlaylistStore.TRACK_FILE, "song_title,playlist_url\nTrack,\n");
 
-        ImportFailure failure = assertThrows(ImportFailure.class, () -> job(host, PlaylistStores.Backend.SQLITE)
+        ImportFailure failure = assertThrows(ImportFailure.class, () -> job(host)
                 .refreshRemote(() -> {}, new ImportMetrics("test")));
 
         assertEquals(ImportFailure.Code.DRIVE_STORE_INVALID, failure.code());
@@ -86,12 +82,11 @@ public class PlaylistImportJobTest {
     private PlaylistImportJob.Host host(Path base) throws IOException {
         return new PlaylistImportJob.Host(
                 new DirectoryLibraryRoot(base.resolve("library")), new JdbcStoreDatabases(base.resolve("databases")),
-                new FileStateStore(base.resolve("state.properties")), PlaylistImportJob.Host.NO_BROWSER,
-                folder.newFolder("work"));
+                PlaylistImportJob.Host.NO_BROWSER, folder.newFolder("work"));
     }
 
-    private static PlaylistImportJob job(PlaylistImportJob.Host host, PlaylistStores.Backend backend) {
+    private static PlaylistImportJob job(PlaylistImportJob.Host host) {
         return new PlaylistImportJob(host, new PlaylistImportJob.Options(
-                backend, new AudioSettings(AudioFormat.M4A, 192, false), 1, false));
+                new AudioSettings(AudioFormat.M4A, 192, false), 1, false));
     }
 }

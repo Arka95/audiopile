@@ -15,7 +15,6 @@ import com.audiopile.app.data.model.LibraryTrack;
 import com.audiopile.app.data.model.PlaylistDocument;
 import com.audiopile.app.data.model.PlaylistEntry;
 import com.audiopile.app.data.model.PlaylistSummary;
-import com.audiopile.app.data.catalog.DriveCatalogRefresh;
 import com.audiopile.app.importing.audio.AudioMetadata;
 
 import java.io.ByteArrayOutputStream;
@@ -50,8 +49,7 @@ public final class PlaylistRepository {
     private final PlaylistRecovery recovery;
     private final ReentrantLock configurationLock;
 
-    public PlaylistRepository(Context context, LibraryPreferences preferences, ReentrantLock configurationLock,
-                              DriveCatalogRefresh.Refresher refreshCatalog) {
+    public PlaylistRepository(Context context, LibraryPreferences preferences, ReentrantLock configurationLock) {
         this.appContext = context.getApplicationContext();
         this.contentResolver = appContext.getContentResolver();
         this.preferences = preferences;

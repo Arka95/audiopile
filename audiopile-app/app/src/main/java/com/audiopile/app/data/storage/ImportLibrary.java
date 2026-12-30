@@ -3,8 +3,6 @@ package com.audiopile.app.data.storage;
 import com.audiopile.app.data.catalog.CatalogPlaylist;
 import com.audiopile.app.data.catalog.CatalogSong;
 import com.audiopile.app.data.catalog.CatalogStore;
-import com.audiopile.app.data.catalog.CatalogStores;
-import com.audiopile.app.data.catalog.CsvCatalogStore;
 import com.audiopile.app.data.catalog.SongBlacklist;
 import com.audiopile.app.data.model.PlaylistEntry;
 import com.audiopile.app.importing.ImportWorkflow;
@@ -105,11 +103,5 @@ public final class ImportLibrary implements ImportWorkflow.Library {
             index.reconcile(store);
             return null;
         });
-        if (!(store instanceof CsvCatalogStore)) {
-            metrics.measureIo("catalog_export", () -> {
-                CatalogStores.exportPortable(store, files);
-                return null;
-            });
-        }
     }
 }

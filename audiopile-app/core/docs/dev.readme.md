@@ -11,7 +11,7 @@ Related documents: [project README](../../../README.md) | [core guide](README.md
 | Module | Responsibility | Dependencies |
 |---|---|---|
 | `core` (`com.audiopile.core`) | Import, download, tagging, Store and library logic | Java standard library only; `org.json` is `compileOnly` (the host supplies it); NewPipeExtractor is an `api` dependency |
-| `core-cli` (`com.audiopile.cli`) | Desktop program and reference host adapters (NIO files, JDBC SQLite) | `core`, `org.json`, `sqlite-jdbc` |
+| `core-cli` (`com.audiopile.cli`) | Desktop program and reference host adapters (NIO files, JDBC SQLite for the developer databases) | `core`, `org.json`, `sqlite-jdbc` |
 | `app` | Android application; it does not use `core` yet | Android SDK |
 
 Prerequisites: JDK 17 and Gradle 8.9 (no wrapper). The Android SDK is needed only for `:app` tasks.
@@ -24,7 +24,7 @@ Prerequisites: JDK 17 and Gradle 8.9 (no wrapper). The Android SDK is needed onl
 | `interfaces` | Contracts the host or an engine implements (all prefixed `I`) and `AudioPaths`, the single owner of the `../Music/<folder>/<file>` path form | `model` |
 | `image` | Pure-Java JPEG and PNG decoding, scaling and JPEG encoding behind `CoverArtResizer` (256x256, JPEG quality 85, at most 128 KB) | none |
 | `metadata` | Reading and writing tags in M4A, MP3 and WebM files | `model` |
-| `store` | `CsvPlaylistStore`, `SqlitePlaylistStore`, change tracking, merge, blacklist, portable export and the drive-store refresh | `model`, `interfaces` |
+| `store` | `CsvPlaylistStore` (the only Store; CSV files), `InvalidStoreException`, the blacklist and the CSV column mapping | `model`, `interfaces` |
 | `importing` | `ImportWorkflow` and its three actions, `MultiPlaylistWorkflow`, provider registry, page reader, matching, retry, metrics | `model`, `interfaces`, `store` |
 | `importing.providers.*` | One importer per provider: `amazon`, `apple`, `spotify`, `youtube` | `model`, `interfaces`, `importing` |
 | `downloader` | YouTube search and download through NewPipe, HTTP download, CoverArt download, the M4A repackager | `model`, `interfaces`, `image`, `metadata`, `importing`, `importing.providers.youtube` |
@@ -42,14 +42,14 @@ changes. `checkPlatformNeutral` fails the build on any `android.`, `androidx.`, 
 
 | Input | Step and responsibility | Output |
 |---|---|---|
-| `Host`, `Options`, playlist link | `PlaylistImportJob.run` opens the Store (for SQLite, first reconciling it with the portable playlist files through `DriveStoreRefresh`) and builds the downloader factory, `ImportLibrary` and `ImportWorkflow` | A configured workflow |
+| `Host`, `Options`, playlist link | `PlaylistImportJob.run` opens the CSV Store (invalid CSV fails with `DRIVE_STORE_INVALID`) and builds the downloader factory, `ImportLibrary` and `ImportWorkflow` | A configured workflow |
 | Link | `ImportPlaylistAction`: provider importer reads the playlist; the Store gets the playlist and new Tracks; blacklisted Tracks are removed | `Prepared` stage |
 | `Prepared` stage | `DownloadAudioAction`: Tracks with the same identity are grouped, groups download in bounded parallel batches, each outcome is saved to the Store at once | `Downloaded` stage |
-| `Downloaded` stage | `PublishPlaylistsAction` (runs in a `finally`): writes the M3U document, marks Tracks published, stamps the sync time on full success, exports Store metadata | `ImportWorkflow.Report` |
+| `Downloaded` stage | `PublishPlaylistsAction` (runs in a `finally`): writes the M3U document, marks Tracks published, stamps the sync time on full success, reconciles the audio index with the Store | `ImportWorkflow.Report` |
 
 A concurrent import into the same library root is serialised by one lock per `ILibraryRoot.id()` in
-`PlaylistImportJob`. A failed portable export after a successful run rolls the sync time back; a failure in the run
-itself stays the primary exception and the export failure is attached as suppressed.
+`PlaylistImportJob`. A failed audio-index reconcile after a successful run rolls the sync time back; a failure in the
+run itself stays the primary exception and the reconcile failure is attached as suppressed.
 
 `DownloadRetryHandler` maps `NO_MATCH` and `AUTH_REQUIRED` to `AUDIO_SEARCH` (another search result; for
 `AUTH_REQUIRED` the failed link is excluded) and `ACCESS_DENIED` (HTTP 403) to `NEW_STREAM_LINK`. A 403 is a bad stream
@@ -109,9 +109,9 @@ shown to the user or logged.
   extending `ProviderPlaylistImporter`) and a links class that recognises the URL, register it in
   `PlaylistImportJob.importers`, and add a `Provider` value in `model`. Add a provider test that reads a saved page
   fixture so no network is used.
-- **Add a host.** Implement `ILibraryRoot`, `IStoreDatabases`/`ISqlDatabase`, `IStateStore`, `IBrowserSession` (only
-  if Amazon Music is needed) and, for text files, `ITextFiles`. Follow the `core-cli` adapters.
-- **Add a Store backend.** Implement `IPlaylistStore` and add it to `PlaylistStores.Backend`.
+- **Add a host.** Implement `ILibraryRoot`, `IStoreDatabases`/`ISqlDatabase` (only for the developer databases),
+  `IBrowserSession` (only if Amazon Music is needed) and, for text files, `ITextFiles`. Follow the `core-cli`
+  adapters.
 
 ## Saved names
 
@@ -121,7 +121,6 @@ even though the code says Track and CoverArt. Do not rename them without a data 
 | Kind | Names |
 |---|---|
 | CSV headers | `song_id`, `song_title`, `song_url`, `song_key`, `artwork_url`, `playlist_artwork_url` |
-| SQLite | table `songs` and its columns; database file prefix `catalog-` |
 | Developer databases | `import-staging.sqlite` (tables `staged_job`, `staged_playlist`, `staged_track`) and `performance-stats.sqlite` (tables `job_performance`, `download_timing`); both are disposable and recreated when their schema version (`PRAGMA user_version`) changes |
 | Files | `all_songs.partial.csv`, `amazonmusic.playlists.csv` |
 | Audio tags | `song_id` (custom tag in MP3 and M4A files), `SONG_ID` (WebM) |
@@ -129,9 +128,9 @@ even though the code says Track and CoverArt. Do not rename them without a data 
 
 ## Failure codes
 
-`ImportFailure.Code` values reach the host through `ImportFailure`. The three portable-Store codes are
-`DRIVE_STORE_INVALID` (the portable files cannot be read), `DRIVE_STORE_CHANGED` (they changed outside the app) and
-`DRIVE_STORE_CONFLICT` (they diverged from the device Store).
+`ImportFailure.Code` values reach the host through `ImportFailure`. `DRIVE_STORE_INVALID` means the Store's CSV files
+could not be parsed (the host should ask the user to repair them); the Store is CSV only, so there are no other
+Store codes.
 
 ## Testing
 

@@ -3,11 +3,10 @@ package com.audiopile.core.interfaces;
 import java.io.IOException;
 
 /**
- * Opens the named SQLite database that holds one library's playlist store.
+ * Opens the named SQLite database a host keeps for one of core's side databases (import staging, performance stats).
  *
  * <p>Implemented by each host (the command-line host keeps one file per name in a directory). Names are
- * chosen by core (the {@code catalog-} file prefix is a saved name kept for compatibility with existing
- * databases). {@code open} blocks on file I/O and may be called from any import thread; each call returns an
+ * chosen by core. {@code open} blocks on file I/O and may be called from any import thread; each call returns an
  * independent connection that the caller closes.
  */
 public interface IStoreDatabases {

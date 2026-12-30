@@ -16,7 +16,7 @@ import com.audiopile.core.stats.JobStatus;
 import com.audiopile.core.stats.NoPerformanceRecorder;
 import com.audiopile.core.stats.PerformanceStatsStore;
 import com.audiopile.core.stats.TimingDownloaderFactory;
-import com.audiopile.core.store.PlaylistStores;
+import com.audiopile.core.store.InvalidStoreException;
 import java.io.IOException;
 import java.time.Clock;
 import java.time.Duration;
@@ -146,10 +146,10 @@ public final class MultiPlaylistImportJob {
         } catch (InterruptedException cancelled) {
             status = JobStatus.CANCELLED;
             throw cancelled;
-        } catch (PlaylistStores.PortableStoreConflictException conflict) {
+        } catch (InvalidStoreException invalid) {
             status = JobStatus.FAILED;
-            trace = FailureTrace.of(conflict);
-            throw PlaylistImportJob.driveStoreFailure(conflict);
+            trace = FailureTrace.of(invalid);
+            throw PlaylistImportJob.invalidStoreFailure();
         } catch (Exception | Error failure) {
             status = JobStatus.FAILED;
             trace = FailureTrace.of(failure);

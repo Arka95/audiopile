@@ -686,7 +686,7 @@ public class ImportWorkflowTest {
             published = tracks.stream().filter(track -> StoredTrack.DOWNLOADED.equals(track.status())).toList();
             return "document";
         }
-        public void exportMetadata(IPlaylistStore store) throws IOException {
+        public void reconcileAudioIndex(IPlaylistStore store) throws IOException {
             exports++;
             if (failExport) throw new IOException("Export unavailable");
             List<StoredPlaylist> playlists = store.playlists();

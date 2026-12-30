@@ -98,7 +98,7 @@ public final class PlaylistImportWorker extends Worker {
             setForegroundAsync(foreground()).get();
             PlaylistImportJob.Host host = AndroidImportHost.create(context, preferences.getLibraryRoot(),
                     ((AudiopileApplication) context).getPlaylistRepository());
-            PlaylistImportJob job = new PlaylistImportJob(host, ImportJobOptions.of(preferences.getBackend(),
+            PlaylistImportJob job = new PlaylistImportJob(host, ImportJobOptions.of(
                     preferences.getAudioSettings(), parallelLimit, getInputData().getBoolean("retry_only", false)));
             ICancellation cancellation = () -> {
                 if (isStopped() || Thread.currentThread().isInterrupted()) throw new InterruptedException();
