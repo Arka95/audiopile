@@ -12,7 +12,7 @@ import java.util.*;
 import org.junit.Test;
 
 import static org.junit.Assert.*;
-/** Portable CSV contract: quoting, legacy Python rows, checkpoint recovery and failed writes. */
+/** Portable CSV contract: quoting, legacy rows, checkpoint recovery and failed writes. */
 public class CsvPlaylistStoreTest {
     @Test public void quotedMultilineAndUnicodeFieldsRoundTrip() throws Exception {
         List<String> columns = List.of("song_title", "artist_name");
@@ -22,7 +22,7 @@ public class CsvPlaylistStoreTest {
         assertThrows(IOException.class, () -> CsvCodec.read("song_title,song_title\r\none,two"));
     }
 
-    @Test public void readsPythonAttributionAndRetainsRepeatedOccurrences() throws Exception {
+    @Test public void readsLegacyAttributionAndRetainsRepeatedOccurrences() throws Exception {
         Map<String, String> disk = new HashMap<>();
         disk.put(CsvPlaylistStore.TRACK_FILE,
                 "song_id,song_title,artist_name,playlist_url,playlist_name,playlist_position,duration\r\n"

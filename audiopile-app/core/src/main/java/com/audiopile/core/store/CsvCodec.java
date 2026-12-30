@@ -5,7 +5,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-/** UTF-8 CSV cell codec supporting Python quoting, BOMs, embedded commas and newlines. */
+/** UTF-8 CSV cell codec supporting quoted cells, BOMs, embedded commas and newlines. */
 public final class CsvCodec {
     private CsvCodec() {}
 

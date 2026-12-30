@@ -104,7 +104,7 @@ final class DirectoryLibraryRoot implements ILibraryRoot {
     @Override public void addMissingCoverArt(String audioPath, byte[] coverArt, ICancellation cancellation)
             throws Exception {
         Path audio = audioFile(audioPath);
-        Path staged = Files.createTempFile(audio.getParent(), ".cover-", ".part");
+        Path staged = Files.createTempFile(audio.getParent(), ".cover-art-", ".part");
         try {
             Files.copy(audio, staged, StandardCopyOption.REPLACE_EXISTING);
             cancellation.check();

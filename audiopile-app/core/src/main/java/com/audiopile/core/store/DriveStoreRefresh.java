@@ -9,10 +9,6 @@ public final class DriveStoreRefresh {
         SKIPPED_ACTIVE_IMPORTS, INVALID_DRIVE_STORE, CONFLICTING_STORES
     }
 
-    public interface Refresher {
-        Outcome refresh() throws IOException;
-    }
-
     static final class InvalidDriveStoreException extends IOException {
         InvalidDriveStoreException(IOException cause) {
             super("The playlist store contains invalid CSV data.", cause);

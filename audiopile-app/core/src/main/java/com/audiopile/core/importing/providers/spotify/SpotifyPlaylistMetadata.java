@@ -90,10 +90,10 @@ public final class SpotifyPlaylistMetadata {
                         previous == null ? "" : previous.album(), index + 1, seconds(item.optLong("duration", -1)))
                         .withCoverArt(previous == null ? coverArt(item) : previous.coverArtUrl(), ""));
             }
-            String cover = coverArt(entity);
+            String playlistCoverArt = coverArt(entity);
             return new ProviderPlaylist(preview.source(), preview.name(), tracks,
                     tracks.size() == preview.expectedCount(), preview.expectedCount(),
-                    cover.isBlank() ? preview.coverArtUrl() : cover);
+                    playlistCoverArt.isBlank() ? preview.coverArtUrl() : playlistCoverArt);
         } catch (JSONException exception) {
             throw ImportFailure.sourceFormatChanged("The public Spotify embed data could not be parsed.");
         } catch (IllegalArgumentException exception) {

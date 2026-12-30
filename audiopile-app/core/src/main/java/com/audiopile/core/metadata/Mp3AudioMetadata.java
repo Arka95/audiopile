@@ -15,7 +15,7 @@ import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.LinkedHashMap;
 import java.util.Map;
-/** ID3v2.3 attribution compatible with Python Mutagen's standard and TXXX frames. */
+/** ID3v2.3 attribution compatible with Mutagen's standard and TXXX frames. */
 public final class Mp3AudioMetadata {
     public record Tags(String title, String artist, String album, String trackId, String youtubeUrl) {}
     private static final Tags EMPTY = new Tags("", "", "", "", "");
@@ -25,7 +25,7 @@ public final class Mp3AudioMetadata {
     private Mp3AudioMetadata() {}
 
     /** Replace owned temporary MP3 tags while preserving the original audio bytes.
-     * CSV/Amazon metadata owns title/artist/album and the same two TXXX identifiers as Python.
+     * CSV/Amazon metadata owns title/artist/album and the same two TXXX identifiers as the portable store.
      */
     public static void write(File file, ProviderTrack track, String youtubeUrl) throws IOException {
         ByteArrayOutputStream frames = new ByteArrayOutputStream();
@@ -59,7 +59,7 @@ public final class Mp3AudioMetadata {
         }
     }
 
-    /** Read only bounded text frames from Python/Android ID3v2.3 or ID3v2.4 files.
+    /** Read only bounded text frames from ID3v2.3 or ID3v2.4 files.
      * Cover art and unrelated frames are streamed past without loading media into memory.
      */
     public static Tags read(InputStream source) throws IOException {

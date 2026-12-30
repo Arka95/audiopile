@@ -8,7 +8,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
-/** Java counterpart to Python's ranked audio fallback and version/duration checks. */
+/** Ranks audio search candidates and applies version and duration checks. */
 public final class AudioMatcher {
     private static final Set<String> VERSIONS = Set.of(
             "live", "remix", "cover", "karaoke", "slowed", "reverb", "instrumental");

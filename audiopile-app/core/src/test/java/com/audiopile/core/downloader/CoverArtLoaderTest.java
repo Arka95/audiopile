@@ -13,7 +13,7 @@ import org.junit.After;
 import org.junit.Test;
 
 import static org.junit.Assert.*;
-/** Optional cover transport uses fake HTTP and normalization, without network or Android execution. */
+/** Optional cover art transport uses fake HTTP and normalization, without network or Android execution. */
 public class CoverArtLoaderTest {
     private final List<CoverArtLoader.Cache> caches = new ArrayList<>();
     private CoverArtLoader.Cache cache() {
@@ -25,10 +25,10 @@ public class CoverArtLoaderTest {
     @After public void cleanup() throws Exception {
         for (CoverArtLoader.Cache cache : caches) cache.close();
     }
-    private static final String SONG = "https://images.example/track.jpg";
+    private static final String TRACK_COVER_ART = "https://images.example/track.jpg";
     private static final String PLAYLIST = "https://images.example/playlist.jpg";
     private static final ProviderTrack TRACK = new ProviderTrack(
-            "id", "Song", "Artist", "Album", 1, 1, "", SONG, PLAYLIST);
+            "id", "Song", "Artist", "Album", 1, 1, "", TRACK_COVER_ART, PLAYLIST);
 
     @Test public void keepsRecordingCoverArtAndReusesNormalizedImagesAcrossOccurrences() throws Exception {
         List<String> reads = new ArrayList<>();
@@ -38,7 +38,7 @@ public class CoverArtLoaderTest {
         }, image -> new byte[]{8, 9}, cache(), () -> {})) {
             assertArrayEquals(new byte[]{8, 9}, loader.load(TRACK));
             assertArrayEquals(new byte[]{8, 9}, loader.load(TRACK));
-            assertEquals(List.of(SONG), reads);
+            assertEquals(List.of(TRACK_COVER_ART), reads);
         }
     }
 
@@ -46,13 +46,13 @@ public class CoverArtLoaderTest {
         List<String> reads = new ArrayList<>();
         try (CoverArtLoader loader = new CoverArtLoader(url -> {
             reads.add(url);
-            return response(new byte[]{(byte) (url.equals(SONG) ? 0 : 1)}, 1);
+            return response(new byte[]{(byte) (url.equals(TRACK_COVER_ART) ? 0 : 1)}, 1);
         }, image -> {
             if (image[0] == 0) throw new java.io.IOException("Not an image");
             return new byte[]{7};
         }, cache(), () -> {})) {
             assertArrayEquals(new byte[]{7}, loader.load(TRACK));
-            assertEquals(List.of(SONG, PLAYLIST), reads);
+            assertEquals(List.of(TRACK_COVER_ART, PLAYLIST), reads);
         }
         try (CoverArtLoader loader = new CoverArtLoader(url -> { throw new java.io.IOException(); },
                 image -> image, cache(), () -> {})) {
@@ -109,7 +109,7 @@ public class CoverArtLoaderTest {
             CountDownLatch secondFetch = new CountDownLatch(1);
             HttpAudioDownloader.IConnections connections = url -> {
                 if (reads.incrementAndGet() == 2) secondFetch.countDown();
-                if (url.equals(SONG)) {
+                if (url.equals(TRACK_COVER_ART)) {
                     started.countDown();
                     try { assertTrue(release.await(2, TimeUnit.SECONDS)); }
                     catch (InterruptedException error) { throw new java.io.IOException(error); }
@@ -172,8 +172,8 @@ public class CoverArtLoaderTest {
                 reads.incrementAndGet();
                 throw new java.io.IOException("missing");
             }, image -> image, shared, () -> {})) {
-                assertNull(loader.load(TRACK.withCoverArt(SONG, "")));
-                assertNull(loader.load(TRACK.withCoverArt(SONG, "")));
+                assertNull(loader.load(TRACK.withCoverArt(TRACK_COVER_ART, "")));
+                assertNull(loader.load(TRACK.withCoverArt(TRACK_COVER_ART, "")));
                 assertEquals(1, reads.get());
             }
             shared.close();
