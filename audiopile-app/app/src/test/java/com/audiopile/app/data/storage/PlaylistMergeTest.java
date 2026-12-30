@@ -1,7 +1,7 @@
 package com.audiopile.app.data.storage;
 
-import com.audiopile.app.data.model.PlaylistDocument;
-import com.audiopile.app.data.model.PlaylistEntry;
+import com.audiopile.core.model.PlaylistDocument;
+import com.audiopile.core.model.PlaylistEntry;
 
 import org.junit.Test;
 

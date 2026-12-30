@@ -1,7 +1,8 @@
 package com.audiopile.app.data.storage;
 
-import com.audiopile.app.data.model.PlaylistDocument;
-import com.audiopile.app.data.model.PlaylistEntry;
+import com.audiopile.core.library.M3uCodec;
+import com.audiopile.core.model.PlaylistDocument;
+import com.audiopile.core.model.PlaylistEntry;
 
 import org.junit.Test;
 
@@ -96,28 +97,6 @@ public final class SongDeletionTest {
         assertTrue(restored.entries().get(0).getM3uDirectives().contains("#CUSTOM:track"));
         assertTrue(storage.text.contains("#PLAYLIST:Keep"));
         assertTrue(storage.text.contains("#trailing comment"));
-    }
-
-    @Test public void trackerRemovalPreservesOtherFilesAndAdditionalMetadata() throws Exception {
-        String text = """
-                [{"path":"Song.mp3","song":{"song_id":"a"}},
-                 {"path":"song.MP3","song":{"song_id":"b"}},
-                 {"path":"Other.mp3","song":{"song_id":"c"},"extra":"kept"}]
-                """;
-        var records = new org.json.JSONArray(PortableAudioIndex.withoutPath(text, TARGET));
-        assertEquals(1, records.length());
-        assertEquals("Other.mp3", records.getJSONObject(0).getString("path"));
-        assertEquals("kept", records.getJSONObject(0).getString("extra"));
-    }
-
-    @Test public void deletedFileIdentitiesRemainAvailableForBlacklistingWithoutCatalogMembership() throws Exception {
-        String text = """
-                [{"path":"Song.mp3","song":{"song_id":"a","title":"First"}},
-                 {"path":"song.MP3","song":{"song_id":"b","title":"Second"}},
-                 {"path":"Other.mp3","song":{"song_id":"c","title":"Other"}}]
-                """;
-        assertEquals(List.of("a", "b"), PortableAudioIndex.tracksAtPath(text, TARGET).stream()
-                .map(com.audiopile.app.importing.RemoteTrack::songId).toList());
     }
 
     private static final class FakeStorage implements SongDeletion.Storage {

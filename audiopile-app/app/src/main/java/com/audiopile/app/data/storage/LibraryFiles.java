@@ -8,9 +8,10 @@ import android.provider.DocumentsContract;
 
 import androidx.documentfile.provider.DocumentFile;
 
-import com.audiopile.app.data.catalog.CsvCatalogStore;
-import com.audiopile.app.importing.SongRetryHandler;
-import com.audiopile.app.importing.audio.AudioMetadata;
+import com.audiopile.core.interfaces.ICancellation;
+import com.audiopile.core.interfaces.ITextFiles;
+import com.audiopile.core.library.SafeTextReplacement;
+import com.audiopile.core.metadata.AudioMetadata;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -69,9 +70,14 @@ public final class LibraryFiles {
         return result;
     }
 
-    public CsvCatalogStore.Files csvFiles() throws IOException {
+    /**
+     * Returns the text-file view of the {@code data} folder, creating the folder when it is missing. Reads
+     * treat a missing file as empty text; writes stage a new document and rename it over the old one, so a
+     * reader never sees half a file. Blocking provider I/O: call from worker threads only.
+     */
+    public ITextFiles csvFiles() throws IOException {
         DocumentFile data = directory("data");
-        return new CsvCatalogStore.Files() {
+        return new ITextFiles() {
             @Override public String read(String name) throws IOException {
                 return readText(data, name);
             }
@@ -290,14 +296,14 @@ public final class LibraryFiles {
         return input;
     }
 
-    /** Stage a cover-only edit, keeping the prior recording until the same-name publish succeeds.
+    /** Stage a cover-only edit, keeping the prior Audio until the same-name publish succeeds.
      * Encoded audio, source tags, filename and relative playlist path remain unchanged.
      */
-    public void addMissingArtwork(String path, byte[] artwork, SongRetryHandler.Cancellation stop)
+    public void addMissingCoverArt(String path, byte[] coverArt, ICancellation stop)
             throws IOException, InterruptedException {
         DocumentFile prior = audioDocument(path);
         try (InputStream input = openAudioDocument(prior)) {
-            if (AudioMetadata.readArtwork(input, path).length > 0) return;
+            if (AudioMetadata.readCoverArt(input, path).length > 0) return;
         }
         DocumentFile parent = prior.getParentFile();
         String name = prior.getName();
@@ -317,13 +323,13 @@ public final class LibraryFiles {
                 output.getFD().sync();
             }
             stop.check();
-            AudioMetadata.addMissingArtwork(staged, artwork);
+            AudioMetadata.addMissingCoverArt(staged, coverArt);
             pending = parent.createFile("application/octet-stream", ".artwork-" + UUID.randomUUID() + ".part");
-            if (pending == null) throw new IOException("Unable to stage the song artwork.");
+            if (pending == null) throw new IOException("Unable to stage the cover art.");
             try (InputStream input = new FileInputStream(staged);
                  OutputStream output = resolver.openOutputStream(pending.getUri(), "wt")) {
                 if (output == null || copy(input, output, stop) != staged.length()) {
-                    throw new IOException("Unable to copy the complete song artwork.");
+                    throw new IOException("Unable to copy the complete cover art.");
                 }
                 output.flush();
             }
@@ -336,7 +342,7 @@ public final class LibraryFiles {
             }
             renamed = prior.renameTo(".audiopile-previous-" + name);
             if (!renamed || !pending.renameTo(name)) {
-                throw new IOException("The provider could not safely publish the song artwork.");
+                throw new IOException("The provider could not safely publish the cover art.");
             }
             committed = true;
             prior.delete();
@@ -429,7 +435,7 @@ public final class LibraryFiles {
     }
 
     private SafeTextReplacement<DocumentFile> textReplacement(DocumentFile directory, String mime) {
-        return new SafeTextReplacement<>(new SafeTextReplacement.Files<>() {
+        return new SafeTextReplacement<>(new SafeTextReplacement.IFiles<>() {
             @Override public DocumentFile find(String name) throws IOException { return child(directory, name); }
             @Override public DocumentFile create(String name) { return directory.createFile(mime, name); }
             @Override public String name(DocumentFile file) { return file.getName(); }
@@ -546,7 +552,7 @@ public final class LibraryFiles {
         return total;
     }
 
-    private static long copy(InputStream input, OutputStream output, SongRetryHandler.Cancellation stop)
+    private static long copy(InputStream input, OutputStream output, ICancellation stop)
             throws IOException, InterruptedException {
         byte[] buffer = new byte[32768];
         long total = 0;

@@ -12,10 +12,12 @@ import androidx.annotation.Nullable;
 import androidx.documentfile.provider.DocumentFile;
 
 import com.audiopile.app.data.model.LibraryTrack;
-import com.audiopile.app.data.model.PlaylistDocument;
-import com.audiopile.app.data.model.PlaylistEntry;
+import com.audiopile.core.model.PlaylistDocument;
+import com.audiopile.core.model.PlaylistEntry;
 import com.audiopile.app.data.model.PlaylistSummary;
-import com.audiopile.app.importing.audio.AudioMetadata;
+import com.audiopile.core.library.M3uCodec;
+import com.audiopile.core.library.PlaylistNames;
+import com.audiopile.core.metadata.AudioMetadata;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -157,7 +159,7 @@ public final class PlaylistRepository {
      */
     public synchronized PlaylistDocument renamePlaylist(String documentUri, String requestedName)
             throws StorageException {
-        String name = PlaylistNames.validate(requestedName);
+        String name = PlaylistNameChecks.validate(requestedName);
         try {
             DocumentFile directory = requireChildDirectory("Playlists", false);
             documentUri = recovery.recoverAll(directory).getOrDefault(documentUri, documentUri);
@@ -250,10 +252,10 @@ public final class PlaylistRepository {
     }
 
     /** Create an empty local M3U playlist in the Playlists folder.
-     * The name is validated by PlaylistNames and must not collide with an existing playlist.
+     * The name is validated by {@link PlaylistNameChecks} and must not collide with an existing playlist.
      */
     public synchronized PlaylistSummary createPlaylist(String requestedName) throws StorageException {
-        String name = PlaylistNames.validate(requestedName);
+        String name = PlaylistNameChecks.validate(requestedName);
         return new PlaylistSummary(name, name + ".m3u", writeNewPlaylist(name, List.of()), 0,
                 System.currentTimeMillis());
     }

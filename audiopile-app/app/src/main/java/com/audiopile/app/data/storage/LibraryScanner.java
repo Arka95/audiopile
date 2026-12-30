@@ -8,7 +8,7 @@ import android.media.MediaMetadataRetriever;
 import androidx.documentfile.provider.DocumentFile;
 
 import com.audiopile.app.data.model.LibraryTrack;
-import com.audiopile.app.importing.audio.AudioMetadata;
+import com.audiopile.core.metadata.AudioMetadata;
 
 import java.io.IOException;
 import java.io.InputStream;

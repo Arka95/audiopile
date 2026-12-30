@@ -137,6 +137,66 @@ public final class PortableAudioIndex {
         save();
     }
 
+    /**
+     * Returns the index text with every record for the given audio path removed, leaving other records and their
+     * extra fields intact; used when an Audio is deleted. Paths are compared ignoring letter case and separator style.
+     * Does not read or rewrite any file.
+     *
+     * @throws IOException if the path is not an audio path or unsafe, or the text is not valid index JSON
+     */
+    public static String withoutPath(String text, String audioPath) throws IOException {
+        String path = musicRelative(audioPath, "The deleted Audio is outside Music.");
+        try {
+            JSONArray records = new JSONArray(text);
+            JSONArray retained = new JSONArray();
+            for (int index = 0; index < records.length(); index++) {
+                JSONObject record = records.getJSONObject(index);
+                if (!pathKey(record.getString("path")).equals(pathKey(path))) retained.put(record);
+            }
+            return retained.toString(2);
+        } catch (JSONException exception) {
+            throw new IOException("The download tracker cannot be updated.", exception);
+        }
+    }
+
+    /**
+     * Returns the track identities (ID, title, artist, album only) recorded for the given audio path, so they can be
+     * blacklisted or restored after the record is removed; used when an Audio is deleted. Paths are compared like
+     * in {@link #withoutPath}. Does not read or rewrite any file.
+     *
+     * @throws IOException if the path is not an audio path or unsafe, or the text is not valid index JSON
+     */
+    public static List<ProviderTrack> tracksAtPath(String text, String audioPath) throws IOException {
+        String path = musicRelative(audioPath, "The deleted Audio is outside Music.");
+        List<ProviderTrack> tracks = new ArrayList<>();
+        try {
+            JSONArray records = new JSONArray(text);
+            for (int index = 0; index < records.length(); index++) {
+                JSONObject record = records.getJSONObject(index);
+                if (!pathKey(record.getString("path")).equals(pathKey(path))) continue;
+                JSONObject saved = record.getJSONObject(TRACK_KEY);
+                tracks.add(new ProviderTrack(saved.optString("song_id"), saved.optString("title"),
+                        saved.optString("artist"), saved.optString("album"), 0, -1, ""));
+            }
+            return tracks;
+        } catch (JSONException exception) {
+            throw new IOException("The download tracker cannot be read.", exception);
+        }
+    }
+
+    /** Checks the audio prefix and path safety and returns the Music-relative part; throws with the given message when outside Music. */
+    private static String musicRelative(String audioPath, String outsideMessage) throws IOException {
+        if (!AudioPaths.isAudioPath(audioPath)) throw new IOException(outsideMessage);
+        String path = AudioPaths.stripPrefix(audioPath);
+        validate(path);
+        return path;
+    }
+
+    /** Normalises a path for comparison: forward slashes, trimmed, lower case. */
+    private static String pathKey(String path) {
+        return path.replace('\\', '/').strip().toLowerCase(java.util.Locale.ROOT);
+    }
+
     /** Parses index JSON (an array of {@code path} plus a {@code song} object) into entries keyed by normalised path; later records replace earlier ones for the same path. Throws if the JSON is malformed or a path is unsafe. */
     private void load(String text) throws IOException {
         try {

@@ -1,7 +1,7 @@
 package com.audiopile.app.playback;
 
 import com.audiopile.app.data.model.LibraryTrack;
-import com.audiopile.app.data.model.PlaylistEntry;
+import com.audiopile.core.model.PlaylistEntry;
 
 import org.junit.Test;
 

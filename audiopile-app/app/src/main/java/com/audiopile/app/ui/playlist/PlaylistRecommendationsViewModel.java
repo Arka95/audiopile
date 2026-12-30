@@ -19,8 +19,8 @@ import androidx.work.WorkManager;
 
 import com.audiopile.app.AudiopileApplication;
 import com.audiopile.app.R;
-import com.audiopile.app.data.model.PlaylistDocument;
-import com.audiopile.app.data.model.PlaylistEntry;
+import com.audiopile.core.model.PlaylistDocument;
+import com.audiopile.core.model.PlaylistEntry;
 import com.audiopile.app.data.storage.PlaylistRepository;
 import com.audiopile.app.data.storage.LibraryPreferences;
 import com.audiopile.app.importing.providers.youtube.YouTubeRelatedSongs;

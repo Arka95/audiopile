@@ -13,7 +13,7 @@ import com.audiopile.app.AudiopileApplication;
 import com.audiopile.app.R;
 import com.audiopile.app.data.model.PlaylistSummary;
 import com.audiopile.app.data.storage.LibraryPreferences;
-import com.audiopile.app.data.storage.PlaylistNames;
+import com.audiopile.core.library.PlaylistNames;
 import com.audiopile.app.data.storage.StorageException;
 import com.audiopile.app.jobs.ImportJobs;
 

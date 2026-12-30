@@ -42,7 +42,7 @@ public final class AudiopileApplication extends Application implements androidx.
         };
         remotePlaylistRepository = new RemotePlaylistRepository(stores::open);
         playlistActions = new PlaylistActions(stores, new PlaylistActions.LocalFiles() {
-            @Override public com.audiopile.app.data.model.PlaylistDocument rename(String uri, String name)
+            @Override public com.audiopile.core.model.PlaylistDocument rename(String uri, String name)
                     throws com.audiopile.app.data.storage.StorageException {
                 return playlistRepository.renamePlaylist(uri, name);
             }

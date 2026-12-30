@@ -21,16 +21,18 @@ import androidx.work.WorkerParameters;
 
 import com.audiopile.app.AudiopileApplication;
 import com.audiopile.app.R;
-import com.audiopile.app.data.model.PlaylistDocument;
-import com.audiopile.app.data.storage.ImportLibrary;
+import com.audiopile.core.model.PlaylistDocument;
 import com.audiopile.app.data.storage.LibraryFiles;
+import com.audiopile.app.host.AndroidLibraryRoot;
+import com.audiopile.core.library.ImportLibrary;
+import com.audiopile.core.model.ExistingAudio;
+import com.audiopile.core.model.ProviderTrack;
 import com.audiopile.app.data.storage.LibraryPreferences;
 import com.audiopile.app.data.storage.PlaylistRepository;
 import com.audiopile.app.data.storage.StorageException;
 import com.audiopile.app.importing.ImportIds;
-import com.audiopile.app.importing.ImportWorkflow;
 import com.audiopile.app.importing.ImportFailure;
-import com.audiopile.app.importing.ImportMetrics;
+import com.audiopile.core.importing.ImportMetrics;
 import com.audiopile.app.importing.providers.youtube.YouTubeLinks;
 import com.audiopile.app.importing.PlaylistType;
 import com.audiopile.app.importing.RemoteTrack;
@@ -150,10 +152,12 @@ public final class RecommendedSongWorker extends Worker {
                 setForegroundAsync(foreground(track.title(), percent));
             });
             LibraryFiles files = new LibraryFiles(context, preferences.getLibraryRoot());
-            ImportLibrary library = new ImportLibrary(files, repository, new ImportMetrics(getId().toString()));
+            ImportLibrary library = new ImportLibrary(new AndroidLibraryRoot(files, repository), repository,
+                    new ImportMetrics(getId().toString()));
+            ProviderTrack providerTrack = track.toProvider();
             TemporaryRecommendationAudio.Lease cached = null;
             try {
-                ImportWorkflow.ExistingAudio existing = library.existing(track);
+                ExistingAudio existing = library.existing(providerTrack);
                 if (existing != null) {
                     cancellation.check();
                     repository.addTracks(target.getDocumentUri(), List.of(existing.path()));
@@ -164,7 +168,7 @@ public final class RecommendedSongWorker extends Worker {
                     String sourceUrl = url;
                     cached.publish(audio -> {
                         cancellation.check();
-                        String path = library.save(audio, track, sourceUrl);
+                        String path = library.save(audio, providerTrack, sourceUrl);
                         cancellation.check();
                         repository.addTracks(target.getDocumentUri(), List.of(path));
                     });

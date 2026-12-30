@@ -12,7 +12,7 @@ import com.audiopile.app.AudiopileApplication;
 import com.audiopile.app.R;
 import com.audiopile.app.data.storage.PlaylistActions;
 import com.audiopile.app.data.storage.StorageException;
-import com.audiopile.app.data.model.PlaylistDocument;
+import com.audiopile.core.model.PlaylistDocument;
 import com.audiopile.app.data.storage.LibraryPreferences;
 import com.audiopile.core.model.PlaylistLink;
 

@@ -18,8 +18,8 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.audiopile.app.R;
 import com.audiopile.app.AudiopileApplication;
-import com.audiopile.app.data.model.PlaylistDocument;
-import com.audiopile.app.data.model.PlaylistEntry;
+import com.audiopile.core.model.PlaylistDocument;
+import com.audiopile.core.model.PlaylistEntry;
 import com.audiopile.core.model.Provider;
 import com.audiopile.core.model.StoredPlaylist;
 import com.audiopile.app.data.storage.PlaylistActions;

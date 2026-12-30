@@ -14,9 +14,9 @@ import java.util.UUID;
  *
  * @param <D> the host's file handle type
  */
-final class SafeTextReplacement<D> {
+public final class SafeTextReplacement<D> {
     /** File operations the host provides; all may block, and {@code rename} returns false when the host cannot rename safely. */
-    interface IFiles<D> {
+    public interface IFiles<D> {
         /** Returns the file with this name in the folder, or null if absent. */
         D find(String name) throws IOException;
         /** Creates an empty file with this name (the host may adjust it, see {@link #name}) and returns it, or null on failure. */
@@ -36,14 +36,15 @@ final class SafeTextReplacement<D> {
     private static final String BACKUP = ".audiopile-previous-";
     private final IFiles<D> files;
 
-    SafeTextReplacement(IFiles<D> files) { this.files = files; }
+    /** Creates a replacer that performs its file operations through the host's {@code files}. */
+    public SafeTextReplacement(IFiles<D> files) { this.files = files; }
 
     /**
      * Repairs the state left by an interrupted replacement of {@code name}. If only the backup exists it is
      * renamed back; if the document exists too, the backup is stale and is deleted. A failed rename leaves the
      * backup intact so recovery can be attempted again.
      */
-    void recover(String name) throws IOException {
+    public void recover(String name) throws IOException {
         D previous = files.find(BACKUP + name);
         if (previous == null) return;
         if (files.find(name) == null) {
@@ -62,7 +63,7 @@ final class SafeTextReplacement<D> {
      * @return the handle of the newly published document
      * @throws IOException if staging, verification or a rename fails
      */
-    D write(String name, byte[] bytes) throws IOException {
+    public D write(String name, byte[] bytes) throws IOException {
         recover(name);
         D prior = files.find(name);
         String pendingName = ".pending-" + UUID.randomUUID();

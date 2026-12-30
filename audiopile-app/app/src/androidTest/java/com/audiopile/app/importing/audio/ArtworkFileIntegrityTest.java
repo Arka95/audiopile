@@ -13,6 +13,7 @@ import androidx.test.platform.app.InstrumentationRegistry;
 import com.audiopile.app.data.storage.LibraryFiles;
 import com.audiopile.app.data.storage.LibraryPreferences;
 import com.audiopile.app.importing.RemoteTrack;
+import com.audiopile.core.metadata.AudioMetadata;
 
 import org.junit.After;
 import org.junit.Assume;
@@ -58,7 +59,7 @@ public class ArtworkFileIntegrityTest {
             Files.copy(input, source.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         }
         M4aAudioContainer.prepare(source, AudioFormat.M4A, () -> {});
-        AudioMetadata.write(source, TRACK, "");
+        AudioMetadata.write(source, TRACK.toProvider(), "");
         DocumentFile target = directory.createFile("audio/mp4", "fixture.m4a");
         assertNotNull(target);
         try (InputStream input = Files.newInputStream(source.toPath());
@@ -86,7 +87,7 @@ public class ArtworkFileIntegrityTest {
     @Test(timeout = 30_000) public void coverBackfillPreservesSamplesTagsSeekingAndTheSamePortablePath() throws Exception {
         byte[] samples = AudioContainerIntegrityTest.encodedSamples(source);
         byte[] cover = cover();
-        files.addMissingArtwork(path, cover, () -> {});
+        files.addMissingCoverArt(path, cover, () -> {});
         DocumentFile updated = directory.findFile("fixture.m4a");
         assertNotNull(updated);
         MediaMetadataRetriever reader = new MediaMetadataRetriever();
@@ -112,7 +113,7 @@ public class ArtworkFileIntegrityTest {
                     AudioMetadata.read(input, path));
         }
         byte[] before = Files.readAllBytes(published.toPath());
-        files.addMissingArtwork(path, new byte[]{1, 2, 3}, () -> {});
+        files.addMissingCoverArt(path, new byte[]{1, 2, 3}, () -> {});
         readPublished();
         assertArrayEquals("An existing cover must prevent any rewrite.", before, Files.readAllBytes(published.toPath()));
         assertEquals(1, directory.listFiles().length);
@@ -120,7 +121,7 @@ public class ArtworkFileIntegrityTest {
 
     @Test(timeout = 30_000) public void cancelledBackfillLeavesTheOriginalFixtureAndNoPublishedPartial() throws Exception {
         byte[] before = Files.readAllBytes(source.toPath());
-        assertThrows(InterruptedException.class, () -> files.addMissingArtwork(path, cover(), () -> {
+        assertThrows(InterruptedException.class, () -> files.addMissingCoverArt(path, cover(), () -> {
             throw new InterruptedException();
         }));
         readPublished();

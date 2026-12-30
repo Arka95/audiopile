@@ -3,7 +3,7 @@ package com.audiopile.app.data.storage;
 import com.audiopile.core.interfaces.IPlaylistStore;
 import com.audiopile.core.model.PlaylistLink;
 import com.audiopile.core.model.StoredPlaylist;
-import com.audiopile.app.data.model.PlaylistDocument;
+import com.audiopile.core.model.PlaylistDocument;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -112,7 +112,7 @@ public final class PlaylistActions {
      */
     public synchronized PlaylistDocument rename(Target target, String requestedName) throws StorageException {
         if (target.remote()) throw new StorageException("Only local playlists can be renamed.");
-        String name = PlaylistNames.validate(requestedName);
+        String name = PlaylistNameChecks.validate(requestedName);
         if (!libraryLock.tryLock()) throw busy();
         try {
             if (!jobs.activeSources().isEmpty()) throw busy();

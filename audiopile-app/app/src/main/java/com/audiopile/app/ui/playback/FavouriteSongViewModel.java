@@ -48,7 +48,7 @@ public final class FavouriteSongViewModel extends AndroidViewModel {
         executor.execute(() -> {
             try {
                 boolean favourite = application().getLibraryAccess().run(root, () -> repository().containsTrack(
-                        com.audiopile.app.data.storage.PlaylistNames.FAVOURITES, path));
+                        com.audiopile.core.library.PlaylistNames.FAVOURITES, path));
                 mainExecutor.execute(() -> {
                     if (requests.complete(request)) state.setValue(new State(root, path, favourite));
                 });

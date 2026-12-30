@@ -1,6 +1,6 @@
 package com.audiopile.app.recommendations;
 
-import com.audiopile.app.data.model.PlaylistDocument;
+import com.audiopile.core.model.PlaylistDocument;
 import com.audiopile.app.data.model.PlaylistSummary;
 
 import java.util.List;

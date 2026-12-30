@@ -12,7 +12,7 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
 
 import com.audiopile.app.R;
-import com.audiopile.app.data.model.PlaylistEntry;
+import com.audiopile.core.model.PlaylistEntry;
 import com.audiopile.app.recommendations.OnlineSong;
 import com.audiopile.app.databinding.ItemRecommendationsFooterBinding;
 import com.audiopile.app.databinding.ItemSongBinding;
