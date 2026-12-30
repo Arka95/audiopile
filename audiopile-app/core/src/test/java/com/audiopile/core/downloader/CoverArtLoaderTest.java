@@ -30,7 +30,7 @@ public class CoverArtLoaderTest {
     private static final ProviderTrack TRACK = new ProviderTrack(
             "id", "Song", "Artist", "Album", 1, 1, "", TRACK_COVER_ART, PLAYLIST);
 
-    @Test public void keepsRecordingCoverArtAndReusesNormalizedImagesAcrossOccurrences() throws Exception {
+    @Test public void keepsAudioCoverArtAndReusesNormalizedImagesAcrossOccurrences() throws Exception {
         List<String> reads = new ArrayList<>();
         try (CoverArtLoader loader = new CoverArtLoader(url -> {
             reads.add(url);

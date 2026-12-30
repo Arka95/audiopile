@@ -8,7 +8,8 @@ import com.audiopile.core.interfaces.IPlaylistStore;
 import com.audiopile.core.interfaces.IProgressListener;
 import com.audiopile.core.model.PlaylistLink;
 import com.audiopile.core.model.ProviderTrack;
-import java.util.function.IntConsumer;
+import java.io.File;
+import java.util.Set;
 /** Composes one typed provider-independent action chain with mandatory recovery publication. */
 public final class ImportWorkflow {
     public record Report(
@@ -29,10 +30,24 @@ public final class ImportWorkflow {
     public ImportWorkflow(IPlaylistStore store, IPlaylistImporter importer, IAudioDownloader downloader,
             IImportLibrary library, DownloadRetryHandler retry, ICancellation cancellation,
             IProgressListener listener, ImportMetrics metrics) {
-        this(store, importer, new IAudioDownloaderFactory() {
-            @Override public IAudioDownloader open(ProviderTrack track, IntConsumer percent) { return downloader; }
-            @Override public boolean ownsChildren() { return false; }
-        }, 1, library, retry, cancellation, listener, metrics);
+        this(store, importer, (track, percent) -> new SharedDownloader(downloader),
+                1, library, retry, cancellation, listener, metrics);
+    }
+
+    /** A view of a caller-owned downloader whose {@code close()} leaves the real downloader open. */
+    private record SharedDownloader(IAudioDownloader delegate) implements IAudioDownloader {
+        @Override public String search(ProviderTrack track, int variant, Set<String> excluded) throws Exception {
+            return delegate.search(track, variant, excluded);
+        }
+        @Override public File download(ProviderTrack track, String url, boolean fresh) throws Exception {
+            return delegate.download(track, url, fresh);
+        }
+        @Override public boolean quarantineInvalidSource() throws Exception {
+            return delegate.quarantineInvalidSource();
+        }
+        @Override public boolean coverArtEnabled() { return delegate.coverArtEnabled(); }
+        @Override public byte[] coverArt(ProviderTrack track) throws Exception { return delegate.coverArt(track); }
+        @Override public void close() {}
     }
 
     public ImportWorkflow(IPlaylistStore store, IPlaylistImporter importer, IAudioDownloaderFactory downloaders,

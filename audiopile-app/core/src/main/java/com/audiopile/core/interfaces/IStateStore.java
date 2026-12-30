@@ -3,7 +3,7 @@ package com.audiopile.core.interfaces;
 import java.io.IOException;
 import java.util.Set;
 
-/** Small durable key-value storage private to the application, for example Android shared preferences. */
+/** Small durable key-value storage private to the application, provided by the host. */
 public interface IStateStore {
     /** Returns the saved text, or {@code null} when the key is absent. */
     String string(String key);

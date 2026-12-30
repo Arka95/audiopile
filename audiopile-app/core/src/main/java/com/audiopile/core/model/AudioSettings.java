@@ -2,7 +2,7 @@ package com.audiopile.core.model;
 
 import java.util.List;
 import java.util.Objects;
-/** Immutable per-job audio and optional cover art preferences, independent of Android storage. */
+/** Immutable per-job audio and optional cover art preferences, independent of host storage. */
 public record AudioSettings(AudioFormat format, int bitrateKbps, boolean downloadCoverArt) {
     public static final List<Integer> BITRATES = List.of(96, 128, 160, 192, 256, 320);
     public static final int DEFAULT_BITRATE = 192;

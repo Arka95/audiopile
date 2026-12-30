@@ -100,7 +100,7 @@ final class CoverArtLoader implements AutoCloseable {
     }
 
     /** Fetch only cover art references already supplied by playlist metadata.
-     * Prefer the recording's image and fall back to the playlist cover when it is unavailable.
+     * Prefer the audio's image and fall back to the playlist cover when it is unavailable.
      */
     byte[] load(ProviderTrack track) throws InterruptedException {
         check();

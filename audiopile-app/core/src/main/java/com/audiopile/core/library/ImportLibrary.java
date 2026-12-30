@@ -2,6 +2,7 @@ package com.audiopile.core.library;
 
 import com.audiopile.core.importing.ImportMetrics;
 import com.audiopile.core.importing.PlaylistPublication;
+import com.audiopile.core.interfaces.AudioPaths;
 import com.audiopile.core.interfaces.ICancellation;
 import com.audiopile.core.interfaces.IAudioDownloader;
 import com.audiopile.core.interfaces.IImportLibrary;
@@ -46,8 +47,7 @@ public final class ImportLibrary implements IImportLibrary {
 
     @Override public synchronized ExistingAudio existing(ProviderTrack track) throws IOException {
         PortableAudioIndex.Cached cached = index.find(track);
-        return cached == null ? null : new ExistingAudio(
-                cached.youtubeUrl(), "../" + ILibraryRoot.MUSIC + "/" + cached.path());
+        return cached == null ? null : new ExistingAudio(cached.youtubeUrl(), AudioPaths.of(cached.path()));
     }
 
     @Override public synchronized String save(File file, ProviderTrack track, String url) throws IOException {
@@ -105,8 +105,13 @@ public final class ImportLibrary implements IImportLibrary {
     }
 
     @Override public void exportMetadata(IPlaylistStore store) throws IOException {
+        // The index is guarded by this library's monitor; the shared playlist lock orders the export with other jobs.
         metrics.measureIo("tracker_reconcile", () -> {
-            index.reconcile(store);
+            synchronized (playlistLock) {
+                synchronized (this) {
+                    index.reconcile(store);
+                }
+            }
             return null;
         });
         if (!store.writesPortableFiles()) {

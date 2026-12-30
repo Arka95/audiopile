@@ -268,6 +268,20 @@ public class ImportWorkflowTest {
         }
     }
 
+    @Test public void exportFailureIsSuppressedWhenPublicationAlreadyFailed() throws Exception {
+        try (IPlaylistStore store = new CsvPlaylistStore(new MemoryFiles())) {
+            FakeLibrary library = new FakeLibrary();
+            library.failPublication = true;
+            library.failExport = true;
+            IOException failure = assertThrows(IOException.class, () -> workflow(store, library,
+                    new FakeDownloader(), List.of(FIRST), () -> {}).run(URL, false));
+            assertEquals("Provider unavailable", failure.getMessage());
+            assertEquals(1, failure.getSuppressed().length);
+            assertEquals("Export unavailable", failure.getSuppressed()[0].getMessage());
+            assertEquals(1, library.exports);
+        }
+    }
+
     @Test public void retryRecoversAnExistingFileWithoutPublishingAnotherPlaylist() throws Exception {
         try (IPlaylistStore store = new CsvPlaylistStore(new MemoryFiles())) {
             FakeLibrary library = new FakeLibrary();

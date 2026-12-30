@@ -62,7 +62,7 @@ public final class ImportMetrics {
 
     public String runId() { return runId; }
     public long wallMillis() { return (System.nanoTime() - started) / 1000000; }
-    public Map<String, Long> spans() {
+    Map<String, Long> spans() {
         Map<String, Long> result = new LinkedHashMap<>();
         snapshot().stages().forEach((name, stage) -> result.put(name, stage.totalMillis()));
         return Map.copyOf(result);

@@ -15,7 +15,7 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
 import static org.junit.Assert.*;
-/** Synthetic container fixtures verify tagging without media codecs, processes or real recordings. */
+/** Synthetic container fixtures verify tagging without media codecs, processes or real audio. */
 public class AudioMetadataTest {
     @Rule public TemporaryFolder temp = new TemporaryFolder();
     static final ProviderTrack TRACK = new ProviderTrack("youtube:616263", "Example", "Artist", "Album", 1, 200, "");

@@ -13,7 +13,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-/** Dispatches typed requests to injected importers; contains no Android or concrete-provider wiring. */
+/** Dispatches typed requests to injected importers; contains no host or concrete-provider wiring. */
 public final class PlaylistImporterRegistry implements IPlaylistImporter {
     private static final Pattern URL = Pattern.compile("https://[^\\s<>\"']+", Pattern.CASE_INSENSITIVE);
     private final Map<Provider, ProviderPlaylistImporter> importers;

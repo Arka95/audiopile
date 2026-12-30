@@ -1,5 +1,6 @@
 package com.audiopile.cli;
 
+import com.audiopile.core.interfaces.AudioPaths;
 import com.audiopile.core.interfaces.ICancellation;
 import com.audiopile.core.interfaces.ILibraryRoot;
 import com.audiopile.core.interfaces.ITextFiles;
@@ -21,7 +22,6 @@ import java.util.stream.Stream;
 
 /** A {@link ILibraryRoot} backed by an ordinary directory containing Music, Playlists and data folders. */
 final class DirectoryLibraryRoot implements ILibraryRoot {
-    private static final String AUDIO_PREFIX = "../" + MUSIC + "/";
     private static final String PLAYLIST_PREFIX = "../" + PLAYLISTS + "/";
 
     private final Path root;
@@ -78,7 +78,7 @@ final class DirectoryLibraryRoot implements ILibraryRoot {
         } finally {
             Files.deleteIfExists(staged);
         }
-        return AUDIO_PREFIX + name;
+        return AudioPaths.of(name);
     }
 
     @Override public InputStream openAudio(String audioPath) throws IOException {
@@ -95,7 +95,7 @@ final class DirectoryLibraryRoot implements ILibraryRoot {
                         || !name.toLowerCase(Locale.ROOT).matches(".*\\.(mp3|m4a|webm)")) {
                     continue;
                 }
-                paths.add(AUDIO_PREFIX + music.relativize(file).toString().replace('\\', '/'));
+                paths.add(AudioPaths.of(music.relativize(file).toString().replace('\\', '/')));
             }
         }
         return paths;
@@ -147,11 +147,11 @@ final class DirectoryLibraryRoot implements ILibraryRoot {
 
     private Path audioFile(String audioPath) throws IOException {
         String normalized = audioPath.replace('\\', '/');
-        if (!normalized.regionMatches(true, 0, AUDIO_PREFIX, 0, AUDIO_PREFIX.length())) {
+        if (!AudioPaths.isAudioPath(normalized)) {
             throw new IOException("The audio file must be inside the library Music folder.");
         }
         Path music = directory(MUSIC);
-        Path file = music.resolve(normalized.substring(AUDIO_PREFIX.length())).normalize();
+        Path file = music.resolve(AudioPaths.stripPrefix(normalized)).normalize();
         if (!file.startsWith(music) || !Files.isRegularFile(file)) {
             throw new IOException("The audio file is unavailable.");
         }

@@ -20,7 +20,7 @@ public record ProviderTrack(
         playlistCoverArtUrl = playlistCoverArtUrl == null ? "" : playlistCoverArtUrl;
     }
 
-    /** Retain cover art references alongside this recording's existing identity and attribution.
+    /** Retain cover art references alongside this track's existing identity and attribution.
      * Source cover art and the playlist fallback remain distinct until image retrieval.
      */
     public ProviderTrack withCoverArt(String coverArt, String fallback) {
