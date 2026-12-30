@@ -12,7 +12,7 @@ final class FavouriteRequestTracker {
     private boolean requested;
     private long retryAfter;
 
-    /** Select a song and invalidate earlier requests when its path or library changes. */
+    /** Select a track and invalidate earlier requests when its path or library changes. */
     boolean select(String root, String path) {
         Selection next = path == null ? null : new Selection(root, path);
         if (Objects.equals(selection, next)) return false;
@@ -30,13 +30,13 @@ final class FavouriteRequestTracker {
         return new Request(selection, ++generation);
     }
 
-    /** Supersede an earlier lookup before publishing a toggle result for the selected song. */
+    /** Supersede an earlier lookup before publishing a toggle result for the selected track. */
     Request beginToggle(String root, String path) {
         if (selection == null || !selection.equals(new Selection(root, path)) || !requested) return null;
         return new Request(selection, ++generation);
     }
 
-    /** Allow an immediate lookup after another screen changes this selected song's membership. */
+    /** Allow an immediate lookup after another screen changes this selected track's membership. */
     boolean refresh(String root, String path) {
         if (selection == null || !selection.equals(new Selection(root, path))) return false;
         generation++;

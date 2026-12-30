@@ -114,8 +114,8 @@ public final class RecommendationSnapshots {
         }
     }
 
-    /** Remove a successfully published recording from every saved playlist in its library, even off-screen. */
-    public void added(String root, OnlineSong song) throws IOException {
+    /** Remove a successfully published track from every saved playlist in its library, even off-screen. */
+    public void added(String root, OnlineTrack track) throws IOException {
         synchronized (LOCK) {
             File[] files = new File(directory, StableIds.hash(root)).listFiles(
                     (parent, name) -> name.endsWith(".json"));
@@ -124,9 +124,9 @@ public final class RecommendationSnapshots {
             for (File file : files) {
                 try {
                     Snapshot saved = read(file);
-                    var batches = new RecommendationBatches(saved.batches().songCount());
+                    var batches = new RecommendationBatches(saved.batches().trackCount());
                     batches.restore(saved.batches());
-                    batches.dismiss(song);
+                    batches.dismiss(track);
                     write(file, new Snapshot(batches.save(), saved.round(), saved.partial(),
                             saved.successful()));
                 } catch (IOException unavailable) { failure = unavailable; }
@@ -145,9 +145,9 @@ public final class RecommendationSnapshots {
         Set<String> seen = new LinkedHashSet<>(previous.batches().seen());
         seen.addAll(incoming.batches().seen());
         Snapshot latest = incoming.revision() > previous.revision() ? incoming : previous;
-        var batches = new RecommendationBatches(latest.batches().songCount());
+        var batches = new RecommendationBatches(latest.batches().trackCount());
         batches.restore(new RecommendationBatches.Saved(latest.batches().visible(), latest.batches().ranked(),
-                List.copyOf(seen), List.copyOf(dismissed), latest.batches().songCount()));
+                List.copyOf(seen), List.copyOf(dismissed), latest.batches().trackCount()));
         batches.update(batches.pool());
         return new Snapshot(batches.save(), latest.round(), latest.partial(), latest.successful(), latest.revision());
     }
@@ -168,8 +168,8 @@ public final class RecommendationSnapshots {
             if (json.getInt("version") != 1) throw new IOException("Unsupported recommendation snapshot.");
             int count = json.optInt("count", RecommendationSettings.MAX_COUNT);
             var batches = new RecommendationBatches(count);
-            batches.restore(new RecommendationBatches.Saved(songs(json.getJSONArray("visible"), 8),
-                    songs(json.getJSONArray("ranked"), 256), strings(json.getJSONArray("seen")),
+            batches.restore(new RecommendationBatches.Saved(tracks(json.getJSONArray("visible"), 8),
+                    tracks(json.getJSONArray("ranked"), 256), strings(json.getJSONArray("seen")),
                     strings(json.getJSONArray("dismissed")), count));
             long revision = json.getLong("revision");
             REVISION.accumulateAndGet(revision, Math::max);
@@ -185,10 +185,10 @@ public final class RecommendationSnapshots {
         try {
             JSONObject json = new JSONObject().put("version", 1).put("round", saved.round())
                     .put("revision", saved.revision())
-                    .put("count", saved.batches().songCount())
+                    .put("count", saved.batches().trackCount())
                     .put("partial", saved.partial()).put("successful", saved.successful())
-                    .put("visible", songs(saved.batches().visible()))
-                    .put("ranked", songs(saved.batches().ranked()))
+                    .put("visible", tracks(saved.batches().visible()))
+                    .put("ranked", tracks(saved.batches().ranked()))
                     .put("seen", new JSONArray(saved.batches().seen()))
                     .put("dismissed", new JSONArray(saved.batches().dismissed()));
             byte[] bytes = json.toString().getBytes(StandardCharsets.UTF_8);
@@ -210,25 +210,25 @@ public final class RecommendationSnapshots {
         } catch (JSONException invalid) { throw new IOException("Invalid recommendation metadata.", invalid); }
     }
 
-    private static JSONArray songs(List<OnlineSong> songs) throws JSONException {
+    private static JSONArray tracks(List<OnlineTrack> tracks) throws JSONException {
         JSONArray result = new JSONArray();
-        for (OnlineSong song : songs) {
-            result.put(new JSONObject().put("url", YouTubeLinks.canonicalVideo(song.url()))
-                    .put("title", song.title()).put("artist", song.artist()).put("duration", song.durationSeconds())
-                    .put("musicPresentation", song.musicPresentation()));
+        for (OnlineTrack track : tracks) {
+            result.put(new JSONObject().put("url", YouTubeLinks.canonicalVideo(track.url()))
+                    .put("title", track.title()).put("artist", track.artist()).put("duration", track.durationSeconds())
+                    .put("musicPresentation", track.musicPresentation()));
         }
         return result;
     }
 
-    private static List<OnlineSong> songs(JSONArray array, int limit) throws JSONException {
-        List<OnlineSong> result = new ArrayList<>();
+    private static List<OnlineTrack> tracks(JSONArray array, int limit) throws JSONException {
+        List<OnlineTrack> result = new ArrayList<>();
         for (int i = 0; i < Math.min(array.length(), limit); i++) {
-            JSONObject song = array.getJSONObject(i);
-            String title = song.getString("title");
-            String artist = song.getString("artist");
+            JSONObject track = array.getJSONObject(i);
+            String title = track.getString("title");
+            String artist = track.getString("artist");
             if (title.length() > 1024 || artist.length() > 1024) throw new JSONException("Invalid metadata length.");
-            result.add(new OnlineSong(YouTubeLinks.canonicalVideo(song.getString("url")),
-                    title, artist, song.getLong("duration"), song.optBoolean("musicPresentation", false)));
+            result.add(new OnlineTrack(YouTubeLinks.canonicalVideo(track.getString("url")),
+                    title, artist, track.getLong("duration"), track.optBoolean("musicPresentation", false)));
         }
         return result;
     }

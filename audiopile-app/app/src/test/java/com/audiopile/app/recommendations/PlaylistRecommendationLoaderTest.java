@@ -28,16 +28,16 @@ public class PlaylistRecommendationLoaderTest {
         return new PlaylistEntry(title + ".mp3", title, "Artist", 200);
     }
 
-    private static OnlineSong song(String title) {
-        return new OnlineSong("https://www.youtube.com/watch?v=AAAAAAAAAAA", title, "Other", 200);
+    private static OnlineTrack track(String title) {
+        return new OnlineTrack("https://www.youtube.com/watch?v=AAAAAAAAAAA", title, "Other", 200);
     }
 
-    private IRelatedSongsSource source() {
-        return new IRelatedSongsSource() {
-            public List<OnlineSong> related(String query) throws Exception {
+    private IRelatedTracksSource source() {
+        return new IRelatedTracksSource() {
+            public List<OnlineTrack> related(String query) throws Exception {
                 calls.incrementAndGet();
                 if (offline && query.endsWith("Bad")) throw new IOException("offline");
-                return List.of(song(query.endsWith("Good") ? "Good result" : "Bad result"));
+                return List.of(track(query.endsWith("Good") ? "Good result" : "Bad result"));
             }
             public String previewStream(String url) { throw new AssertionError("Unexpected preview"); }
         };
@@ -53,7 +53,7 @@ public class PlaylistRecommendationLoaderTest {
         offline = true;
         var partial = loader.load(entries, 0, Set.of());
         assertTrue(partial.partial());
-        assertEquals(1, partial.songs().size());
+        assertEquals(1, partial.tracks().size());
         offline = false;
         assertFalse(loader.load(entries, 0, Set.of()).partial());
         assertEquals(3, calls.get());
@@ -64,9 +64,9 @@ public class PlaylistRecommendationLoaderTest {
     @Test public void libraryIsRecheckedForCachedSeedsAndFailureIsClosed() throws Exception {
         var loader = new PlaylistRecommendationLoader(source(), () -> owned, network);
         var entries = List.of(seed("Good"));
-        assertEquals(1, loader.load(entries, 0, Set.of()).songs().size());
+        assertEquals(1, loader.load(entries, 0, Set.of()).tracks().size());
         owned = List.of(new LibraryTrack("audio", "Good result", "audio", "Good result", "Other", 1, 1));
-        assertTrue(loader.load(entries, 0, Set.of()).songs().isEmpty());
+        assertTrue(loader.load(entries, 0, Set.of()).tracks().isEmpty());
         assertEquals(1, calls.get());
         var unreadable = new PlaylistRecommendationLoader(source(), () -> {
             throw new IOException("Library unavailable");
@@ -79,11 +79,11 @@ public class PlaylistRecommendationLoaderTest {
         var loader = new PlaylistRecommendationLoader(source(), () -> owned, network);
         loader.load(List.of(seed("Good")), 0, Set.of());
         var result = loader.load(List.of(seed("Bad")), 0, Set.of());
-        assertEquals(List.of("Bad result"), result.songs().stream().map(OnlineSong::title).toList());
+        assertEquals(List.of("Bad result"), result.tracks().stream().map(OnlineTrack::title).toList());
         var empty = new PlaylistRecommendationLoader(source(), () -> {
             throw new AssertionError("Empty playlist must not scan");
         }, network);
-        assertTrue(empty.load(List.of(), 0, Set.of()).songs().isEmpty());
+        assertTrue(empty.load(List.of(), 0, Set.of()).tracks().isEmpty());
     }
 
     @Test public void completeProviderFailureIsRetryableOnTheSameLoader() throws Exception {
@@ -91,18 +91,18 @@ public class PlaylistRecommendationLoaderTest {
         offline = true;
         assertThrows(Exception.class, () -> loader.load(List.of(seed("Bad")), 0, Set.of()));
         offline = false;
-        assertEquals(1, loader.load(List.of(seed("Bad")), 0, Set.of()).songs().size());
+        assertEquals(1, loader.load(List.of(seed("Bad")), 0, Set.of()).tracks().size());
     }
 
     @Test public void sixSeedsUseOnlyThreeConcurrentRequests() throws Exception {
         CountDownLatch started = new CountDownLatch(3);
         CountDownLatch release = new CountDownLatch(1);
         AtomicInteger active = new AtomicInteger();
-        IRelatedSongsSource blocked = new IRelatedSongsSource() {
-            public List<OnlineSong> related(String query) throws Exception {
+        IRelatedTracksSource blocked = new IRelatedTracksSource() {
+            public List<OnlineTrack> related(String query) throws Exception {
                 active.incrementAndGet();
                 started.countDown();
-                try { release.await(); return List.of(song(query)); }
+                try { release.await(); return List.of(track(query)); }
                 finally { active.decrementAndGet(); }
             }
             public String previewStream(String url) { throw new AssertionError("Unexpected preview"); }
@@ -115,7 +115,7 @@ public class PlaylistRecommendationLoaderTest {
             assertTrue(started.await(5, TimeUnit.SECONDS));
             assertEquals(3, active.get());
             release.countDown();
-            assertFalse(request.get(5, TimeUnit.SECONDS).songs().isEmpty());
+            assertFalse(request.get(5, TimeUnit.SECONDS).tracks().isEmpty());
         } finally {
             release.countDown();
             owner.shutdownNow();

@@ -35,8 +35,8 @@ public class RemotePlaylistRepositoryTest {
         List<PlaylistSummary> summaries = repository(disk).loadPlaylistSummaries();
         assertEquals(2, summaries.size());
         assertTrue(summaries.get(0).isRemote());
-        assertEquals(2, summaries.get(0).getSongCount());
-        assertEquals(0, summaries.get(1).getSongCount());
+        assertEquals(2, summaries.get(0).getTrackCount());
+        assertEquals(0, summaries.get(1).getTrackCount());
         assertEquals(Provider.APPLE, summaries.get(0).getRemotePlaylist().type());
         assertNotEquals(summaries.get(0).getIdentity(), summaries.get(1).getIdentity());
         assertEquals("", summaries.get(0).getDocumentUri());
@@ -50,11 +50,11 @@ public class RemotePlaylistRepositoryTest {
             store.putTrack(track("first", 1).completed("video", "../Music/song.mp3"));
             store.putTrack(track("second", 2));
         }
-        List<PlaylistEntry> songs = repository(disk).loadPlaylist(APPLE).getEntries();
-        assertEquals(List.of("first", "second", "third"), songs.stream().map(PlaylistEntry::getImportKey).toList());
-        assertEquals("../Music/song.mp3", songs.get(0).getPath());
-        assertEquals("", songs.get(1).getPath());
-        assertEquals("Artist", songs.get(2).getArtist());
+        List<PlaylistEntry> tracks = repository(disk).loadPlaylist(APPLE).getEntries();
+        assertEquals(List.of("first", "second", "third"), tracks.stream().map(PlaylistEntry::getImportKey).toList());
+        assertEquals("../Music/song.mp3", tracks.get(0).getPath());
+        assertEquals("", tracks.get(1).getPath());
+        assertEquals("Artist", tracks.get(2).getArtist());
     }
 
     @Test public void missingPlaylistAndUnreadableStoreProduceStorageErrors() {

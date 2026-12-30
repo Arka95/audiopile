@@ -23,6 +23,6 @@ public final class PlaylistRows {
         }
         binding.name.setText(playlist.getName());
         binding.details.setText(binding.getRoot().getResources().getQuantityString(
-                com.audiopile.app.R.plurals.songs, playlist.getSongCount(), playlist.getSongCount()));
+                com.audiopile.app.R.plurals.tracks, playlist.getTrackCount(), playlist.getTrackCount()));
     }
 }

@@ -106,19 +106,19 @@ final class PlaybackQueueDialog extends BottomSheetDialog implements Player.List
             holder.view.artist.setText(item.mediaMetadata.artist);
             var currentItem = player.getCurrentMediaItem();
             boolean current = currentItem != null && item.mediaId.equals(currentItem.mediaId);
-            holder.view.selectSong.setSelected(current);
+            holder.view.selectTrack.setSelected(current);
             holder.view.title.setTextColor(MaterialColors.getColor(holder.itemView, current
                     ? com.google.android.material.R.attr.colorPrimary
                     : com.google.android.material.R.attr.colorOnSurface));
-            holder.view.selectSong.setOnClickListener(ignored -> {
+            holder.view.selectTrack.setOnClickListener(ignored -> {
                 int index = mediaIndex(item.mediaId);
                 if (index < 0) return;
-                com.audiopile.app.ui.common.TapFeedback.click(holder.view.selectSong);
+                com.audiopile.app.ui.common.TapFeedback.click(holder.view.selectTrack);
                 player.seekToDefaultPosition(index);
                 player.prepare();
                 player.play();
             });
-            ViewCompat.replaceAccessibilityAction(holder.view.selectSong, AccessibilityActionCompat.ACTION_DISMISS,
+            ViewCompat.replaceAccessibilityAction(holder.view.selectTrack, AccessibilityActionCompat.ACTION_DISMISS,
                     getContext().getString(R.string.remove_from_queue), (view, arguments) -> {
                         int index = mediaIndex(item.mediaId);
                         if (index >= 0) player.removeMediaItem(index);
@@ -131,7 +131,7 @@ final class PlaybackQueueDialog extends BottomSheetDialog implements Player.List
         @Override public int getItemCount() { return items.size(); }
 
         /** Move the displayed occurrence and its matching live media item together.
-         * Stable media IDs keep duplicate songs and concurrent queue changes unambiguous.
+         * Stable media IDs keep duplicate tracks and concurrent queue changes unambiguous.
          */
         private boolean move(int from, int to) {
             if (player.getShuffleModeEnabled() || !valid(from) || !valid(to) || from == to) return false;
@@ -164,11 +164,11 @@ final class PlaybackQueueDialog extends BottomSheetDialog implements Player.List
     }
 
     private void bindAccessibleMove(QueueHolder holder, String identity, int action, int label, int delta) {
-        ViewCompat.removeAccessibilityAction(holder.view.selectSong, action);
+        ViewCompat.removeAccessibilityAction(holder.view.selectTrack, action);
         int index = mediaIndex(identity);
         if (player.getShuffleModeEnabled() || index < 0 || index + delta < 0
                 || index + delta >= player.getMediaItemCount()) return;
-        ViewCompat.replaceAccessibilityAction(holder.view.selectSong,
+        ViewCompat.replaceAccessibilityAction(holder.view.selectTrack,
                 new AccessibilityActionCompat(action, getContext().getString(label)),
                 getContext().getString(label), (view, arguments) -> {
                     int current = mediaIndex(identity);

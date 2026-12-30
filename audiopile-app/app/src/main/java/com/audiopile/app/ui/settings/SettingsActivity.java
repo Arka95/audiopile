@@ -76,7 +76,7 @@ public final class SettingsActivity extends AppCompatActivity {
         binding.recommendationsEnabledSwitch.setChecked(recommendations.enabled());
         binding.recommendationCountButton.setEnabled(recommendations.enabled());
         binding.recommendationCountButton.setText(
-                NumberFormat.getIntegerInstance().format(recommendations.songCount()));
+                NumberFormat.getIntegerInstance().format(recommendations.trackCount()));
         ViewCompat.setStateDescription(binding.recommendationCountButton,
                 binding.recommendationCountButton.getText());
         binding.configurationStatus.setVisibility(unfinishedJobs ? View.VISIBLE : View.GONE);
@@ -158,7 +158,7 @@ public final class SettingsActivity extends AppCompatActivity {
         binding.recommendationsEnabledSwitch.setOnCheckedChangeListener((button, enabled) -> {
             var current = preferences.getRecommendationSettings();
             if (current.enabled() != enabled) {
-                preferences.setRecommendationSettings(new RecommendationSettings(enabled, current.songCount()));
+                preferences.setRecommendationSettings(new RecommendationSettings(enabled, current.trackCount()));
                 render();
             }
         });
@@ -167,9 +167,9 @@ public final class SettingsActivity extends AppCompatActivity {
             for (int i = 0; i < counts.length; i++) {
                 counts[i] = NumberFormat.getIntegerInstance().format(i + RecommendationSettings.MIN_COUNT);
             }
-            UiPrompts.dialog(this).setTitle(R.string.recommended_song_count)
+            UiPrompts.dialog(this).setTitle(R.string.recommended_track_count)
                     .setSingleChoiceItems(counts,
-                            preferences.getRecommendationSettings().songCount() - RecommendationSettings.MIN_COUNT,
+                            preferences.getRecommendationSettings().trackCount() - RecommendationSettings.MIN_COUNT,
                             (dialog, selected) -> {
                                 var current = preferences.getRecommendationSettings();
                                 preferences.setRecommendationSettings(new RecommendationSettings(

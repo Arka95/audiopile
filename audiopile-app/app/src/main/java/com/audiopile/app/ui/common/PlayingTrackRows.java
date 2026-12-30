@@ -9,17 +9,17 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.audiopile.app.R;
 import com.audiopile.app.data.storage.LibraryPreferences;
-import com.audiopile.app.databinding.ItemSongBinding;
+import com.audiopile.app.databinding.ItemTrackBinding;
 import com.audiopile.app.playback.PlaybackConnection;
 
-/** Shares playing-row styling, library ownership and scroll focus across local song screens. */
-public final class PlayingSongRows {
-    private PlayingSongRows() {}
+/** Shares playing-row styling, library ownership and scroll focus across local track screens. */
+public final class PlayingTrackRows {
+    private PlayingTrackRows() {}
 
     /** Outline and tint the current row, resetting recycled rows to their normal appearance.
-     * Both All Songs and local playlists bind the same song layout through this method.
+     * Both All Tracks and local playlists bind the same track layout through this method.
      */
-    public static void bind(ItemSongBinding binding, boolean playing) {
+    public static void bind(ItemTrackBinding binding, boolean playing) {
         Context context = binding.getRoot().getContext();
         binding.card.setStrokeColor(context.getColor(R.color.audiopile_now_playing_border));
         binding.card.setStrokeWidth(playing ? Math.round(2 * context.getResources().getDisplayMetrics().density) : 0);

@@ -14,7 +14,7 @@ import com.audiopile.app.R;
 import com.audiopile.app.databinding.ActivityMainBinding;
 import com.audiopile.app.databinding.ActivityPlaylistBinding;
 import com.audiopile.app.databinding.ItemPlaylistCoverArtBinding;
-import com.audiopile.app.databinding.ItemSongBinding;
+import com.audiopile.app.databinding.ItemTrackBinding;
 import com.audiopile.app.ui.common.InteractionMotion;
 import com.google.android.material.appbar.AppBarLayout;
 
@@ -26,24 +26,24 @@ import static org.junit.Assert.*;
 /** Checks shared playlist geometry and nested-scroll behavior without audio or library access. */
 @RunWith(AndroidJUnit4.class)
 public class PlaylistLayoutTest {
-    @Test public void songRowsHaveBalancedHorizontalInsetsInBothLayoutDirections() {
+    @Test public void trackRowsHaveBalancedHorizontalInsetsInBothLayoutDirections() {
         var instrumentation = InstrumentationRegistry.getInstrumentation();
         instrumentation.runOnMainSync(() -> {
             var context = new ContextThemeWrapper(instrumentation.getTargetContext(), R.style.Theme_Audiopile);
             for (int direction : new int[] {View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL}) {
                 var binding = ActivityPlaylistBinding.inflate(LayoutInflater.from(context));
                 binding.getRoot().setLayoutDirection(direction);
-                var adapter = new SongAdapter(null, false);
+                var adapter = new TrackAdapter(null, false);
                 adapter.submitEntries(java.util.List.of(
                         com.audiopile.core.model.PlaylistEntry.fromPath("Music/Example.m4a")));
-                binding.songList.setLayoutManager(new androidx.recyclerview.widget.LinearLayoutManager(context));
-                binding.songList.setAdapter(adapter);
+                binding.trackList.setLayoutManager(new androidx.recyclerview.widget.LinearLayoutManager(context));
+                binding.trackList.setAdapter(adapter);
                 for (int width : new int[] {320, 360, 600}) {
                     layout(binding, width);
-                    var holder = binding.songList.findViewHolderForAdapterPosition(0);
+                    var holder = binding.trackList.findViewHolderForAdapterPosition(0);
                     assertNotNull(holder);
                     Rect row = bounds(binding, holder.itemView);
-                    Rect list = bounds(binding, binding.songList);
+                    Rect list = bounds(binding, binding.trackList);
                     assertTrue("Song outlines need clearance from both screen edges.", row.left > list.left);
                     assertEquals("Playlist rows must be centered rather than shifted toward one edge.",
                             row.left - list.left, list.right - row.right);
@@ -60,7 +60,7 @@ public class PlaylistLayoutTest {
             var downloadsButton = ActivityMainBinding.inflate(LayoutInflater.from(context)).addDownloadButton;
             binding.playlistName.setText("A very long playlist title that must stay on a single line "
                     + "without pushing the artwork or action buttons out of the header");
-            binding.songCount.setText("100 songs");
+            binding.trackCount.setText("100 songs");
             float density = context.getResources().getDisplayMetrics().density;
             for (int width : new int[] {320, 360, 600}) {
                 for (int action : new int[] {R.drawable.ic_add, R.drawable.ic_share}) {
@@ -77,7 +77,7 @@ public class PlaylistLayoutTest {
                     assertTrue("Title needs visible width.", title.width() > 0);
                     assertEquals(1, binding.playlistName.getLineCount());
                     Rect button = bounds(binding, binding.playlistActionButton);
-                    Rect count = bounds(binding, binding.songCount);
+                    Rect count = bounds(binding, binding.trackCount);
                     assertTrue("Song count belongs below the title.", count.top >= title.bottom);
                     assertEquals(title.left, count.left);
                     assertTrue("Metadata must stay beside the artwork.",
@@ -128,7 +128,7 @@ public class PlaylistLayoutTest {
         var instrumentation = InstrumentationRegistry.getInstrumentation();
         instrumentation.runOnMainSync(() -> {
             var context = new ContextThemeWrapper(instrumentation.getTargetContext(), R.style.Theme_Audiopile);
-            var binding = ItemSongBinding.inflate(LayoutInflater.from(context));
+            var binding = ItemTrackBinding.inflate(LayoutInflater.from(context));
             binding.title.onVisibilityAggregated(true);
             binding.card.setSelected(true);
             binding.card.setSelected(false);
@@ -148,11 +148,11 @@ public class PlaylistLayoutTest {
                     {R.layout.activity_main, R.id.new_playlist_button},
                     {R.layout.activity_main, R.id.add_download_button},
                     {R.layout.activity_main, R.id.sort_button},
-                    {R.layout.item_song, R.id.card},
+                    {R.layout.item_track, R.id.card},
                     {R.layout.item_playlist, R.id.card},
                     {R.layout.item_playlist_cover_art, View.NO_ID},
                     {R.layout.view_mini_player, R.id.open_player},
-                    {R.layout.item_playback_queue, R.id.select_song},
+                    {R.layout.item_playback_queue, R.id.select_track},
                     {R.layout.activity_now_playing, R.id.play_pause}
             };
             for (int[] sample : samples) {
@@ -196,7 +196,7 @@ public class PlaylistLayoutTest {
         });
     }
 
-    @Test public void headerExpandsOnlyAfterSongListReturnsUnconsumedScroll() {
+    @Test public void headerExpandsOnlyAfterTrackListReturnsUnconsumedScroll() {
         var instrumentation = InstrumentationRegistry.getInstrumentation();
         instrumentation.runOnMainSync(() -> {
             var context = new ContextThemeWrapper(instrumentation.getTargetContext(), R.style.Theme_Audiopile);
@@ -209,17 +209,17 @@ public class PlaylistLayoutTest {
             assertNotNull(behavior);
             int range = appBar.getTotalScrollRange();
             assertTrue(range > 0);
-            behavior.onNestedPreScroll(parent, appBar, binding.songList, 0, range,
+            behavior.onNestedPreScroll(parent, appBar, binding.trackList, 0, range,
                     new int[2], ViewCompat.TYPE_TOUCH);
             int collapsed = behavior.getTopAndBottomOffset();
             assertTrue(collapsed < 0);
 
-            behavior.onNestedPreScroll(parent, appBar, binding.songList, 0, -range / 2,
+            behavior.onNestedPreScroll(parent, appBar, binding.trackList, 0, -range / 2,
                     new int[2], ViewCompat.TYPE_TOUCH);
             assertEquals("Scrolling songs toward the start must not reveal the header early.",
                     collapsed, behavior.getTopAndBottomOffset());
 
-            behavior.onNestedScroll(parent, appBar, binding.songList, 0, 0, 0, -range / 2,
+            behavior.onNestedScroll(parent, appBar, binding.trackList, 0, 0, 0, -range / 2,
                     ViewCompat.TYPE_TOUCH, new int[2]);
             assertTrue("Unconsumed scroll at the list start should reveal the header.",
                     behavior.getTopAndBottomOffset() > collapsed);

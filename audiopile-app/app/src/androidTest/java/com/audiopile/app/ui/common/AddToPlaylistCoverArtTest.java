@@ -29,7 +29,7 @@ import static org.junit.Assert.*;
 /** Verifies actual picker cover art, captured-root identity and recycled selection binding without library I/O. */
 @RunWith(AndroidJUnit4.class)
 public class AddToPlaylistCoverArtTest {
-    @Test public void chosenCoversMatchHomeAndStayIsolatedByRootWhenRowsAreRecycled() {
+    @Test public void chosenCoverArtMatchesHomeAndStaysIsolatedByRootWhenRowsAreRecycled() {
         var instrumentation = InstrumentationRegistry.getInstrumentation();
         instrumentation.runOnMainSync(() -> {
             var context = new ContextThemeWrapper(instrumentation.getTargetContext(), R.style.Theme_Audiopile);
@@ -76,7 +76,7 @@ public class AddToPlaylistCoverArtTest {
         });
     }
 
-    @Test public void favouritesKeepTheirChosenCoverAndInvalidChoicesUseTheSharedStableFallback() {
+    @Test public void favouritesKeepTheirChosenCoverArtAndInvalidChoicesUseTheSharedStableFallback() {
         var instrumentation = InstrumentationRegistry.getInstrumentation();
         instrumentation.runOnMainSync(() -> {
             var context = new ContextThemeWrapper(instrumentation.getTargetContext(), R.style.Theme_Audiopile);
@@ -95,12 +95,12 @@ public class AddToPlaylistCoverArtTest {
                 adapter.onBindViewHolder(holder, 1);
                 int selected = preferences.getInt(key(root, fallback), -1);
                 assertTrue(selected >= 0 && selected != 999);
-                int[] cover = pixels(holder.binding.providerIcon.getDrawable());
+                int[] coverArt = pixels(holder.binding.providerIcon.getDrawable());
                 PlaylistRows.bind(home, fallback, root);
-                assertArrayEquals(cover, pixels(home.providerIcon.getDrawable()));
+                assertArrayEquals(coverArt, pixels(home.providerIcon.getDrawable()));
                 adapter.onViewRecycled(holder);
                 adapter.onBindViewHolder(holder, 1);
-                assertArrayEquals(cover, pixels(holder.binding.providerIcon.getDrawable()));
+                assertArrayEquals(coverArt, pixels(holder.binding.providerIcon.getDrawable()));
                 assertEquals(context.getString(R.string.playlist_cover_art, fallback.getName()),
                         holder.binding.providerIcon.getContentDescription());
             } finally {

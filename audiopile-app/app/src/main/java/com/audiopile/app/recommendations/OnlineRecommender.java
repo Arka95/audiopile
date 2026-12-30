@@ -14,8 +14,8 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Ranks online related recordings for a playlist and removes everything already in the library.
- * Signals: how many playlist seeds surface a song, its related-list position, playlist artist
+/** Ranks online related tracks for a playlist and removes everything already in the library.
+ * Signals: how many playlist seeds surface a track, its related-list position, playlist artist
  * overlap and personal artist affinity across the whole library.
  */
 public final class OnlineRecommender {
@@ -23,7 +23,7 @@ public final class OnlineRecommender {
     private static final long MIN_SECONDS = 60;
     private static final long MAX_SECONDS = 15 * 60;
     private static final Pattern VIDEO_ID = Pattern.compile("\\[([A-Za-z0-9_-]{11})]");
-    private static final Pattern NOT_A_SONG = Pattern.compile(
+    private static final Pattern NOT_A_TRACK = Pattern.compile(
             "\\b(full album|playlist|mix|mixtape|compilation|non[- ]?stop|jukebox|hours?|reaction|podcast"
                     + "|interview|trailer|tutorial|karaoke|nobody expected .+ to be this funny"
                     + "|(?:race|match|game) highlights|press conference)\\b");
@@ -40,8 +40,8 @@ public final class OnlineRecommender {
 
     private OnlineRecommender() {}
 
-    /** Pick evenly spread playlist songs as search seeds, rotating with each refresh round.
-     * Returns "artist title" queries; songs without titles are skipped.
+    /** Pick evenly spread playlist tracks as search seeds, rotating with each refresh round.
+     * Returns "artist title" queries; tracks without titles are skipped.
      */
     public static List<String> seeds(List<PlaylistEntry> playlist, int round) {
         Set<String> unique = new java.util.LinkedHashSet<>();
@@ -58,10 +58,10 @@ public final class OnlineRecommender {
         return List.copyOf(result);
     }
 
-    /** Merge per-seed related lists into one ranked list excluding library, playlist and added songs.
-     * Each signal is max-normalized before weighting; duplicate uploads of a song merge into one.
+    /** Merge per-seed related lists into one ranked list excluding library, playlist and added tracks.
+     * Each signal is max-normalized before weighting; duplicate uploads of a track merge into one.
      */
-    public static List<OnlineSong> rank(Map<String, List<OnlineSong>> relatedBySeed, List<PlaylistEntry> playlist,
+    public static List<OnlineTrack> rank(Map<String, List<OnlineTrack>> relatedBySeed, List<PlaylistEntry> playlist,
             List<LibraryTrack> library, Set<String> excludedUrls) {
         Owned owned = new Owned();
         Set<String> playlistArtists = new HashSet<>();
@@ -75,26 +75,26 @@ public final class OnlineRecommender {
             for (String artist : artists(track.getArtist())) libraryArtists.merge(artist, 1, Integer::sum);
         }
         Map<String, Scored> candidates = new LinkedHashMap<>();
-        Set<String> excludedRecordings = new HashSet<>();
-        for (List<OnlineSong> related : relatedBySeed.values()) {
-            for (OnlineSong raw : related) {
-                OnlineSong song = normalize(raw);
-                if (song != null && excludedUrls.contains(song.url())) excludedRecordings.add(recordingKey(song));
+        Set<String> excludedTracks = new HashSet<>();
+        for (List<OnlineTrack> related : relatedBySeed.values()) {
+            for (OnlineTrack raw : related) {
+                OnlineTrack track = normalize(raw);
+                if (track != null && excludedUrls.contains(track.url())) excludedTracks.add(trackKey(track));
             }
         }
         Map<String, Scored> byUrl = new HashMap<>();
         for (String seed : new java.util.TreeSet<>(relatedBySeed.keySet())) {
-            List<OnlineSong> related = relatedBySeed.get(seed);
+            List<OnlineTrack> related = relatedBySeed.get(seed);
             Set<String> countedForSeed = new HashSet<>();
             for (int position = 0; position < related.size(); position++) {
-                OnlineSong song = normalize(related.get(position));
-                if (song == null || excludedUrls.contains(song.url()) || owned.contains(song)
-                        || excludedRecordings.contains(recordingKey(song))) continue;
-                String key = recordingKey(song);
-                Scored scored = byUrl.get(song.url());
-                if (scored == null) scored = candidates.computeIfAbsent(key, ignored -> new Scored(song));
-                byUrl.put(song.url(), scored);
-                if (countedForSeed.add(scored.song.url())) {
+                OnlineTrack track = normalize(related.get(position));
+                if (track == null || excludedUrls.contains(track.url()) || owned.contains(track)
+                        || excludedTracks.contains(trackKey(track))) continue;
+                String key = trackKey(track);
+                Scored scored = byUrl.get(track.url());
+                if (scored == null) scored = candidates.computeIfAbsent(key, ignored -> new Scored(track));
+                byUrl.put(track.url(), scored);
+                if (countedForSeed.add(scored.track.url())) {
                     scored.signals[0] += 1;
                     scored.signals[1] += 1.0 / (1 + position);
                 }
@@ -102,7 +102,7 @@ public final class OnlineRecommender {
         }
         double[] maxima = new double[WEIGHTS.length];
         for (Scored candidate : candidates.values()) {
-            Set<String> names = artists(candidate.song.artist());
+            Set<String> names = artists(candidate.track.artist());
             candidate.signals[2] = names.stream().anyMatch(playlistArtists::contains) ? 1 : 0;
             candidate.signals[3] = Math.log1p(names.stream().mapToInt(n -> libraryArtists.getOrDefault(n, 0)).sum());
             for (int i = 0; i < maxima.length; i++) maxima[i] = Math.max(maxima[i], candidate.signals[i]);
@@ -114,19 +114,19 @@ public final class OnlineRecommender {
         }
         return candidates.values().stream()
                 .sorted(Comparator.comparingDouble((Scored item) -> item.score).reversed()
-                        .thenComparing(item -> item.song.url()))
-                .map(item -> item.song).toList();
+                        .thenComparing(item -> item.track.url()))
+                .map(item -> item.track).toList();
     }
 
     /** Split "Artist - Title (Official Video)" uploads into clean title/artist fields.
-     * Returns null for streams, very short/long uploads and obvious non-song videos.
+     * Returns null for streams, very short/long uploads and obvious non-track videos.
      */
-    static OnlineSong normalize(OnlineSong raw) {
+    static OnlineTrack normalize(OnlineTrack raw) {
         if (raw.url().isBlank() || raw.durationSeconds() < MIN_SECONDS || raw.durationSeconds() > MAX_SECONDS) {
             return null;
         }
         String name = raw.title();
-        if (NOT_A_SONG.matcher(fold(name)).find()) return null;
+        if (NOT_A_TRACK.matcher(fold(name)).find()) return null;
         boolean musicPresentation = raw.musicPresentation() || MUSIC_PRESENTATION.matcher(fold(name)).find();
         if ((NARRATIVE_UPLOAD.matcher(fold(name)).find()
                 || NARRATIVE_CHANNEL.matcher(fold(raw.artist())).find())
@@ -140,7 +140,7 @@ public final class OnlineRecommender {
         }
         title = cleanTitle(title);
         if (title.isBlank()) return null;
-        return new OnlineSong(raw.url(), title, artist, raw.durationSeconds(),
+        return new OnlineTrack(raw.url(), title, artist, raw.durationSeconds(),
                 musicPresentation && (NARRATIVE_CHANNEL.matcher(fold(artist)).find()
                         || NARRATIVE_UPLOAD.matcher(fold(title)).find()));
     }
@@ -161,30 +161,30 @@ public final class OnlineRecommender {
 
     private static String fold(String value) { return value.strip().toLowerCase(Locale.ROOT); }
 
-    /** Identify alternate uploads by their cleaned recording metadata, independent of channel decoration. */
-    public static String recordingKey(OnlineSong song) {
-        return titleKey(song.title()) + "\n" + String.join(",", new java.util.TreeSet<>(artists(song.artist())));
+    /** Identify alternate uploads by their cleaned track metadata, independent of channel decoration. */
+    public static String trackKey(OnlineTrack track) {
+        return titleKey(track.title()) + "\n" + String.join(",", new java.util.TreeSet<>(artists(track.artist())));
     }
 
-    /** Match a suggested recording to permanent library audio by the same identity rules as exclusion. */
-    public static LibraryTrack findOwned(OnlineSong song, List<LibraryTrack> library) {
+    /** Match a suggested track to permanent library audio by the same identity rules as exclusion. */
+    public static LibraryTrack findOwned(OnlineTrack track, List<LibraryTrack> library) {
         Owned owned = new Owned();
-        for (LibraryTrack track : library) {
-            owned.add(track.getRelativePlaylistPath(), track.getTitle(), track.getArtist());
-            if (owned.contains(song)) return track;
+        for (LibraryTrack libraryTrack : library) {
+            owned.add(libraryTrack.getRelativePlaylistPath(), libraryTrack.getTitle(), libraryTrack.getArtist());
+            if (owned.contains(track)) return libraryTrack;
         }
 
         return null;
     }
 
     /** Prune a restored ranking against local ownership without provider requests or changing its order. */
-    public static List<OnlineSong> unowned(List<OnlineSong> songs, List<PlaylistEntry> playlist,
+    public static List<OnlineTrack> unowned(List<OnlineTrack> tracks, List<PlaylistEntry> playlist,
             List<LibraryTrack> library, Set<String> excluded) {
         Owned owned = new Owned();
         for (PlaylistEntry entry : playlist) owned.add(entry.getPath(), entry.getTitle(), entry.getArtist());
         for (LibraryTrack track : library) owned.add(track.getRelativePlaylistPath(), track.getTitle(), track.getArtist());
-        return songs.stream().filter(song -> normalize(song) != null)
-                .filter(song -> !excluded.contains(song.url()) && !owned.contains(song)).toList();
+        return tracks.stream().filter(track -> normalize(track) != null)
+                .filter(track -> !excluded.contains(track.url()) && !owned.contains(track)).toList();
     }
 
     private static String cleanTitle(String title) {
@@ -205,21 +205,21 @@ public final class OnlineRecommender {
             if (!key.isEmpty()) titles.computeIfAbsent(key, ignored -> new HashSet<>()).addAll(artists(artist));
         }
 
-        boolean contains(OnlineSong song) {
-            String url = song.url();
+        boolean contains(OnlineTrack track) {
+            String url = track.url();
             if (url.length() >= 11 && videoIds.contains(url.substring(url.length() - 11))) return true;
-            Set<String> owners = titles.get(titleKey(song.title()));
+            Set<String> owners = titles.get(titleKey(track.title()));
             if (owners == null) return false;
-            Set<String> names = artists(song.artist());
+            Set<String> names = artists(track.artist());
             return owners.isEmpty() || names.isEmpty() || names.stream().anyMatch(owners::contains);
         }
     }
 
     private static final class Scored {
-        final OnlineSong song;
+        final OnlineTrack track;
         final double[] signals = new double[WEIGHTS.length];
         double score;
 
-        Scored(OnlineSong song) { this.song = song; }
+        Scored(OnlineTrack track) { this.track = track; }
     }
 }

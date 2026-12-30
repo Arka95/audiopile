@@ -43,7 +43,7 @@ public final class PlaylistAdapter extends ListAdapter<PlaylistSummary, Playlist
                         @NonNull PlaylistSummary newItem) {
                     return oldItem.getName().equals(newItem.getName())
                             && oldItem.getFileName().equals(newItem.getFileName())
-                            && oldItem.getSongCount() == newItem.getSongCount()
+                            && oldItem.getTrackCount() == newItem.getTrackCount()
                             && oldItem.getLastModified() == newItem.getLastModified()
                             && java.util.Objects.equals(oldItem.getRemotePlaylist(), newItem.getRemotePlaylist());
                 }

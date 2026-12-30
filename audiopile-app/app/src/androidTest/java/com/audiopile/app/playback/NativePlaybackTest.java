@@ -50,7 +50,7 @@ public class NativePlaybackTest {
                 .limit(2).toList();
         assertEquals("Two existing M4A songs are required.", 2, tracks.size());
         var activity = instrumentation.startActivitySync(new Intent(application, MainActivity.class)
-                .putExtra(NavigationActivity.EXTRA_DESTINATION, R.id.nav_all_songs)
+                .putExtra(NavigationActivity.EXTRA_DESTINATION, R.id.nav_all_tracks)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         main(() -> {
             activity.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -185,14 +185,14 @@ public class NativePlaybackTest {
     }
 
     private static void verifyCoverArtTransport(android.app.Activity screen, MediaController player) {
-        android.graphics.Rect cover = main(() -> {
+        android.graphics.Rect coverArt = main(() -> {
             var bounds = new android.graphics.Rect();
             assertTrue(screen.findViewById(R.id.cover_art).getGlobalVisibleRect(bounds));
             return bounds;
         });
-        touch(cover.centerX(), cover.centerY(), cover.right - 8, cover.centerY(), false, null);
+        touch(coverArt.centerX(), coverArt.centerY(), coverArt.right - 8, coverArt.centerY(), false, null);
         await(() -> main(player::getCurrentMediaItemIndex) == 1, 5_000);
-        touch(cover.centerX(), cover.centerY(), cover.left + 8, cover.centerY(), false, null);
+        touch(coverArt.centerX(), coverArt.centerY(), coverArt.left + 8, coverArt.centerY(), false, null);
         await(() -> main(player::getCurrentMediaItemIndex) == 0, 5_000);
     }
 

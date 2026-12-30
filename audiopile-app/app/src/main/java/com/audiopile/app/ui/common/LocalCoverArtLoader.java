@@ -36,7 +36,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
-/** Shares bounded, single-flight embedded thumbnails across local song screens. */
+/** Shares bounded, single-flight embedded thumbnails across local track screens. */
 public final class LocalCoverArtLoader {
     private record Key(String root, String path, int pixels, long revision, String fileVersion) {}
     private record Cover(Bitmap bitmap, long retryAfter) {}
@@ -53,8 +53,8 @@ public final class LocalCoverArtLoader {
             TimeUnit.MILLISECONDS, new LinkedBlockingQueue<>(32));
     private final Map<Key, Request> pending = new HashMap<>();
     private final LruCache<Key, Cover> cache = new LruCache<>(MEMORY_KIB) {
-        @Override protected int sizeOf(Key key, Cover cover) {
-            return cover.bitmap == null ? 1 : Math.max(1, (cover.bitmap.getAllocationByteCount() + 1023) / 1024);
+        @Override protected int sizeOf(Key key, Cover coverArt) {
+            return coverArt.bitmap == null ? 1 : Math.max(1, (coverArt.bitmap.getAllocationByteCount() + 1023) / 1024);
         }
     };
     private long revision;

@@ -78,8 +78,8 @@ public final class PlaybackConnection {
         }, ContextCompat.getMainExecutor(context));
     }
 
-    /** Replace the queue only on an explicit song tap, keeping the latest tap while connecting.
-     * SAF resolution is deferred until the player opens each song rather than scanning the queue.
+    /** Replace the queue only on an explicit track tap, keeping the latest tap while connecting.
+     * SAF resolution is deferred until the player opens each track rather than scanning the queue.
      */
     public void play(PlaybackQueue queue) {
         MediaController player = controller.getValue();
@@ -89,8 +89,8 @@ public final class PlaybackConnection {
         } else start(player, queue);
     }
 
-    /** Append a song after the current queue without replacing or interrupting its playback.
-     * If no queue exists, start the requested song so the new item is reachable immediately.
+    /** Append a track after the current queue without replacing or interrupting its playback.
+     * If no queue exists, start the requested track so the new item is reachable immediately.
      */
     public boolean addToQueue(PlaybackQueue.Track track) {
         Uri root = new LibraryPreferences(context).getLibraryRoot();
@@ -107,7 +107,7 @@ public final class PlaybackConnection {
         return true;
     }
 
-    /** Remove every queued occurrence of a deleted library song, including the playing one.
+    /** Remove every queued occurrence of a deleted library track, including the playing one.
      * Media3 advances to the following item when the current item is removed.
      */
     public void removeFromQueue(String root, String path) {

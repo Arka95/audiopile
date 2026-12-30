@@ -114,7 +114,7 @@ final class LibraryIndexStore implements AutoCloseable {
         }
     }
 
-    /** Drop one deleted song so cached snapshots never show it before the next rescan. */
+    /** Drop one deleted track so cached snapshots never show it before the next rescan. */
     synchronized void remove(String root, String path) throws StorageException {
         try {
             SQLiteDatabase database = helper.getWritableDatabase();

@@ -12,7 +12,7 @@ import com.audiopile.app.databinding.ViewMiniPlayerBinding;
 import com.audiopile.app.playback.PlaybackConnection;
 import com.audiopile.app.playback.PlaybackObserver;
 import com.audiopile.app.ui.common.LocalCoverArtLoader;
-import com.audiopile.app.ui.common.PlayingSongRows;
+import com.audiopile.app.ui.common.PlayingTrackRows;
 import com.google.android.material.snackbar.Snackbar;
 
 /** Binds the persistent navigation-shell player without owning audio or queue state. */
@@ -24,7 +24,7 @@ public final class MiniPlayer {
     public MiniPlayer(AppCompatActivity activity, ViewMiniPlayerBinding view, Runnable onPlayPause) {
         this.view = view;
         var application = (AudiopileApplication) activity.getApplication();
-        coverArt = application.getSongCoverArt();
+        coverArt = application.getTrackCoverArt();
         view.openPlayer.setOnClickListener(clicked -> {
             com.audiopile.app.ui.common.TapFeedback.click(clicked);
             activity.startActivity(new Intent(activity, NowPlayingActivity.class));
@@ -49,7 +49,7 @@ public final class MiniPlayer {
         if (!android.text.TextUtils.equals(view.title.getText(), metadata.title)) view.title.setText(metadata.title);
         view.artist.setText(player.getPlayerError() == null ? metadata.artist
                 : view.getRoot().getContext().getString(R.string.playback_file_error));
-        coverArt.load(view.coverArt, PlayingSongRows.libraryPath(view.getRoot().getContext(), player));
+        coverArt.load(view.coverArt, PlayingTrackRows.libraryPath(view.getRoot().getContext(), player));
         PlayerViews.playButton(view.playPause, player);
         view.next.setEnabled(player.hasNextMediaItem());
         long duration = PlaybackConnection.duration(player);

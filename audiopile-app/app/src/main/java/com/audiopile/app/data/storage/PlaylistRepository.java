@@ -228,7 +228,7 @@ public final class PlaylistRepository {
     }
 
     /** Merge local M3Us under the repository monitor using snapshot-checked, recoverable writes.
-     * Only the dragged document is deleted; audio, target identity and catalog stay unchanged.
+     * Only the dragged document is deleted; audio, target identity and Store stay unchanged.
      */
     public synchronized void mergePlaylists(String sourceUri, String targetUri) throws StorageException {
         PlaylistMerge.merge(new PlaylistMerge.IFiles() {
@@ -260,7 +260,7 @@ public final class PlaylistRepository {
                 System.currentTimeMillis());
     }
 
-    /** Report whether the named local playlist currently contains a library song path. */
+    /** Report whether the named local playlist currently contains a library track path. */
     public synchronized boolean containsTrack(String playlistName, String path) throws StorageException {
         DocumentFile directory = requireChildDirectory("Playlists", true);
         recovery.recoverNamed(directory, playlistName);
@@ -270,7 +270,7 @@ public final class PlaylistRepository {
         return readPlaylist(file).getEntries().stream().anyMatch(entry -> normalizePath(entry.getPath()).equals(wanted));
     }
 
-    /** Add or remove a song from the Favourites playlist, creating the playlist on first use.
+    /** Add or remove a track from the Favourites playlist, creating the playlist on first use.
      * Returns the new favourite state.
      */
     public synchronized boolean toggleFavourite(String path) throws StorageException {
@@ -398,7 +398,7 @@ public final class PlaylistRepository {
         deleteAudio(path, true);
     }
 
-    /** Delete the audio and its catalog rows, optionally persisting a future-download exclusion.
+    /** Delete the Audio and its Store rows, optionally persisting a future-download exclusion.
      * The same configuration lock protects blacklist, tracker and playlist compensation.
      */
     public void deleteAudio(String path, boolean blacklist) throws StorageException {
@@ -418,8 +418,8 @@ public final class PlaylistRepository {
 
     private void deleteAudioLocked(String path, boolean blacklist) throws IOException, StorageException {
         DocumentFile target = musicFile(path);
-        try (SongDownloadState checkpoints = new SongDownloadState(appContext, preferences, path, blacklist)) {
-            SongDeletion.delete(new SongDeletion.IStorage() {
+        try (AudioDownloadState checkpoints = new AudioDownloadState(appContext, preferences, path, blacklist)) {
+            AudioDeletion.delete(new AudioDeletion.IStorage() {
                 public List<PlaylistDocument> playlists() throws StorageException {
                     DocumentFile directory = requireChildDirectory("Playlists", true);
                     recovery.recoverAll(directory);

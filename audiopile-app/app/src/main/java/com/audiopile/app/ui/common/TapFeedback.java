@@ -31,7 +31,7 @@ public final class TapFeedback {
 
     private TapFeedback() {}
 
-    /** Firm click for taps that start or toggle playback, skip songs or select queue entries. */
+    /** Firm click for taps that start or toggle playback, skip tracks or select queue entries. */
     public static void click(View view) { vibrate(view, Kind.CLICK); }
 
     /** Light tick for continuous gestures: drag reorder steps, volume steps and swipe thresholds. */

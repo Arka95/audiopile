@@ -25,17 +25,17 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Loads library songs off-thread and retains each screen's search and selection state. */
-public final class LibrarySongsViewModel extends AndroidViewModel {
+/** Loads library tracks off-thread and retains each screen's search and selection state. */
+public final class LibraryTracksViewModel extends AndroidViewModel {
     private final PlaylistRepository repository;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final Executor mainExecutor;
     private final SavedStateHandle savedState;
-    private final LibrarySongList songList;
+    private final LibraryTrackList trackList;
     private final MutableLiveData<UiState<List<LibraryTrack>>> tracks =
             new MutableLiveData<>(UiState.idle());
     private final MutableLiveData<ArrayList<String>> selectedPaths;
-    public record FileActionResult(LocalSongMenu.Action action, Intent intent) {}
+    public record FileActionResult(LocalAudioMenu.Action action, Intent intent) {}
     private final MutableLiveData<Event<UiState<FileActionResult>>> fileActions = new MutableLiveData<>();
     private boolean loading;
     private boolean reloadRequested;
@@ -43,20 +43,20 @@ public final class LibrarySongsViewModel extends AndroidViewModel {
     private String loadError;
     private long loadGeneration;
 
-    public LibrarySongsViewModel(@NonNull Application application, SavedStateHandle savedState) {
+    public LibraryTracksViewModel(@NonNull Application application, SavedStateHandle savedState) {
         super(application);
         repository = ((AudiopileApplication) application).getPlaylistRepository();
         mainExecutor = ContextCompat.getMainExecutor(application);
         this.savedState = savedState;
         selectedPaths = savedState.getLiveData("selected_paths", new ArrayList<>());
-        songList = new LibrarySongList(savedState.get("query") == null ? "" : savedState.get("query"),
+        trackList = new LibraryTrackList(savedState.get("query") == null ? "" : savedState.get("query"),
                 selectedPaths.getValue());
         String folder = savedState.get("folder_path");
-        if (folder != null) songList.setFolder(folder);
+        if (folder != null) trackList.setFolder(folder);
         String kind = savedState.get("group_kind");
         if (kind != null) {
             String name = savedState.get("group_name");
-            songList.setGrouping(LibraryGroups.Kind.valueOf(kind), name == null ? null
+            trackList.setGrouping(LibraryGroups.Kind.valueOf(kind), name == null ? null
                     : new LibraryGroups.Key(name, savedState.get("group_artist")));
         }
     }
@@ -67,23 +67,23 @@ public final class LibrarySongsViewModel extends AndroidViewModel {
 
     public LiveData<ArrayList<String>> getSelectedPaths() { return selectedPaths; }
     public LiveData<Event<UiState<FileActionResult>>> getFileActions() { return fileActions; }
-    public String getQuery() { return songList.getQuery(); }
-    public int getTotalCount() { return songList.getTotalCount(); }
-    public ArrayList<String> selectedPaths() { return songList.getSelectedPaths(); }
-    public boolean isFolderBrowsing() { return songList.getFolderPath() != null; }
-    public String getFolderPath() { return songList.getFolderPath(); }
-    public List<LibrarySongList.Folder> getFolders() { return songList.getFolders(); }
-    public LibraryGroups.Kind getGroupKind() { return songList.getGroupKind(); }
-    public LibraryGroups.Key getSelectedGroup() { return songList.getSelectedGroup(); }
-    public List<LibraryGroups.Group> getGroups() { return songList.getGroups(); }
-    public String getGroupName() { return songList.getGroupName(); }
+    public String getQuery() { return trackList.getQuery(); }
+    public int getTotalCount() { return trackList.getTotalCount(); }
+    public ArrayList<String> selectedPaths() { return trackList.getSelectedPaths(); }
+    public boolean isFolderBrowsing() { return trackList.getFolderPath() != null; }
+    public String getFolderPath() { return trackList.getFolderPath(); }
+    public List<LibraryTrackList.Folder> getFolders() { return trackList.getFolders(); }
+    public LibraryGroups.Kind getGroupKind() { return trackList.getGroupKind(); }
+    public LibraryGroups.Key getSelectedGroup() { return trackList.getSelectedGroup(); }
+    public List<LibraryGroups.Group> getGroups() { return trackList.getGroups(); }
+    public String getGroupName() { return trackList.getGroupName(); }
 
-    /** Switch between the metadata index and a selected group's songs.
+    /** Switch between the metadata index and a selected group's tracks.
      * Persist identity rather than row positions and clear the previous level's search.
      */
     public void browseGroups(LibraryGroups.Kind kind, LibraryGroups.Key selected) {
-        songList.setGrouping(kind, selected);
-        songList.setQuery("");
+        trackList.setGrouping(kind, selected);
+        trackList.setQuery("");
         savedState.set("group_kind", kind.name());
         savedState.set("group_name", selected == null ? null : selected.name());
         savedState.set("group_artist", selected == null ? null : selected.albumArtist());
@@ -95,8 +95,8 @@ public final class LibrarySongsViewModel extends AndroidViewModel {
      * The saved path restores the same directory after recreation.
      */
     public void openFolder(String path) {
-        songList.setFolder(path);
-        songList.setQuery("");
+        trackList.setFolder(path);
+        trackList.setQuery("");
         savedState.set("folder_path", path);
         savedState.set("query", "");
         publishTracks();
@@ -113,14 +113,14 @@ public final class LibrarySongsViewModel extends AndroidViewModel {
     }
 
     public void setQuery(String query) {
-        songList.setQuery(query);
+        trackList.setQuery(query);
         savedState.set("query", query);
         publishTracks();
     }
 
     public void toggleSelection(LibraryTrack track) {
-        songList.toggleSelection(track.getRelativePlaylistPath());
-        selectedPaths.setValue(songList.getSelectedPaths());
+        trackList.toggleSelection(track.getRelativePlaylistPath());
+        selectedPaths.setValue(trackList.getSelectedPaths());
     }
 
     /** Load a complete file-backed snapshot without blocking UI interaction.
@@ -139,12 +139,12 @@ public final class LibrarySongsViewModel extends AndroidViewModel {
             try {
                 List<LibraryTrack> cached = repository.getCachedLibraryTracks();
                 long cachedCoverArtGeneration = repository.getLibraryIndexGeneration();
-                mainExecutor.execute(() -> ((AudiopileApplication) getApplication()).getSongCoverArt()
+                mainExecutor.execute(() -> ((AudiopileApplication) getApplication()).getTrackCoverArt()
                         .updateLibraryGeneration(cachedCoverArtGeneration));
                 if (!cached.isEmpty()) {
                     mainExecutor.execute(() -> {
                         if (generation != loadGeneration) return;
-                        songList.setCachedTracks(cached);
+                        trackList.setCachedTracks(cached);
                         publishTracks();
                     });
                 }
@@ -152,10 +152,10 @@ public final class LibrarySongsViewModel extends AndroidViewModel {
                 long coverArtGeneration = repository.getLibraryIndexGeneration();
                 mainExecutor.execute(() -> {
                     if (generation != loadGeneration) return;
-                    songList.setTracks(loaded);
-                    selectedPaths.setValue(songList.getSelectedPaths());
+                    trackList.setTracks(loaded);
+                    selectedPaths.setValue(trackList.getSelectedPaths());
                     loading = false;
-                    ((AudiopileApplication) getApplication()).getSongCoverArt()
+                    ((AudiopileApplication) getApplication()).getTrackCoverArt()
                             .updateLibraryGeneration(coverArtGeneration);
                     publishTracks();
                     reloadIfRequested();
@@ -179,7 +179,7 @@ public final class LibrarySongsViewModel extends AndroidViewModel {
     }
 
     private void publishTracks() {
-        List<LibraryTrack> visible = songList.getVisibleTracks();
+        List<LibraryTrack> visible = trackList.getVisibleTracks();
         tracks.setValue(loading ? UiState.loading(visible) : loadError != null
                 ? UiState.error(visible, loadError) : UiState.success(visible));
     }
@@ -189,10 +189,10 @@ public final class LibrarySongsViewModel extends AndroidViewModel {
      */
     public void play(LibraryTrack track) {
         ((AudiopileApplication) getApplication()).getPlayback().play(
-                com.audiopile.app.playback.PlaybackQueue.library(songList.getVisibleTracks(), track));
+                com.audiopile.app.playback.PlaybackQueue.library(trackList.getVisibleTracks(), track));
     }
 
-    /** Append a library song to the shared playback queue without replacing the active track. */
+    /** Append a library track to the shared playback queue without replacing the active track. */
     public boolean addToQueue(LibraryTrack track) {
         return ((AudiopileApplication) getApplication()).getPlayback().addToQueue(
                 new com.audiopile.app.playback.PlaybackQueue.Track(track.getRelativePlaylistPath(),
@@ -202,23 +202,23 @@ public final class LibrarySongsViewModel extends AndroidViewModel {
     /** Resolve or delete a confined local file without blocking the current screen.
      * File deletion updates every local playlist and its reusable download records first.
      */
-    public void performFileAction(String path, LocalSongMenu.Action action) {
+    public void performFileAction(String path, LocalAudioMenu.Action action) {
         performFileAction(path, action, null);
     }
 
     /** Resolve a player action against its captured library rather than a newer selection.
-     * Existing song-list callers continue using the currently selected library.
+     * Existing track-list callers continue using the currently selected library.
      */
-    public void performFileAction(String path, LocalSongMenu.Action action, String expectedRoot) {
+    public void performFileAction(String path, LocalAudioMenu.Action action, String expectedRoot) {
         performFileAction(path, action, expectedRoot, true);
     }
 
     /** Carry the deletion confirmation's blacklist choice through the shared background file action.
      * Playback and library-root checks remain identical for all entry points.
      */
-    public void performFileAction(String path, LocalSongMenu.Action action, String expectedRoot, boolean blacklist) {
-        if (action == LocalSongMenu.Action.PLAY) {
-            for (LibraryTrack track : songList.getVisibleTracks()) {
+    public void performFileAction(String path, LocalAudioMenu.Action action, String expectedRoot, boolean blacklist) {
+        if (action == LocalAudioMenu.Action.PLAY) {
+            for (LibraryTrack track : trackList.getVisibleTracks()) {
                 if (track.getRelativePlaylistPath().equals(path)) {
                     play(track);
                     return;
@@ -239,25 +239,25 @@ public final class LibrarySongsViewModel extends AndroidViewModel {
                         new LibraryPreferences(getApplication()).getLibraryRoot()))) {
                     throw new StorageException(getApplication().getString(com.audiopile.app.R.string.playback_library_changed));
                 }
-                if (action == LocalSongMenu.Action.DELETE) {
+                if (action == LocalAudioMenu.Action.DELETE) {
                     repository.deleteAudio(path, blacklist);
                 } else {
                     var location = expectedRoot == null ? repository.resolveAudio(path)
                             : repository.resolveAudio(Uri.parse(expectedRoot), path);
-                    if (action == LocalSongMenu.Action.OPEN_FOLDER) {
+                    if (action == LocalAudioMenu.Action.OPEN_FOLDER) {
                         intent = new Intent(Intent.ACTION_VIEW)
                                 .setDataAndType(location.folderUri(), DocumentsContract.Document.MIME_TYPE_DIR)
                                 .putExtra(DocumentsContract.EXTRA_INITIAL_URI, location.folderUri());
                     } else {
-                        intent = action == LocalSongMenu.Action.OPEN_PLAYER
+                        intent = action == LocalAudioMenu.Action.OPEN_PLAYER
                                 ? new Intent(Intent.ACTION_VIEW).setDataAndType(location.audioUri(), location.mimeType())
                                 : new Intent(Intent.ACTION_SEND).setType(location.mimeType())
                                         .putExtra(Intent.EXTRA_STREAM, location.audioUri());
                         intent.setClipData(ClipData.newRawUri("Audio", location.audioUri()));
                     }
                     intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                    if (action == LocalSongMenu.Action.SHARE) {
-                        intent = Intent.createChooser(intent, getApplication().getString(com.audiopile.app.R.string.share_song));
+                    if (action == LocalAudioMenu.Action.SHARE) {
+                        intent = Intent.createChooser(intent, getApplication().getString(com.audiopile.app.R.string.share_audio));
                     }
                 }
                 result = UiState.success(new FileActionResult(action, intent));
@@ -268,9 +268,9 @@ public final class LibrarySongsViewModel extends AndroidViewModel {
             mainExecutor.execute(() -> {
                 resolvingAudio = false;
                 if (completed.getStatus() == UiState.Status.SUCCESS
-                        && action == LocalSongMenu.Action.DELETE) {
+                        && action == LocalAudioMenu.Action.DELETE) {
                     var application = (AudiopileApplication) getApplication();
-                    application.getSongCoverArt().invalidate();
+                    application.getTrackCoverArt().invalidate();
                     Uri selected = new LibraryPreferences(application).getLibraryRoot();
                     String root = expectedRoot != null ? expectedRoot
                             : selected == null ? null : selected.toString();

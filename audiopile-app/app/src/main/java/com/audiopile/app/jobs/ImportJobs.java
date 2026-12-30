@@ -83,7 +83,7 @@ public final class ImportJobs {
     public static void retry(Context context, WorkInfo job) {
         if (!canRetry(job)) return;
         String identity = identity(job);
-        OneTimeWorkRequest attempt = request(new PlaylistLink(source(job)), hasImportedSongs(job), identity,
+        OneTimeWorkRequest attempt = request(new PlaylistLink(source(job)), hasImportedTracks(job), identity,
                 Math.max(System.currentTimeMillis(), created(job) + 1));
         WorkManager.getInstance(context).enqueueUniqueWork(
                 "audiopile-retry:" + identity, ExistingWorkPolicy.KEEP, attempt);
@@ -94,7 +94,7 @@ public final class ImportJobs {
                 || (job.getState() == WorkInfo.State.SUCCEEDED && job.getOutputData().getInt("failed", 0) > 0);
     }
 
-    public static boolean hasImportedSongs(WorkInfo job) {
+    public static boolean hasImportedTracks(WorkInfo job) {
         if (ImportErrorCodes.isSourceFailure(job.getOutputData().getString("error_code"))) return false;
         String name = job.getOutputData().getString("name");
         return name != null && !name.isBlank() && job.getOutputData().getInt("total", 0) > 0;

@@ -3,7 +3,7 @@
     android:layout_width="match_parent" android:layout_height="match_parent" android:background="@color/audiopile_background">
     <LinearLayout android:id="@+id/activity_content"
         android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical">
-    <include android:id="@+id/library_songs" layout="@layout/content_library_songs"
+    <include android:id="@+id/library_tracks" layout="@layout/content_library_tracks"
         android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:background="@color/audiopile_surface" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="20dp" android:paddingVertical="12dp">
         <TextView android:id="@+id/selection_count" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/none_selected" android:textAppearance="?attr/textAppearanceTitleMedium" android:textColor="@color/audiopile_on_surface" android:textStyle="bold" />

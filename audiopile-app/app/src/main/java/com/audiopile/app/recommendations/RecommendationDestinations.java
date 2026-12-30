@@ -5,8 +5,8 @@ import com.audiopile.app.data.model.PlaylistSummary;
 
 import java.util.List;
 
-/** Captures one song's alternate local destinations; selection never falls back to a name or new root. */
-public record RecommendationDestinations(OnlineSong song, String root, String sourceName, String sourceUri,
+/** Captures one track's alternate local destinations; selection never falls back to a name or new root. */
+public record RecommendationDestinations(OnlineTrack track, String root, String sourceName, String sourceUri,
                                         List<PlaylistSummary> playlists) {
     public RecommendationDestinations {
         playlists = playlists.stream().filter(playlist -> !playlist.isRemote()

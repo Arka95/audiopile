@@ -25,7 +25,7 @@ import java.util.Map;
  * <p>Built on core's CSV {@link IPlaylistStore}, {@link TrackBlacklist} and {@link PortableAudioIndex}. Not thread
  * safe; the caller (the library lock holder) uses one instance per deletion and closes it to release the Store.
  */
-final class SongDownloadState implements AutoCloseable {
+final class AudioDownloadState implements AutoCloseable {
     private final LibraryFiles files;
     private final IPlaylistStore store;
     private final String path;
@@ -34,17 +34,17 @@ final class SongDownloadState implements AutoCloseable {
     private final ITextFiles csvFiles;
     private final String previousBlacklist;
     private final TrackBlacklist blacklist;
-    private final boolean blacklistDeletedSong;
+    private final boolean blacklistDeletedAudio;
 
     /**
      * Reads every record that refers to {@code path}: Store tracks with the same normalised path, the identities in
      * both {@code downloaded.json} indexes and, when blacklisting, Store tracks matching the blacklisted
      * identities. Nothing is written; on failure the Store is closed before the exception propagates.
      */
-    SongDownloadState(Context context, LibraryPreferences preferences, String path, boolean blacklistDeletedSong)
+    AudioDownloadState(Context context, LibraryPreferences preferences, String path, boolean blacklistDeletedAudio)
             throws IOException {
         this.path = path;
-        this.blacklistDeletedSong = blacklistDeletedSong;
+        this.blacklistDeletedAudio = blacklistDeletedAudio;
         files = new LibraryFiles(context, preferences.getLibraryRoot());
         csvFiles = files.csvFiles();
         previousBlacklist = csvFiles.read(TrackBlacklist.FILE);
@@ -56,7 +56,7 @@ final class SongDownloadState implements AutoCloseable {
             for (var playlist : store.playlists()) {
                 for (StoredTrack track : store.tracks(playlist.url())) {
                     allTracks.add(track);
-                    if (SongDeletion.pathKey(track.localPath()).equals(SongDeletion.pathKey(path))) {
+                    if (AudioDeletion.pathKey(track.localPath()).equals(AudioDeletion.pathKey(path))) {
                         tracks.add(track);
                         identities.add(track.track());
                     }
@@ -69,7 +69,7 @@ final class SongDownloadState implements AutoCloseable {
                     identities.addAll(PortableAudioIndex.tracksAtPath(existing.get(), path));
                 }
             }
-            if (blacklistDeletedSong) {
+            if (blacklistDeletedAudio) {
                 identities.removeIf(track -> track.trackId().isBlank() && track.title().isBlank());
                 if (identities.isEmpty()) identities.add(identityFromTags());
                 for (ProviderTrack track : identities) blacklist.add(track);
@@ -99,7 +99,7 @@ final class SongDownloadState implements AutoCloseable {
      */
     void clear() throws StorageException {
         try {
-            if (blacklistDeletedSong) csvFiles.write(TrackBlacklist.FILE, blacklist.text());
+            if (blacklistDeletedAudio) csvFiles.write(TrackBlacklist.FILE, blacklist.text());
             for (StoredTrack track : tracks) store.deleteTrack(track.key());
             for (var tracker : trackers.entrySet()) {
                 files.writeMetadata(tracker.getKey(), "downloaded.json",
@@ -117,7 +117,7 @@ final class SongDownloadState implements AutoCloseable {
      */
     void restore() throws StorageException {
         IOException error = null;
-        if (blacklistDeletedSong) {
+        if (blacklistDeletedAudio) {
             try { csvFiles.write(TrackBlacklist.FILE, previousBlacklist); }
             catch (IOException failure) { error = failure; }
         }

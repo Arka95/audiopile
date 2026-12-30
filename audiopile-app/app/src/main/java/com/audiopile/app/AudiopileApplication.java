@@ -18,7 +18,7 @@ public final class AudiopileApplication extends Application implements androidx.
     private RemotePlaylistRepository remotePlaylistRepository;
     private PlaylistImporterRegistry playlistImporters;
     private PlaylistActions playlistActions;
-    private com.audiopile.app.ui.common.LocalCoverArtLoader songCoverArt;
+    private com.audiopile.app.ui.common.LocalCoverArtLoader trackCoverArt;
     private com.audiopile.app.playback.PlaybackConnection playback;
     private com.audiopile.app.audio.eq.EqualizerController equalizer;
     private com.audiopile.app.recommendations.RecommendedAudio recommendedAudio;
@@ -87,10 +87,10 @@ public final class AudiopileApplication extends Application implements androidx.
     public RemotePlaylistRepository getRemotePlaylistRepository() { return remotePlaylistRepository; }
     public PlaylistActions getPlaylistActions() { return playlistActions; }
 
-    public synchronized com.audiopile.app.ui.common.LocalCoverArtLoader getSongCoverArt() {
-        if (songCoverArt == null) songCoverArt = new com.audiopile.app.ui.common.LocalCoverArtLoader(
+    public synchronized com.audiopile.app.ui.common.LocalCoverArtLoader getTrackCoverArt() {
+        if (trackCoverArt == null) trackCoverArt = new com.audiopile.app.ui.common.LocalCoverArtLoader(
                 this, playlistRepository, new LibraryPreferences(this));
-        return songCoverArt;
+        return trackCoverArt;
     }
 
     public synchronized com.audiopile.app.playback.PlaybackConnection getPlayback() {
@@ -106,7 +106,7 @@ public final class AudiopileApplication extends Application implements androidx.
 
     @Override public void onTrimMemory(int level) {
         super.onTrimMemory(level);
-        if (songCoverArt != null) songCoverArt.trimMemory();
+        if (trackCoverArt != null) trackCoverArt.trimMemory();
     }
 
     @Override

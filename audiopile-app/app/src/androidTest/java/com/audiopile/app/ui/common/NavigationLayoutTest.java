@@ -39,14 +39,14 @@ import static org.junit.Assert.assertTrue;
 /** Exercises navigation and layout without starting playback or changing library files. */
 @RunWith(AndroidJUnit4.class)
 public class NavigationLayoutTest {
-    @Test public void metadataButtonsOpenTheirBrowsersAndBackReturnsToAllSongs() throws InterruptedException {
+    @Test public void metadataButtonsOpenTheirBrowsersAndBackReturnsToAllTracks() throws InterruptedException {
         var instrumentation = InstrumentationRegistry.getInstrumentation();
         var type = com.audiopile.app.ui.library.LibraryBrowseActivity.class;
         android.app.Instrumentation.ActivityMonitor monitor = null;
         var source = new AtomicReference<com.audiopile.app.ui.home.MainActivity>();
         var intent = new android.content.Intent(instrumentation.getTargetContext(),
                 com.audiopile.app.ui.home.MainActivity.class)
-                .putExtra(NavigationActivity.EXTRA_DESTINATION, R.id.nav_all_songs);
+                .putExtra(NavigationActivity.EXTRA_DESTINATION, R.id.nav_all_tracks);
         try (var scenario = ActivityScenario.<com.audiopile.app.ui.home.MainActivity>launch(intent)) {
             for (int[] shortcut : new int[][] {{R.id.artists_button, R.string.artists},
                     {R.id.albums_button, R.string.albums}, {R.id.genres_button, R.string.genres}}) {
@@ -90,13 +90,13 @@ public class NavigationLayoutTest {
                 shell.screenContent.addView(main.getRoot());
                 main.toolbar.setVisibility(View.GONE);
                 main.playlistsContent.setVisibility(View.GONE);
-                main.allSongsContent.setVisibility(View.VISIBLE);
+                main.allTracksContent.setVisibility(View.VISIBLE);
                 new LandscapeNavigation(shell).show(true, null);
                 layout(shell, size[0], size[1]);
                 var strip = (android.widget.HorizontalScrollView) main.artistsButton.getParent().getParent();
                 for (View button : List.of(main.artistsButton, main.albumsButton, main.genresButton)) {
                     assertTrue(button.getHeight() >= Math.round(48 * context.getResources().getDisplayMetrics().density));
-                    assertTrue(bounds(shell, button).bottom <= bounds(shell, main.allSongsLibrary.searchBox).top);
+                    assertTrue(bounds(shell, button).bottom <= bounds(shell, main.allTracksLibrary.searchBox).top);
                 }
                 strip.scrollTo(strip.getChildAt(0).getWidth(), 0);
                 var last = bounds(shell, main.genresButton);
@@ -112,7 +112,7 @@ public class NavigationLayoutTest {
                 com.audiopile.app.ui.folders.LibraryFoldersActivity.class)) {
             scenario.onActivity(activity -> {
                 var model = new androidx.lifecycle.ViewModelProvider(activity).get(
-                        LibraryFoldersContent.VIEW_MODEL_KEY, LibrarySongsViewModel.class);
+                        LibraryFoldersContent.VIEW_MODEL_KEY, LibraryTracksViewModel.class);
                 model.openFolder("Music/Example");
                 model.setQuery("sample");
             });
@@ -146,14 +146,14 @@ public class NavigationLayoutTest {
                 var container = (ViewGroup) activity.findViewById(R.id.folders_content);
                 originalFolders.set(container.getChildAt(0));
                 var models = new androidx.lifecycle.ViewModelProvider(activity);
-                var folders = models.get(LibraryFoldersContent.VIEW_MODEL_KEY, LibrarySongsViewModel.class);
+                var folders = models.get(LibraryFoldersContent.VIEW_MODEL_KEY, LibraryTracksViewModel.class);
                 folders.openFolder("Music/Example");
                 folders.setQuery("folder search");
-                var songs = models.get(LibrarySongsViewModel.class);
-                songs.setQuery("all songs search");
-                assertTrue(!songs.isFolderBrowsing());
+                var tracks = models.get(LibraryTracksViewModel.class);
+                tracks.setQuery("all songs search");
+                assertTrue(!tracks.isFolderBrowsing());
             });
-            for (int destination : new int[] {R.id.nav_downloads, R.id.nav_all_songs,
+            for (int destination : new int[] {R.id.nav_downloads, R.id.nav_all_tracks,
                     R.id.nav_home, R.id.nav_folders, R.id.nav_folders}) {
                 scenario.onActivity(activity -> {
                     var navigation = (com.google.android.material.bottomnavigation.BottomNavigationView)
@@ -179,9 +179,9 @@ public class NavigationLayoutTest {
                         ((TextView) container.findViewById(R.id.folder_path)).getText().toString());
                 assertEquals("folder search",
                         ((TextView) container.findViewById(R.id.search_input)).getText().toString());
-                var songs = (ViewGroup) activity.findViewById(R.id.all_songs_content);
+                var tracks = (ViewGroup) activity.findViewById(R.id.all_tracks_content);
                 assertEquals("all songs search",
-                        ((TextView) songs.findViewById(R.id.search_input)).getText().toString());
+                        ((TextView) tracks.findViewById(R.id.search_input)).getText().toString());
                 container.findViewById(R.id.back_button).performClick();
                 assertEquals("Music",
                         ((TextView) container.findViewById(R.id.folder_path)).getText().toString());
@@ -228,20 +228,20 @@ public class NavigationLayoutTest {
                 folders.folderPath.setText("Music/Artist");
                 var opened = new AtomicReference<String>();
                 var adapter = new LibraryFolderAdapter(opened::set);
-                adapter.submitList(List.of(new LibrarySongList.Folder("Live", "Music/Artist/Live", 3)));
-                folders.librarySongs.songList.setLayoutManager(new LinearLayoutManager(context));
-                folders.librarySongs.songList.setAdapter(adapter);
+                adapter.submitList(List.of(new LibraryTrackList.Folder("Live", "Music/Artist/Live", 3)));
+                folders.libraryTracks.trackList.setLayoutManager(new LinearLayoutManager(context));
+                folders.libraryTracks.trackList.setAdapter(adapter);
                 new LandscapeNavigation(shell).show(true, folders.folderHeader);
                 layout(shell, size[0], size[1]);
                 var header = bounds(shell, folders.folderHeader);
-                var results = bounds(shell, folders.librarySongs.songList);
+                var results = bounds(shell, folders.libraryTracks.trackList);
                 assertTrue(shell.bottomNavigation.getMenu().findItem(R.id.nav_folders) != null);
                 assertTrue(!Rect.intersects(header, results));
                 if (size[0] > size[1]) {
                     assertEquals(shell.getRoot().getWidth() / 2, results.left, 1);
                     assertTrue(bounds(shell, shell.bottomNavigation).right <= results.left);
                 }
-                var row = folders.librarySongs.songList.findViewHolderForAdapterPosition(0).itemView;
+                var row = folders.libraryTracks.trackList.findViewHolderForAdapterPosition(0).itemView;
                 var icon = row.findViewById(R.id.cover_art);
                 var title = (TextView) row.findViewById(R.id.title);
                 assertEquals("Live", title.getText().toString());
@@ -333,7 +333,7 @@ public class NavigationLayoutTest {
         });
     }
 
-    @Test public void playlistHeaderAndPlaybackStayLeftWhileSongsScrollRight() {
+    @Test public void playlistHeaderAndPlaybackStayLeftWhileTracksScrollRight() {
         InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
             for (float fontScale : new float[] {1f, 1.5f}) {
                 var context = context(640, 360, fontScale);
@@ -342,8 +342,8 @@ public class NavigationLayoutTest {
                 var playlist = ActivityPlaylistBinding.inflate(inflater);
                 shell.screenContent.addView(playlist.getRoot());
                 shell.miniPlayer.getRoot().setVisibility(View.VISIBLE);
-                playlist.songList.setLayoutManager(new LinearLayoutManager(context));
-                playlist.songList.setAdapter(new RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+                playlist.trackList.setLayoutManager(new LinearLayoutManager(context));
+                playlist.trackList.setAdapter(new RecyclerView.Adapter<RecyclerView.ViewHolder>() {
                     @Override public RecyclerView.ViewHolder onCreateViewHolder(ViewGroup parent, int type) {
                         var row = new TextView(parent.getContext());
                         row.setLayoutParams(new RecyclerView.LayoutParams(
@@ -359,21 +359,21 @@ public class NavigationLayoutTest {
                 new LandscapeNavigation(shell).show(true, playlist.playlistAppBar);
                 layout(shell, 640, 360);
                 Rect header = bounds(shell, playlist.playlistAppBar);
-                Rect songs = bounds(shell, playlist.songList);
-                assertEquals(shell.getRoot().getWidth() / 2, songs.left, 1);
-                assertTrue(header.right <= songs.left);
-                assertTrue(bounds(shell, shell.miniPlayer.getRoot()).right <= songs.left);
-                assertTrue(bounds(shell, shell.bottomNavigation).right <= songs.left);
-                assertTrue(bounds(shell, playlist.playlistHeaderActions).right <= songs.left);
-                playlist.songList.scrollBy(0, 800);
-                assertTrue(playlist.songList.canScrollVertically(-1));
+                Rect tracks = bounds(shell, playlist.trackList);
+                assertEquals(shell.getRoot().getWidth() / 2, tracks.left, 1);
+                assertTrue(header.right <= tracks.left);
+                assertTrue(bounds(shell, shell.miniPlayer.getRoot()).right <= tracks.left);
+                assertTrue(bounds(shell, shell.bottomNavigation).right <= tracks.left);
+                assertTrue(bounds(shell, playlist.playlistHeaderActions).right <= tracks.left);
+                playlist.trackList.scrollBy(0, 800);
+                assertTrue(playlist.trackList.canScrollVertically(-1));
                 assertEquals("Song scrolling must not move the left header.",
                         header, bounds(shell, playlist.playlistAppBar));
             }
         });
     }
 
-    @Test public void allSongsSearchStaysRightAndOtherDestinationsRestoreTheOriginalShell() {
+    @Test public void allTracksSearchStaysRightAndOtherDestinationsRestoreTheOriginalShell() {
         InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
             for (int[] size : new int[][] {{640, 360}, {360, 760}}) {
                 var context = context(size[0], size[1], 1f);
@@ -384,11 +384,11 @@ public class NavigationLayoutTest {
                 shell.miniPlayer.getRoot().setVisibility(View.VISIBLE);
                 main.toolbar.setVisibility(View.GONE);
                 main.playlistsContent.setVisibility(View.GONE);
-                main.allSongsContent.setVisibility(View.VISIBLE);
+                main.allTracksContent.setVisibility(View.VISIBLE);
                 var navigation = new LandscapeNavigation(shell);
                 navigation.show(true, null);
                 layout(shell, size[0], size[1]);
-                Rect search = bounds(shell, main.allSongsLibrary.searchInput);
+                Rect search = bounds(shell, main.allTracksLibrary.searchInput);
                 if (size[0] > size[1]) {
                     assertTrue(search.left >= shell.getRoot().getWidth() / 2);
                     assertTrue(bounds(shell, shell.bottomNavigation).right <= search.left);

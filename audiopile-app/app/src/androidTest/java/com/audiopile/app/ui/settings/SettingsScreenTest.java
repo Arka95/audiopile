@@ -31,7 +31,7 @@ public class SettingsScreenTest {
             instrumentation.runOnMainSync(() -> {
                 var count = (TextView) activity.findViewById(R.id.recommendation_count_button);
                 assertEquals(count.getText().toString(), ViewCompat.getStateDescription(count).toString());
-                assertEquals(activity.getString(R.string.recommended_song_count),
+                assertEquals(activity.getString(R.string.recommended_track_count),
                         count.getContentDescription().toString());
             });
         } finally {

@@ -31,7 +31,7 @@ public final class PlaybackGesture {
         return Math.max(volume.minimum(), Math.min(volume.maximum(), volume.current() + delta));
     }
 
-    /** Skip one song only when a released horizontal drag crosses the deliberate-swipe threshold.
+    /** Skip one track only when a released horizontal drag crosses the deliberate-swipe threshold.
      * Vertical drags stay volume-only even if the pointer later moves sideways.
      */
     public Transport release(float x, float y) {
@@ -48,7 +48,7 @@ public final class PlaybackGesture {
         return axis == Axis.HORIZONTAL ? x - startX : 0f;
     }
 
-    /** Whether the current horizontal travel would skip a song if released now. */
+    /** Whether the current horizontal travel would skip a track if released now. */
     public boolean pastSwipeThreshold(float x, float y) {
         return Math.abs(horizontalOffset(x, y)) >= geometry.swipeDistance();
     }
