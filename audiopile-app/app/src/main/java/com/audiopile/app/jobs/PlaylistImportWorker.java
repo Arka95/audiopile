@@ -1,23 +1,16 @@
 package com.audiopile.app.jobs;
 
-import android.app.NotificationChannel;
-import android.app.NotificationManager;
 import android.content.Context;
-import android.content.pm.ServiceInfo;
-import android.os.Build;
 import android.os.SystemClock;
 
 import androidx.annotation.NonNull;
-import androidx.core.app.NotificationCompat;
 import androidx.work.Data;
 import androidx.work.ForegroundInfo;
-import androidx.work.WorkManager;
 import androidx.work.Worker;
 import androidx.work.WorkerParameters;
 
 import com.audiopile.app.AudiopileApplication;
 import com.audiopile.app.R;
-import com.audiopile.app.data.storage.ImportMetricReports;
 import com.audiopile.app.data.storage.LibraryPreferences;
 import com.audiopile.app.host.AndroidImportHost;
 import com.audiopile.core.PlaylistImportJob;
@@ -28,8 +21,6 @@ import com.audiopile.core.interfaces.ICancellation;
 import com.audiopile.core.model.ImportProgress;
 import com.audiopile.core.model.PlaylistLink;
 
-import java.io.File;
-import java.io.IOException;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
@@ -44,7 +35,6 @@ import java.util.concurrent.locks.ReentrantLock;
  * network timeout, because core only polls cancellation between transfer steps.
  */
 public final class PlaylistImportWorker extends Worker {
-    private static final String CHANNEL = "playlist-downloads";
     private static final String READING = "reading_playlist";
 
     private final ProgressThrottle throttle = new ProgressThrottle(READING);
@@ -100,9 +90,7 @@ public final class PlaylistImportWorker extends Worker {
                     ((AudiopileApplication) context).getPlaylistRepository());
             PlaylistImportJob job = new PlaylistImportJob(host, new PlaylistImportJob.Options(
                     preferences.getAudioSettings(), parallelLimit, getInputData().getBoolean("retry_only", false)));
-            ICancellation cancellation = () -> {
-                if (isStopped() || Thread.currentThread().isInterrupted()) throw new InterruptedException();
-            };
+            ICancellation cancellation = ImportWorkerSupport.cancellation(this);
             ImportWorkflow.Report report = job.run(url, cancellation, this::update, metrics);
             Data.Builder output = ImportWorkData.stage(ImportWorkData.outcome(report), parallelLimit, progress);
             return Result.success(ImportWorkData.withReport(output, report).build());
@@ -120,18 +108,7 @@ public final class PlaylistImportWorker extends Worker {
                     + ", cause=" + cause.getClass().getSimpleName());
             return Result.failure(data("failed").putString("error_code", failure.code().value()).build());
         } finally {
-            saveDiagnostics(context, metrics.snapshot());
-        }
-    }
-
-    /** Logs and saves the run's timing report under the cache directory; best effort, never changes the result. */
-    private static void saveDiagnostics(Context context, ImportMetrics.Snapshot snapshot) {
-        try {
-            android.util.Log.i("AudiopileMetrics", ImportMetricReports.render(snapshot));
-            ImportMetricReports.save(new File(context.getCacheDir(), "import-metrics"), snapshot);
-        } catch (IOException | RuntimeException diagnosticFailure) {
-            android.util.Log.w("AudiopileMetrics", "Report unavailable: "
-                    + diagnosticFailure.getClass().getSimpleName());
+            ImportWorkerSupport.saveDiagnostics(context, metrics.snapshot());
         }
     }
 
@@ -156,25 +133,8 @@ public final class PlaylistImportWorker extends Worker {
      * tapped and offers a Cancel action that cancels this work through WorkManager.
      */
     private ForegroundInfo foreground() {
-        Context context = getApplicationContext();
-        NotificationManager manager = context.getSystemService(NotificationManager.class);
-        manager.createNotificationChannel(new NotificationChannel(
-                CHANNEL, context.getString(R.string.downloads_tab), NotificationManager.IMPORTANCE_LOW));
         ImportProgress current = progress;
-        android.app.Notification notification = new NotificationCompat.Builder(context, CHANNEL)
-                .setSmallIcon(R.drawable.ic_sync).setContentTitle(context.getString(R.string.import_notification))
-                .setContentText(current == null ? "" : ImportWorkData.bounded(current.playlistName()))
-                .setOnlyAlertOnce(true).setOngoing(true)
-                .setContentIntent(android.app.PendingIntent.getActivity(context, 0,
-                        new android.content.Intent(context, com.audiopile.app.ui.home.MainActivity.class)
-                                .putExtra("show_downloads", true),
-                        android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE))
-                .addAction(0, context.getString(R.string.cancel),
-                        WorkManager.getInstance(context).createCancelPendingIntent(getId()))
-                .build();
-        int id = getId().hashCode() & Integer.MAX_VALUE;
-        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
-                ? new ForegroundInfo(id, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-                : new ForegroundInfo(id, notification);
+        return ImportWorkerSupport.foreground(getApplicationContext(), getId(), R.string.import_notification,
+                current == null ? "" : ImportWorkData.bounded(current.playlistName()));
     }
 }

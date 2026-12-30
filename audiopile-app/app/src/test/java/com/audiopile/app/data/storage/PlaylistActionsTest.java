@@ -65,6 +65,17 @@ public class PlaylistActionsTest {
         assertEquals(List.of(newUrl), fixture.queued);
     }
 
+    @Test public void aRunningSyncOfAllPlaylistsHoldsEveryStoredPlaylistButNotANewLink() throws Exception {
+        Fixture fixture = new Fixture();
+        fixture.active.add(PlaylistActions.IJobs.ALL_SOURCES);
+        String newUrl = "https://open.spotify.com/playlist/New";
+        assertEquals(PlaylistActions.Outcome.SYNC_ALREADY_ACTIVE,
+                fixture.actions.perform(PlaylistActions.Action.SYNC, REMOTE));
+        assertEquals(PlaylistActions.Outcome.DOWNLOAD_QUEUED,
+                fixture.actions.addOrSync(List.of(new PlaylistLink(URL), new PlaylistLink(newUrl))));
+        assertEquals(List.of(newUrl), fixture.queued);
+    }
+
     @Test public void unlinkedLocalAndDeletedRemoteSourcesCannotBeQueued() throws Exception {
         Fixture fixture = new Fixture();
         assertThrows(StorageException.class, () -> fixture.actions.perform(PlaylistActions.Action.SYNC,

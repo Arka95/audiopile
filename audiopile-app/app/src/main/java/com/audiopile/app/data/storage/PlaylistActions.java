@@ -38,6 +38,9 @@ public final class PlaylistActions {
     }
 
     public interface IJobs {
+        /** Stands for every stored remote playlist in {@link #activeSources()} while an all-playlists sync is unfinished. */
+        String ALL_SOURCES = "*";
+
         Set<String> activeSources() throws IOException;
         void sync(PlaylistLink playlist) throws IOException;
     }
@@ -75,8 +78,9 @@ public final class PlaylistActions {
             boolean hasNewSource = false;
             try (IPlaylistStore store = stores.open()) {
                 for (PlaylistLink playlist : new LinkedHashSet<>(playlists)) {
-                    if (active.contains(playlist.url())) continue;
-                    if (store.playlist(playlist.url()) == null) hasNewSource = true;
+                    boolean stored = store.playlist(playlist.url()) != null;
+                    if (isActive(active, playlist.url(), stored)) continue;
+                    if (!stored) hasNewSource = true;
                     pending.add(playlist);
                 }
             }
@@ -134,9 +138,17 @@ public final class PlaylistActions {
             }
             source = new PlaylistLink(linked.url());
         }
-        if (jobs.activeSources().contains(source.url())) return Outcome.SYNC_ALREADY_ACTIVE;
+        if (isActive(jobs.activeSources(), source.url(), true)) return Outcome.SYNC_ALREADY_ACTIVE;
         jobs.sync(source);
         return Outcome.SYNC_QUEUED;
+    }
+
+    /**
+     * Whether a job already imports the link: a job names it directly, or an unfinished all-playlists sync covers
+     * it because the link is stored (a link not yet in the Store is not part of that sync and is queued normally).
+     */
+    private static boolean isActive(Set<String> active, String url, boolean stored) {
+        return active.contains(url) || (stored && active.contains(IJobs.ALL_SOURCES));
     }
 
     private Outcome delete(Target target) throws IOException, StorageException {

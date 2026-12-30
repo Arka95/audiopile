@@ -2,11 +2,15 @@ package com.audiopile.app.jobs;
 
 import androidx.work.Data;
 
+import com.audiopile.core.MultiPlaylistImportJob;
 import com.audiopile.core.importing.ImportWorkflow;
+import com.audiopile.core.importing.MultiPlaylistWorkflow;
 import com.audiopile.core.model.ImportProgress;
+import com.audiopile.core.stats.JobStatus;
 
 import org.junit.Test;
 
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.Assert.*;
@@ -60,5 +64,41 @@ public class ImportWorkDataTest {
         assertEquals(8, data.getInt("expected_count", -1));
         assertEquals(1234L, data.getLong("wall_ms", -1));
         assertEquals(Optional.empty(), ImportErrorCodes.parse(data.getString("error_code")));
+    }
+
+    @Test public void syncProgressDropsTheLinkCountsWhileLinksAreRead() {
+        ImportProgress reading = new ImportProgress("reading_playlist", "", 5, 0, 0, 0, 0, "https://a", 0, 0);
+        ImportProgress downloading = new ImportProgress("downloading", "", 40, 3, 2, 1, 0, "Song", 1, 20);
+
+        Data data = ImportWorkData.syncStage("reading_playlist", 2, ImportWorkData.syncProgress(reading), 5).build();
+
+        assertEquals(0, data.getInt("total", -1));
+        assertEquals("", data.getString("title"));
+        assertEquals(5, data.getInt("playlists", -1));
+        assertSame(downloading, ImportWorkData.syncProgress(downloading));
+    }
+
+    @Test public void syncReportCarriesAggregateCountsAndFailedPlaylists() {
+        MultiPlaylistWorkflow.PlaylistOutcome ok = new MultiPlaylistWorkflow.PlaylistOutcome(
+                "https://a", "A", "", 5, 3, false, 3);
+        MultiPlaylistWorkflow.PlaylistOutcome broken = new MultiPlaylistWorkflow.PlaylistOutcome(
+                "https://b", "", "source_incomplete", 5, 0, false, 0);
+        MultiPlaylistImportJob.Report partial = new MultiPlaylistImportJob.Report("job", JobStatus.PARTIAL,
+                List.of(ok, broken), 3, 4, 2, 1, 1, 900, 10, 700);
+        MultiPlaylistImportJob.Report clean = new MultiPlaylistImportJob.Report("job", JobStatus.COMPLETED,
+                List.of(ok), 3, 3, 3, 0, 0, 100, 10, 80);
+
+        assertEquals("partial", ImportWorkData.syncOutcome(partial));
+        assertEquals("completed", ImportWorkData.syncOutcome(clean));
+        Data data = ImportWorkData.withSyncReport(ImportWorkData.syncStage("partial", 3, null, 2), partial).build();
+        assertEquals(4, data.getInt("total", -1));
+        assertEquals(4, data.getInt("completed", -1));
+        assertEquals(2, data.getInt("downloaded", -1));
+        assertEquals(1, data.getInt("reused", -1));
+        assertEquals(1, data.getInt("failed", -1));
+        assertEquals(2, data.getInt("playlists", -1));
+        assertEquals(1, data.getInt("playlists_failed", -1));
+        assertTrue(data.getBoolean("count_verified", false));
+        assertEquals(900L, data.getLong("wall_ms", -1));
     }
 }

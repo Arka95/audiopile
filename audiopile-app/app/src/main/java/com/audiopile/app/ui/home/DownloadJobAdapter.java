@@ -48,8 +48,10 @@ public final class DownloadJobAdapter extends ListAdapter<WorkInfo, DownloadJobA
         ItemImportJobBinding view = holder.binding;
         Context context = view.getRoot().getContext();
         Data data = job.getState().isFinished() ? job.getOutputData() : job.getProgress();
+        boolean multiple = ImportJobs.isMultiple(job);
         String name = data.getString("name");
-        view.jobName.setText(name == null || name.isBlank() ? ImportJobs.source(job) : name);
+        view.jobName.setText(multiple ? syncTitle(context, job, data)
+                : name == null || name.isBlank() ? ImportJobs.source(job) : name);
         String stage = data.getString("stage");
         int status = switch (job.getState()) {
             case CANCELLED -> R.string.job_cancelled;
@@ -77,7 +79,12 @@ public final class DownloadJobAdapter extends ListAdapter<WorkInfo, DownloadJobA
         if (job.getState() == WorkInfo.State.RUNNING && title != null && !title.isBlank()) {
             detail += "\n" + context.getString(R.string.job_current, title, data.getInt("attempt", 0));
         }
-        if (job.getState() == WorkInfo.State.SUCCEEDED && !data.getBoolean("count_verified", false)) {
+        if (multiple && data.getInt("playlists_failed", 0) > 0) {
+            int failedPlaylists = data.getInt("playlists_failed", 0);
+            detail += "\n" + context.getResources().getQuantityString(
+                    R.plurals.sync_playlists_failed, failedPlaylists, failedPlaylists);
+        }
+        if (!multiple && job.getState() == WorkInfo.State.SUCCEEDED && !data.getBoolean("count_verified", false)) {
             int expected = data.getInt("expected_count", -1);
             detail += "\n" + (expected > total
                     ? context.getString(R.string.job_source_limited, total, expected)
@@ -95,6 +102,18 @@ public final class DownloadJobAdapter extends ListAdapter<WorkInfo, DownloadJobA
         view.jobAction.setOnClickListener(ignored -> {
             if (job.getState().isFinished()) actions.retry(job); else actions.cancel(job);
         });
+    }
+
+    /**
+     * Titles the all-playlists Sync tile with the number of playlists it covers ("Syncing 5 playlists" while it is
+     * unfinished, "Synced 5 playlists" afterwards); the count is stored with the progress and the final output, and a
+     * generic title is used before the first progress arrives.
+     */
+    private static String syncTitle(Context context, WorkInfo job, Data data) {
+        int playlists = data.getInt("playlists", 0);
+        if (playlists == 0) return context.getString(R.string.sync_all_title);
+        return context.getResources().getQuantityString(job.getState().isFinished()
+                ? R.plurals.sync_playlists_done : R.plurals.sync_playlists_running, playlists, playlists);
     }
 
     /** Returns the string resource that explains a code the user can act on, or 0 when the generic failed text applies. */
