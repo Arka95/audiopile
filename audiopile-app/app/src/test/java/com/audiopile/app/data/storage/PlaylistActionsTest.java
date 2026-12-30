@@ -4,7 +4,7 @@ import com.audiopile.app.data.catalog.CatalogPlaylist;
 import com.audiopile.app.data.catalog.CatalogSong;
 import com.audiopile.app.data.catalog.CatalogStore;
 import com.audiopile.app.data.catalog.CsvCatalogStore;
-import com.audiopile.app.importing.Playlist;
+import com.audiopile.core.model.PlaylistLink;
 import com.audiopile.app.importing.RemoteTrack;
 import com.audiopile.app.data.model.PlaylistDocument;
 
@@ -48,7 +48,7 @@ public class PlaylistActionsTest {
 
     @Test public void pastedCatalogLinkSyncsTheMatchingSource() throws Exception {
         Fixture fixture = new Fixture();
-        assertEquals(PlaylistActions.Outcome.SYNC_QUEUED, fixture.actions.addOrSync(List.of(new Playlist(URL))));
+        assertEquals(PlaylistActions.Outcome.SYNC_QUEUED, fixture.actions.addOrSync(List.of(new PlaylistLink(URL))));
         assertEquals(List.of(URL), fixture.queued);
     }
 
@@ -56,8 +56,8 @@ public class PlaylistActionsTest {
         Fixture fixture = new Fixture();
         fixture.active.add(URL);
         String newUrl = "https://open.spotify.com/playlist/New";
-        var existing = new Playlist(URL);
-        var newPlaylist = new Playlist(newUrl);
+        var existing = new PlaylistLink(URL);
+        var newPlaylist = new PlaylistLink(newUrl);
         assertEquals(PlaylistActions.Outcome.SYNC_ALREADY_ACTIVE, fixture.actions.addOrSync(List.of(existing)));
         assertEquals(PlaylistActions.Outcome.DOWNLOAD_QUEUED,
                 fixture.actions.addOrSync(List.of(existing, newPlaylist, newPlaylist)));
@@ -276,7 +276,7 @@ public class PlaylistActionsTest {
             return Set.copyOf(active);
         }
 
-        @Override public void sync(Playlist playlist) {
+        @Override public void sync(PlaylistLink playlist) {
             queued.add(playlist.url());
             active.add(playlist.url());
         }

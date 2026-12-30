@@ -19,7 +19,7 @@ import com.audiopile.app.data.catalog.DriveCatalogRefresh;
 import com.audiopile.app.data.storage.LibraryLocation;
 import com.audiopile.app.data.storage.LibraryPreferences;
 import com.audiopile.app.databinding.ActivitySettingsBinding;
-import com.audiopile.app.importing.DownloadBatches;
+import com.audiopile.core.importing.DownloadBatches;
 import com.audiopile.app.importing.audio.AudioFormat;
 import com.audiopile.app.importing.audio.AudioSettings;
 import com.audiopile.app.jobs.ImportJobs;

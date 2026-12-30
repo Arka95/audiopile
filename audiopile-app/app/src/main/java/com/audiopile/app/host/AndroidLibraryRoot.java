@@ -21,16 +21,22 @@ import java.util.Optional;
  * document and renames it into place, restores an interrupted replacement, and never overwrites existing audio.
  * Audio paths keep the {@code ../Music/<folder>/<file>} form. Playlist document ids stay SAF document URIs, as
  * saved by earlier app versions; a {@code ../Playlists/<file>} id written by another host is resolved by file name.
- * All calls block on provider I/O and must run on worker threads.
+ * All calls block on provider I/O and must run on worker threads. Playlist document reads and writes and CoverArt
+ * tagging take the app's playlist lock, so an import cannot interleave with a playlist edit made from the UI.
  */
 public final class AndroidLibraryRoot implements ILibraryRoot {
     private static final String PLAYLIST_PREFIX = "../" + PLAYLISTS + "/";
 
     private final LibraryFiles files;
+    private final Object playlistLock;
 
-    /** Wraps already validated library access; {@link LibraryFiles} has checked that the tree is a writable directory. */
-    public AndroidLibraryRoot(LibraryFiles files) {
+    /**
+     * Wraps already validated library access; {@link LibraryFiles} has checked that the tree is a writable directory.
+     * {@code playlistLock} is the monitor the app's playlist repository synchronizes its playlist edits on.
+     */
+    public AndroidLibraryRoot(LibraryFiles files, Object playlistLock) {
         this.files = files;
+        this.playlistLock = playlistLock;
     }
 
     /** The tree URI string the user granted, which is what the app has always hashed to name its database and export state, so existing data is found again. */
@@ -86,7 +92,9 @@ public final class AndroidLibraryRoot implements ILibraryRoot {
      */
     @Override public void addMissingCoverArt(String audioPath, byte[] coverArt, ICancellation cancellation)
             throws IOException, InterruptedException {
-        files.addMissingArtwork(audioPath, coverArt, cancellation::check);
+        synchronized (playlistLock) {
+            files.addMissingArtwork(audioPath, coverArt, cancellation::check);
+        }
     }
 
     /**
@@ -95,15 +103,19 @@ public final class AndroidLibraryRoot implements ILibraryRoot {
      * the {@code ../Playlists/<file>} form (written by a desktop host) is looked up by its file name instead.
      */
     @Override public String existingPlaylist(String documentId, String filename) throws IOException {
-        if (documentId.regionMatches(true, 0, PLAYLIST_PREFIX, 0, PLAYLIST_PREFIX.length())) {
-            String saved = files.existingPlaylist("", documentId.substring(PLAYLIST_PREFIX.length()));
-            return saved.isEmpty() ? files.existingPlaylist("", filename) : saved;
+        synchronized (playlistLock) {
+            if (documentId.regionMatches(true, 0, PLAYLIST_PREFIX, 0, PLAYLIST_PREFIX.length())) {
+                String saved = files.existingPlaylist("", documentId.substring(PLAYLIST_PREFIX.length()));
+                return saved.isEmpty() ? files.existingPlaylist("", filename) : saved;
+            }
+            return files.existingPlaylist(documentId, filename);
         }
-        return files.existingPlaylist(documentId, filename);
     }
 
     /** Writes the M3U text by staging and renaming (keeping the previous document until the rename succeeds) and returns the new document's URI as its id. */
     @Override public String writePlaylist(String filename, String text) throws IOException {
-        return files.writePlaylist(filename, text);
+        synchronized (playlistLock) {
+            return files.writePlaylist(filename, text);
+        }
     }
 }

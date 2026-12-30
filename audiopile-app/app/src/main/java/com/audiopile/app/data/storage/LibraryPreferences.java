@@ -68,13 +68,13 @@ public final class LibraryPreferences {
     }
 
     public int getMaxParallelDownloads() {
-        return com.audiopile.app.importing.DownloadBatches.limit(preferences.getInt(
-                "max_parallel_downloads", com.audiopile.app.importing.DownloadBatches.DEFAULT_PARALLEL));
+        return com.audiopile.core.importing.DownloadBatches.limit(preferences.getInt(
+                "max_parallel_downloads", com.audiopile.core.importing.DownloadBatches.DEFAULT_PARALLEL));
     }
 
     public void setMaxParallelDownloads(int maximum) {
         preferences.edit().putInt("max_parallel_downloads",
-                com.audiopile.app.importing.DownloadBatches.limit(maximum)).apply();
+                com.audiopile.core.importing.DownloadBatches.limit(maximum)).apply();
     }
 
     public AudioSettings getAudioSettings() {

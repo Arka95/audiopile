@@ -7,8 +7,6 @@ import com.audiopile.app.importing.ImportFailure;
 import com.audiopile.app.importing.ImportIds;
 import com.audiopile.app.importing.ImportMetrics;
 import com.audiopile.app.importing.ImportWorkflow;
-import com.audiopile.app.importing.Playlist;
-import com.audiopile.app.importing.RemotePlaylist;
 import com.audiopile.app.importing.RemoteTrack;
 import com.audiopile.app.importing.SongRetryHandler;
 import com.audiopile.app.importing.providers.youtube.NewPipeClient;
@@ -33,7 +31,6 @@ public final class NewPipeDownloader implements ImportWorkflow.Downloader {
     public interface Extractor {
         List<AudioCandidate> search(String query, SongRetryHandler.Cancellation stop) throws Exception;
         List<AudioFormat.Stream> streams(String url, SongRetryHandler.Cancellation stop) throws Exception;
-        RemotePlaylist playlist(Playlist playlist, SongRetryHandler.Cancellation stop) throws Exception;
     }
     interface ContainerPreparer {
         void prepare(File file, AudioFormat format, SongRetryHandler.Cancellation stop) throws Exception;
@@ -136,21 +133,6 @@ public final class NewPipeDownloader implements ImportWorkflow.Downloader {
 
         @Override public ImportWorkflow.Downloader open(RemoteTrack track, IntConsumer progress) throws Exception {
             return child(stop, progress);
-        }
-
-        public RemotePlaylist readPlaylist(Playlist playlist, SongRetryHandler.Cancellation cancellation) throws Exception {
-            try (NewPipeDownloader child = child(() -> { stop.check(); cancellation.check(); }, ignored -> {})) {
-                return child.run(() -> {
-                    try {
-                        return extractor.playlist(playlist, child::check);
-                    } catch (Exception error) {
-                        if (NewPipeClient.isPlaylistParserFailure(error)) {
-                            throw ImportFailure.sourceFormatChanged("The YouTube playlist data could not be parsed.");
-                        }
-                        throw error;
-                    }
-                });
-            }
         }
 
         public int peakOperations() { return peak.get(); }

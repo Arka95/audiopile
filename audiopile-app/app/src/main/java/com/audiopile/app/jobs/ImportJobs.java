@@ -10,9 +10,8 @@ import androidx.work.NetworkType;
 import androidx.work.OneTimeWorkRequest;
 import androidx.work.WorkInfo;
 import androidx.work.WorkManager;
-import com.audiopile.app.importing.ImportFailure;
-import com.audiopile.app.importing.Playlist;
 import com.audiopile.app.importing.ImportIds;
+import com.audiopile.core.model.PlaylistLink;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -28,10 +27,10 @@ public final class ImportJobs {
     private static final String JOB_TAG = "job:";
     private ImportJobs() {}
 
-    public static void enqueue(Context context, List<Playlist> playlists, boolean retryOnly) {
+    public static void enqueue(Context context, List<PlaylistLink> playlists, boolean retryOnly) {
         List<OneTimeWorkRequest> jobs = new ArrayList<>();
         long created = System.currentTimeMillis();
-        for (Playlist playlist : playlists) {
+        for (PlaylistLink playlist : playlists) {
             jobs.add(request(playlist, retryOnly, java.util.UUID.randomUUID().toString(), created++));
         }
         if (!jobs.isEmpty()) WorkManager.getInstance(context).enqueue(jobs);
@@ -40,10 +39,10 @@ public final class ImportJobs {
     /** Refresh each remote source through the ordinary import/download worker.
      * Unique pending refreshes suppress repeated Sync taps while later completed runs remain repeatable.
      */
-    public static void sync(Context context, List<Playlist> playlists) {
+    public static void sync(Context context, List<PlaylistLink> playlists) {
         WorkManager manager = WorkManager.getInstance(context);
         long created = System.currentTimeMillis();
-        for (Playlist playlist : playlists) {
+        for (PlaylistLink playlist : playlists) {
             manager.enqueueUniqueWork("audiopile-sync:" + ImportIds.hash(playlist.url()), ExistingWorkPolicy.KEEP,
                     request(playlist, false, java.util.UUID.randomUUID().toString(), created++));
         }
@@ -60,7 +59,7 @@ public final class ImportJobs {
     /** Persist an individual sync request before reporting it queued to the UI.
      * The same unique-work name keeps repeated taps from creating duplicate refresh jobs.
      */
-    public static void syncAndWait(Context context, Playlist playlist) throws IOException {
+    public static void syncAndWait(Context context, PlaylistLink playlist) throws IOException {
         await(WorkManager.getInstance(context).enqueueUniqueWork(
                 "audiopile-sync:" + ImportIds.hash(playlist.url()), ExistingWorkPolicy.KEEP,
                 request(playlist, false, java.util.UUID.randomUUID().toString(), System.currentTimeMillis()))
@@ -84,7 +83,7 @@ public final class ImportJobs {
     public static void retry(Context context, WorkInfo job) {
         if (!canRetry(job)) return;
         String identity = identity(job);
-        OneTimeWorkRequest attempt = request(new Playlist(source(job)), hasImportedSongs(job), identity,
+        OneTimeWorkRequest attempt = request(new PlaylistLink(source(job)), hasImportedSongs(job), identity,
                 Math.max(System.currentTimeMillis(), created(job) + 1));
         WorkManager.getInstance(context).enqueueUniqueWork(
                 "audiopile-retry:" + identity, ExistingWorkPolicy.KEEP, attempt);
@@ -96,9 +95,7 @@ public final class ImportJobs {
     }
 
     public static boolean hasImportedSongs(WorkInfo job) {
-        String error = job.getOutputData().getString("error_code");
-        if (ImportFailure.Code.SOURCE_FORMAT_CHANGED.value().equals(error)
-                || ImportFailure.Code.SOURCE_INCOMPLETE.value().equals(error)) return false;
+        if (ImportErrorCodes.isSourceFailure(job.getOutputData().getString("error_code"))) return false;
         String name = job.getOutputData().getString("name");
         return name != null && !name.isBlank() && job.getOutputData().getInt("total", 0) > 0;
     }
@@ -136,7 +133,7 @@ public final class ImportJobs {
         return new ArrayList<>(latest.values());
     }
 
-    private static OneTimeWorkRequest request(Playlist playlist, boolean retryOnly, String identity, long created) {
+    private static OneTimeWorkRequest request(PlaylistLink playlist, boolean retryOnly, String identity, long created) {
         return new OneTimeWorkRequest.Builder(PlaylistImportWorker.class)
                 .setInputData(new Data.Builder().putString("url", playlist.url())
                         .putString("playlist_type", playlist.type().name()).putBoolean("retry_only", retryOnly).build())

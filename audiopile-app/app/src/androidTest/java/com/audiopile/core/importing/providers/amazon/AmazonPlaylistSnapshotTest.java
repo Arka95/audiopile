@@ -1,4 +1,4 @@
-package com.audiopile.app.importing.providers.amazon;
+package com.audiopile.core.importing.providers.amazon;
 
 import android.annotation.SuppressLint;
 import android.webkit.WebView;
@@ -7,8 +7,8 @@ import android.webkit.WebViewClient;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 
-import com.audiopile.app.importing.RemotePlaylist;
-import com.audiopile.app.importing.ImportFailure;
+import com.audiopile.core.importing.ImportFailure;
+import com.audiopile.core.model.ProviderPlaylist;
 
 import org.json.JSONObject;
 import org.json.JSONTokener;
@@ -21,13 +21,17 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.Assert.*;
 
-/** Exercises production JavaScript against isolated legacy and React playlist fixtures. */
+/**
+ * Exercises the core Amazon snapshot script inside a real WebView against isolated legacy and React fixtures.
+ * The test lives in core's package because the script and its collector are package-private there; the
+ * JVM tests of core cannot run JavaScript, so this is the only check that the script itself still parses rows.
+ */
 @RunWith(AndroidJUnit4.class)
 public class AmazonPlaylistSnapshotTest {
     private static final String URL = "https://music.amazon.in/playlists/fixture";
 
     @Test public void reactRowsKeepStableIdsPositionsAndPlaylistScopedMetadata() throws Exception {
-        RemotePlaylist result = extract("""
+        ProviderPlaylist result = extract("""
                 <h3 data-testid="PageHeaderMetadata_Headline">Fixture playlist</h3>
                 <div data-testid="PageHeaderMetadata_TertiaryBox_TrackCount">2 SONGS</div>
                 <script>
@@ -54,18 +58,18 @@ public class AmazonPlaylistSnapshotTest {
         assertTrue(result.countVerified());
         assertEquals(2, result.tracks().size());
         assertEquals("Fixture playlist", result.name());
-        assertEquals("B000000001", result.tracks().get(0).songId());
-        assertEquals("B000000001", result.tracks().get(1).songId());
+        assertEquals("B000000001", result.tracks().get(0).trackId());
+        assertEquals("B000000001", result.tracks().get(1).trackId());
         assertEquals(1, result.tracks().get(0).position());
         assertEquals(2, result.tracks().get(1).position());
         assertEquals("Artist", result.tracks().get(0).artist());
         assertEquals("Album", result.tracks().get(0).album());
         assertEquals(123, result.tracks().get(0).durationSeconds());
-        assertEquals("https://images.example/256.jpg", result.tracks().get(0).artworkUrl());
+        assertEquals("https://images.example/256.jpg", result.tracks().get(0).coverArtUrl());
     }
 
     @Test public void legacyRowsRemainReadable() throws Exception {
-        RemotePlaylist result = extract("""
+        ProviderPlaylist result = extract("""
                 <music-detail-header headline="Legacy playlist" tertiary-text="1 song"></music-detail-header>
                 <music-image-row primary-text="Song" primary-href="/albums/ALBUM?trackAsin=B000000001"
                     secondary-text-1="Artist" secondary-text-2="Album">
@@ -74,7 +78,7 @@ public class AmazonPlaylistSnapshotTest {
                 """);
         assertTrue(result.countVerified());
         assertEquals("Legacy playlist", result.name());
-        assertEquals("B000000001", result.tracks().get(0).songId());
+        assertEquals("B000000001", result.tracks().get(0).trackId());
         assertEquals(123, result.tracks().get(0).durationSeconds());
     }
 
@@ -90,7 +94,7 @@ public class AmazonPlaylistSnapshotTest {
         assertEquals(ImportFailure.Code.SOURCE_FORMAT_CHANGED, collector.timeoutFailure().code());
     }
 
-    private static RemotePlaylist extract(String html) throws Exception {
+    private static ProviderPlaylist extract(String html) throws Exception {
         JSONObject snapshot = snapshot(html);
         assertTrue("The playlist must be recognized.", snapshot.getBoolean("ready"));
         AmazonPlaylistImporter.Collector collector = new AmazonPlaylistImporter.Collector(URL);

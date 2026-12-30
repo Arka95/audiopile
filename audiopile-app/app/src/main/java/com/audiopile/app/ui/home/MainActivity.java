@@ -27,7 +27,7 @@ import com.audiopile.app.data.storage.LibraryPreferences;
 import com.audiopile.app.data.storage.PlaylistActions;
 import com.audiopile.app.databinding.ActivityMainBinding;
 import com.audiopile.app.databinding.ActivityLibraryFoldersBinding;
-import com.audiopile.app.importing.Playlist;
+import com.audiopile.core.model.PlaylistLink;
 import com.audiopile.app.jobs.ImportJobs;
 import com.audiopile.app.ui.common.AddDownloadDialog;
 import com.audiopile.app.ui.common.PlaylistActionsViewModel;
@@ -332,7 +332,7 @@ public final class MainActivity extends NavigationActivity {
 
     private void observeRemoteSync() {
         viewModel.getSyncRequests().observe(this, event -> {
-            UiState<List<Playlist>> state = event == null ? null : event.consume();
+            UiState<List<PlaylistLink>> state = event == null ? null : event.consume();
             if (state == null) return;
             renderPlaylistHeader();
             if (state.getStatus() == UiState.Status.SUCCESS) {
@@ -552,7 +552,7 @@ public final class MainActivity extends NavigationActivity {
     }
 
     /** Use the same playlist URL prompt from either tab, keeping each queue action at its caller. */
-    private void showAddDownloadDialog(java.util.function.Consumer<List<Playlist>> submit) {
+    private void showAddDownloadDialog(java.util.function.Consumer<List<PlaylistLink>> submit) {
         AddDownloadDialog.show(this, ((AudiopileApplication) getApplication()).getPlaylistImporters(), submit);
     }
 
@@ -574,7 +574,7 @@ public final class MainActivity extends NavigationActivity {
                 if (item.getUri() != null) texts.add(item.getUri().toString());
             }
         }
-        List<Playlist> urls = ((AudiopileApplication) getApplication()).getPlaylistImporters().fromText(texts);
+        List<PlaylistLink> urls = ((AudiopileApplication) getApplication()).getPlaylistImporters().fromText(texts);
         if (urls.isEmpty()) {
             Snackbar.make(binding.getRoot(), R.string.invalid_share, Snackbar.LENGTH_LONG).show();
             return;
@@ -585,9 +585,9 @@ public final class MainActivity extends NavigationActivity {
     /** Queue validated playlists once a library is available.
      * First-time shares and pasted links use the existing picker before WorkManager starts.
      */
-    private void queueDownloads(List<Playlist> playlists) {
+    private void queueDownloads(List<PlaylistLink> playlists) {
         if (!viewModel.isConfigured()) {
-            for (Playlist playlist : playlists) pendingDownloadUrls.add(playlist.url());
+            for (PlaylistLink playlist : playlists) pendingDownloadUrls.add(playlist.url());
             showDownloads(true);
             launchDirectoryPicker();
             return;
@@ -601,7 +601,7 @@ public final class MainActivity extends NavigationActivity {
      */
     private void queuePendingDownloads() {
         if (pendingDownloadUrls.isEmpty()) return;
-        List<Playlist> playlists = pendingDownloadUrls.stream().map(Playlist::new).toList();
+        List<PlaylistLink> playlists = pendingDownloadUrls.stream().map(PlaylistLink::new).toList();
         pendingDownloadUrls.clear();
         queueDownloads(playlists);
     }

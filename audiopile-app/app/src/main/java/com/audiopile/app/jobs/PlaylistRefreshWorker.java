@@ -10,15 +10,20 @@ import androidx.work.WorkerParameters;
 
 import com.audiopile.app.AudiopileApplication;
 import com.audiopile.app.R;
-import com.audiopile.app.data.catalog.CatalogStores;
-import com.audiopile.app.data.catalog.DriveCatalogRefresh;
-import com.audiopile.app.data.catalog.RemoteCatalogRefresh;
-import com.audiopile.app.data.catalog.SongBlacklist;
-import com.audiopile.app.data.storage.LibraryFiles;
 import com.audiopile.app.data.storage.LibraryPreferences;
-import com.audiopile.app.importing.ImportMetrics;
+import com.audiopile.app.host.AndroidImportHost;
+import com.audiopile.core.PlaylistImportJob;
+import com.audiopile.core.importing.ImportFailure;
+import com.audiopile.core.importing.ImportMetrics;
+import com.audiopile.core.importing.RemoteStoreRefresh;
 
-/** Refreshes local folders or remote metadata in WorkManager without downloading or publishing audio. */
+/**
+ * Refreshes local folders or remote playlist metadata in WorkManager without downloading or publishing Audio.
+ *
+ * <p>The local branch re-reads the library index; the remote branch delegates to core's
+ * {@link PlaylistImportJob#refreshRemote}. Both run under the library configuration lock and stop through
+ * {@link #isStopped()}; the result's {@code message} output is the text the Playlists screen shows.
+ */
 public final class PlaylistRefreshWorker extends Worker {
     public PlaylistRefreshWorker(@NonNull Context context, @NonNull WorkerParameters parameters) {
         super(context, parameters);
@@ -39,7 +44,9 @@ public final class PlaylistRefreshWorker extends Worker {
                 }
                 checkCancelled();
                 return metrics.measure("playlist_refresh", () -> {
-                    if (getInputData().getBoolean("remote", false)) return refreshRemote(app, preferences, root);
+                    if (getInputData().getBoolean("remote", false)) {
+                        return refreshRemote(app, preferences, root, metrics);
+                    }
                     app.getPlaylistRepository().loadPlaylistSummaries();
                     app.getPlaylistRepository().loadLibraryTracks();
                     long generation = app.getPlaylistRepository().getLibraryIndexGeneration();
@@ -60,27 +67,24 @@ public final class PlaylistRefreshWorker extends Worker {
         }
     }
 
-    /** Union library CSV/database metadata, then refresh provider snapshots with per-source persistence.
-     * The importer registry reads provider metadata only; no downloader or M3U publisher is invoked.
+    /**
+     * Refreshes provider snapshots of every stored playlist through core, without downloading Audio or publishing
+     * playlist files. Provider failures are counted in the message; an invalid drive Store fails with its own text.
      */
-    private Result refreshRemote(AudiopileApplication app, LibraryPreferences preferences, Uri root)
-            throws Exception {
-        var outcome = DriveCatalogRefresh.refresh(app, root, preferences.getBackend());
-        if (outcome == DriveCatalogRefresh.Outcome.INVALID_DRIVE_CATALOG) {
-            return failure(R.string.drive_catalog_invalid);
-        }
-        LibraryFiles files = new LibraryFiles(app, root);
-        SongBlacklist blacklist = new SongBlacklist(files.csvFiles().read(SongBlacklist.FILE));
-        try (var store = CatalogStores.open(app, root, preferences.getBackend(), files)) {
-            var refresh = new RemoteCatalogRefresh(store, app.getPlaylistImporters(), blacklist,
-                    this::checkCancelled, snapshot -> {
-                        if (preferences.getBackend() == CatalogStores.Backend.SQLITE) {
-                            CatalogStores.exportPortable(snapshot, files);
-                        }
-                    });
-            RemoteCatalogRefresh.Report report = refresh.run();
+    private Result refreshRemote(AudiopileApplication app, LibraryPreferences preferences, Uri root,
+            ImportMetrics metrics) throws Exception {
+        PlaylistImportJob.Host host = AndroidImportHost.create(app, root, app.getPlaylistRepository());
+        PlaylistImportJob job = new PlaylistImportJob(host, ImportJobOptions.of(preferences.getBackend(),
+                preferences.getAudioSettings(), preferences.getMaxParallelDownloads(), false));
+        try {
+            RemoteStoreRefresh.Report report = job.refreshRemote(this::checkCancelled, metrics);
             return success(app.getString(R.string.remote_playlists_refreshed,
                     report.refreshed(), report.incomplete(), report.failed()));
+        } catch (ImportFailure failure) {
+            if (failure.code() == ImportFailure.Code.DRIVE_STORE_INVALID) {
+                return failure(R.string.drive_catalog_invalid);
+            }
+            throw failure;
         }
     }
 

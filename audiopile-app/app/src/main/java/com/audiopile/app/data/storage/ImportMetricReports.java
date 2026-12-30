@@ -1,7 +1,7 @@
 package com.audiopile.app.data.storage;
 
 import com.audiopile.app.importing.ImportIds;
-import com.audiopile.app.importing.ImportMetrics;
+import com.audiopile.core.importing.ImportMetrics;
 
 import org.json.JSONException;
 import org.json.JSONObject;

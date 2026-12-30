@@ -3,24 +3,15 @@ package com.audiopile.app.importing.audio;
 import com.audiopile.app.importing.AudioCandidate;
 import com.audiopile.app.importing.ImportFailure;
 import com.audiopile.app.importing.ImportMetrics;
-import com.audiopile.app.importing.Playlist;
-import com.audiopile.app.importing.RemotePlaylist;
 import com.audiopile.app.importing.RemoteTrack;
 import com.audiopile.app.importing.SongRetryHandler;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
-import org.schabi.newpipe.extractor.exceptions.AgeRestrictedContentException;
-import org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException;
-import org.schabi.newpipe.extractor.exceptions.ParsingException;
-import org.schabi.newpipe.extractor.exceptions.ReCaptchaException;
 import java.io.File;
 import java.nio.file.Files;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
 import static org.junit.Assert.*;
 
 /** Downloader ownership and source selection use fake extraction/HTTP and synthetic container data. */
@@ -78,57 +69,6 @@ public class NewPipeDownloaderTest {
             extractor.offered = List.of(new AudioFormat.Stream("https://example.test/opus", AudioFormat.WEBM, 160));
             assertEquals(ImportFailure.Code.SOURCE_UNAVAILABLE,
                     assertThrows(ImportFailure.class, () -> child.download(TRACK, VIDEO, true)).code());
-        }
-    }
-
-    @Test public void cancellingMetadataJoinsOnlyItsOwnerAndLeavesOtherGroupsUsable() throws Exception {
-        CountDownLatch started = new CountDownLatch(1);
-        FakeExtractor blocking = new FakeExtractor() {
-            @Override public RemotePlaylist playlist(Playlist p, SongRetryHandler.Cancellation stop) throws Exception {
-                started.countDown();
-                new CountDownLatch(1).await();
-                throw new AssertionError("Cancellation must interrupt extraction.");
-            }
-        };
-        var executor = Executors.newSingleThreadExecutor();
-        try (var owner = group(blocking, AudioMetadataTest.m4a());
-             var other = group(new FakeExtractor(), AudioMetadataTest.m4a())) {
-            var future = executor.submit(() -> owner.readPlaylist(new Playlist(
-                    "https://www.youtube.com/playlist?list=PLtest"), () -> {}));
-            assertTrue(started.await(5, TimeUnit.SECONDS));
-            owner.close();
-            var error = assertThrows(java.util.concurrent.ExecutionException.class, () -> future.get(5, TimeUnit.SECONDS));
-            assertTrue(error.getCause() instanceof InterruptedException);
-            try (var child = other.open(TRACK, ignored -> {})) {
-                assertEquals(VIDEO, child.search(TRACK, 0, Set.of()));
-            }
-        } finally { executor.shutdownNow(); }
-    }
-
-    @Test public void playlistParsingFailuresAreDistinctFromAccessAndTransportFailures() throws Exception {
-        assertEquals(ImportFailure.Code.SOURCE_FORMAT_CHANGED,
-                playlistFailure(new ParsingException("Unexpected playlist data")).code());
-        assertEquals(ImportFailure.Code.SOURCE_FORMAT_CHANGED,
-                playlistFailure(new Exception("Extractor failed", new ParsingException("Unexpected data"))).code());
-        assertNotEquals(ImportFailure.Code.SOURCE_FORMAT_CHANGED,
-                playlistFailure(new ContentNotAvailableException("Unavailable")).code());
-        assertNotEquals(ImportFailure.Code.SOURCE_FORMAT_CHANGED,
-                playlistFailure(new ParsingException("Network error", new java.net.SocketTimeoutException())).code());
-        assertEquals(ImportFailure.Code.AUTH_REQUIRED,
-                playlistFailure(new AgeRestrictedContentException("Sign in")).code());
-        assertEquals(ImportFailure.Code.RATE_LIMITED,
-                playlistFailure(new ReCaptchaException("Verification required", "https://example.test")).code());
-    }
-
-    private ImportFailure playlistFailure(Exception error) throws Exception {
-        FakeExtractor extractor = new FakeExtractor() {
-            @Override public RemotePlaylist playlist(Playlist p, SongRetryHandler.Cancellation stop) throws Exception {
-                throw error;
-            }
-        };
-        try (var group = group(extractor, AudioMetadataTest.m4a())) {
-            return assertThrows(ImportFailure.class, () -> group.readPlaylist(new Playlist(
-                    "https://www.youtube.com/playlist?list=PLtest"), () -> {}));
         }
     }
 
@@ -210,9 +150,6 @@ public class NewPipeDownloaderTest {
         @Override public List<AudioFormat.Stream> streams(String url, SongRetryHandler.Cancellation stop) {
             streamReads++;
             return offered;
-        }
-        @Override public RemotePlaylist playlist(Playlist playlist, SongRetryHandler.Cancellation stop) throws Exception {
-            throw new AssertionError("No metadata extraction expected.");
         }
     }
 }

@@ -14,8 +14,9 @@ import androidx.work.WorkInfo;
 
 import com.audiopile.app.R;
 import com.audiopile.app.databinding.ItemImportJobBinding;
-import com.audiopile.app.importing.ImportFailure;
+import com.audiopile.app.jobs.ImportErrorCodes;
 import com.audiopile.app.jobs.ImportJobs;
+import com.audiopile.core.importing.ImportFailure;
 
 /** Renders WorkManager state and persisted progress without owning background work. */
 public final class DownloadJobAdapter extends ListAdapter<WorkInfo, DownloadJobAdapter.Holder> {
@@ -59,16 +60,10 @@ public final class DownloadJobAdapter extends ListAdapter<WorkInfo, DownloadJobA
             default -> R.string.job_queued;
         };
         String error = data.getString("error_code");
-        if (status == R.string.job_failed && ImportFailure.Code.SOURCE_FORMAT_CHANGED.value().equals(error)) {
-            view.jobStatus.setText(R.string.job_format_changed);
-        } else if (status == R.string.job_failed && ImportFailure.Code.SOURCE_INCOMPLETE.value().equals(error)) {
-            view.jobStatus.setText(R.string.job_source_incomplete);
-        } else if (status == R.string.job_failed && ImportFailure.Code.DRIVE_CATALOG_INVALID.value().equals(error)) {
-            view.jobStatus.setText(R.string.drive_catalog_invalid);
-        } else if (status == R.string.job_failed && ImportFailure.Code.DRIVE_CATALOG_CHANGED.value().equals(error)) {
-            view.jobStatus.setText(R.string.drive_catalog_changed);
-        } else if (status == R.string.job_failed && ImportFailure.Code.DRIVE_CATALOG_CONFLICT.value().equals(error)) {
-            view.jobStatus.setText(R.string.drive_catalog_conflict);
+        ImportFailure.Code code = ImportErrorCodes.parse(error).orElse(null);
+        int specific = status == R.string.job_failed && code != null ? specificFailureMessage(code) : 0;
+        if (specific != 0) {
+            view.jobStatus.setText(specific);
         } else {
             view.jobStatus.setText(status == R.string.job_failed
                     ? context.getString(status, error == null ? "unknown" : error) : context.getString(status));
@@ -100,6 +95,18 @@ public final class DownloadJobAdapter extends ListAdapter<WorkInfo, DownloadJobA
         view.jobAction.setOnClickListener(ignored -> {
             if (job.getState().isFinished()) actions.retry(job); else actions.cancel(job);
         });
+    }
+
+    /** Returns the string resource that explains a code the user can act on, or 0 when the generic failed text applies. */
+    private static int specificFailureMessage(ImportFailure.Code code) {
+        return switch (code) {
+            case SOURCE_FORMAT_CHANGED -> R.string.job_format_changed;
+            case SOURCE_INCOMPLETE -> R.string.job_source_incomplete;
+            case DRIVE_STORE_INVALID -> R.string.drive_catalog_invalid;
+            case DRIVE_STORE_CHANGED -> R.string.drive_catalog_changed;
+            case DRIVE_STORE_CONFLICT -> R.string.drive_catalog_conflict;
+            default -> 0;
+        };
     }
 
     static final class Holder extends RecyclerView.ViewHolder {

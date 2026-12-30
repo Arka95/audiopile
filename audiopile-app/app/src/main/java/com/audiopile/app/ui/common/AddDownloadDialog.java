@@ -9,8 +9,8 @@ import androidx.appcompat.app.AlertDialog;
 
 import com.audiopile.app.R;
 import com.audiopile.app.databinding.DialogAddDownloadBinding;
-import com.audiopile.app.importing.Playlist;
-import com.audiopile.app.importing.PlaylistImporterRegistry;
+import com.audiopile.core.importing.PlaylistImporterRegistry;
+import com.audiopile.core.model.PlaylistLink;
 
 import java.util.List;
 import java.util.function.Consumer;
@@ -22,7 +22,7 @@ public final class AddDownloadDialog {
     /** Keep invalid input available for correction and submit canonical links to the caller.
      * The button and keyboard action use the same validation.
      */
-    public static void show(Context context, PlaylistImporterRegistry importers, Consumer<List<Playlist>> submit) {
+    public static void show(Context context, PlaylistImporterRegistry importers, Consumer<List<PlaylistLink>> submit) {
         var builder = UiPrompts.dialog(context);
         var form = DialogAddDownloadBinding.inflate(LayoutInflater.from(builder.getContext()));
         AlertDialog dialog = builder.setTitle(R.string.add_download).setView(form.getRoot())
@@ -30,7 +30,7 @@ public final class AddDownloadDialog {
                 .setPositiveButton(R.string.download, null).show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             CharSequence text = form.playlistLink.getText();
-            List<Playlist> playlists = importers.fromText(List.of(text == null ? "" : text));
+            List<PlaylistLink> playlists = importers.fromText(List.of(text == null ? "" : text));
             if (playlists.isEmpty()) {
                 form.getRoot().setError(context.getString(R.string.invalid_share));
                 return;
