@@ -167,8 +167,7 @@ public final class MultiPlaylistWorkflow {
     private void processPlaylists(List<String> urls) throws Exception {
         try {
             List<Item> items = distinctItems(urls);
-            AtomicInteger started = new AtomicInteger();
-            DownloadBatches.run(items, parallelism, item -> processPlaylist(item, started, urls.size()), () -> { });
+            DownloadBatches.run(items, parallelism, this::processPlaylist, () -> { });
         } catch (Exception | Error failure) {
             try {
                 rows = staging.playlists(jobId);
@@ -206,16 +205,25 @@ public final class MultiPlaylistWorkflow {
             else staging.putFailure(jobId, ordinal, url, (System.nanoTime() - start) / 1_000_000, failureCode);
             ordinal++;
         }
+        run.playlistsTotal = ordinal;
+        run.playlistsFinished.addAndGet(ordinal - items.size());
         return items;
     }
 
     /**
-     * Processes one playlist completely: reads it, stores it, downloads its Tracks and publishes it. A playlist
-     * that cannot be read or stored is recorded as failed and ends here without stopping the other workers.
+     * Processes one playlist completely: reads it, stores it, downloads its Tracks and publishes it, then counts
+     * it as finished. A playlist that cannot be read or stored is recorded as failed and counts as finished too,
+     * without stopping the other workers; a cancellation or an unexpected failure leaves it uncounted.
      */
-    private void processPlaylist(Item item, AtomicInteger started, int total) throws Exception {
+    private void processPlaylist(Item item) throws Exception {
         cancellation.check();
-        ProviderPlaylist playlist = read(item, started.incrementAndGet(), total);
+        processOne(item);
+        run.playlistFinished();
+    }
+
+    /** The steps of one playlist; each returns early when the playlist failed, which only ends this playlist. */
+    private void processOne(Item item) throws Exception {
+        ProviderPlaylist playlist = read(item);
         if (playlist == null) return;
         ImportStages.Prepared prepared = store(item, playlist);
         if (prepared == null) return;
@@ -247,9 +255,9 @@ public final class MultiPlaylistWorkflow {
      * Only cancellation ends the job; any other read failure is staged as that playlist's failure and yields
      * {@code null}.
      */
-    private ProviderPlaylist read(Item item, int position, int total) throws Exception {
+    private ProviderPlaylist read(Item item) throws Exception {
         long start = System.nanoTime();
-        run.reading(position, total, item.link().url());
+        run.reading(item.link().url());
         ProviderPlaylist playlist = null;
         String failureCode = "";
         try {

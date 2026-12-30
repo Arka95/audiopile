@@ -225,6 +225,22 @@ public abstract class MultiPlaylistJobScenarios {
         assertEquals(List.of(2, 3), totals);
     }
 
+    @Test public void everyUpdateCarriesTheJobsPlaylistCountsAndAFailedPlaylistCountsAsFinished() throws Exception {
+        provide(ONE, "One", A);
+        provide(TWO, "Two", B);
+        List<ImportProgress> updates = Collections.synchronizedList(new ArrayList<>());
+
+        job(databases(), developer(), Clock.systemUTC(), STALE_AFTER)
+                .run(List.of(ONE, MISSING, TWO), () -> {}, updates::add, event -> {});
+
+        List<Integer> finished = updates.stream().map(ImportProgress::playlistsFinished).toList();
+        assertTrue(updates.stream().allMatch(update -> update.playlistsTotal() == 3));
+        assertEquals(finished.stream().sorted().toList(), finished);
+        assertEquals(3, finished.get(finished.size() - 1).intValue());
+        assertTrue(updates.stream().filter(update -> "reading_playlist".equals(update.stage()))
+                .allMatch(update -> update.attempt() == 0 && update.title().startsWith("https://")));
+    }
+
     @Test public void syncingAnUnchangedPlaylistWritesNoTrackRows() throws Exception {
         provide(ONE, "One", A, B, C);
         run(ONE);

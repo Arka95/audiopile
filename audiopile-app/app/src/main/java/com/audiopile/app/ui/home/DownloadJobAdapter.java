@@ -53,10 +53,13 @@ public final class DownloadJobAdapter extends ListAdapter<WorkInfo, DownloadJobA
         view.jobName.setText(multiple ? syncTitle(context, job, data)
                 : name == null || name.isBlank() ? ImportJobs.source(job) : name);
         String stage = data.getString("stage");
+        boolean syncRunning = multiple && job.getState() == WorkInfo.State.RUNNING;
+        int playlists = data.getInt("playlists", 0);
         int status = switch (job.getState()) {
             case CANCELLED -> R.string.job_cancelled;
             case FAILED -> R.string.job_failed;
-            case SUCCEEDED -> "partial".equals(stage) ? R.string.job_partial : R.string.job_completed;
+            case SUCCEEDED -> "partial".equals(stage) ? (multiple ? R.string.job_partial_sync : R.string.job_partial)
+                    : R.string.job_completed;
             case RUNNING -> "reading_playlist".equals(stage) ? R.string.job_reading
                     : "updating_playlists".equals(stage) ? R.string.job_publishing : R.string.job_downloading;
             default -> R.string.job_queued;
@@ -70,26 +73,22 @@ public final class DownloadJobAdapter extends ListAdapter<WorkInfo, DownloadJobA
             view.jobStatus.setText(status == R.string.job_failed
                     ? context.getString(status, error == null ? "unknown" : error) : context.getString(status));
         }
-        int readingTotal = data.getInt("reading_total", 0);
-        if (multiple && job.getState() == WorkInfo.State.RUNNING && "reading_playlist".equals(stage) && readingTotal > 0) {
-            int readingPosition = data.getInt("reading_position", 0);
-            view.jobStatus.setText(name == null || name.isBlank()
-                    ? context.getString(R.string.job_reading_counted, readingPosition, readingTotal)
-                    : context.getString(R.string.job_reading_named, readingPosition, readingTotal, name));
+        if (syncRunning && playlists > 0) {
+            view.jobStatus.setText(context.getString(R.string.job_sync_progress,
+                    data.getInt("playlists_done", 0), playlists));
         }
         int total = data.getInt("total", 0);
         int completed = data.getInt("completed", 0);
-        String detail = context.getString(R.string.job_counts, completed, total,
-                data.getInt("downloaded", 0), data.getInt("reused", 0), data.getInt("failed", 0));
-        String title = data.getString("title");
+        String detail = context.getString(syncRunning ? R.string.job_counts_running : R.string.job_counts,
+                completed, total, data.getInt("downloaded", 0), data.getInt("reused", 0), data.getInt("failed", 0));
         detail += "\n" + context.getString(R.string.job_parallel_limit, data.getInt("parallel_limit", 1));
-        if (job.getState() == WorkInfo.State.RUNNING && title != null && !title.isBlank()) {
-            detail += "\n" + context.getString(R.string.job_current, title, data.getInt("attempt", 0));
-        }
+        if (job.getState() == WorkInfo.State.RUNNING) detail += activityLine(context, multiple, stage, name, data);
         if (multiple && data.getInt("playlists_failed", 0) > 0) {
             int failedPlaylists = data.getInt("playlists_failed", 0);
             detail += "\n" + context.getResources().getQuantityString(
                     R.plurals.sync_playlists_failed, failedPlaylists, failedPlaylists);
+            String listed = data.getString("failed_playlists");
+            if (listed != null && !listed.isBlank()) detail += failedPlaylistLines(context, listed);
         }
         if (!multiple && job.getState() == WorkInfo.State.SUCCEEDED && !data.getBoolean("count_verified", false)) {
             int expected = data.getInt("expected_count", -1);
@@ -98,9 +97,10 @@ public final class DownloadJobAdapter extends ListAdapter<WorkInfo, DownloadJobA
                     : context.getString(R.string.job_unverified));
         }
         view.jobDetail.setText(detail);
-        view.jobProgress.setIndeterminate(total == 0 && !job.getState().isFinished());
-        view.jobProgress.setProgress(total == 0 ? 0
-                : Math.min(100, (completed * 100 + data.getInt("percent", 0)) / total));
+        boolean playlistBar = multiple && playlists > 0;
+        view.jobProgress.setIndeterminate(!playlistBar && total == 0 && !job.getState().isFinished());
+        view.jobProgress.setProgress(playlistBar ? Math.min(100, data.getInt("playlists_done", 0) * 100 / playlists)
+                : total == 0 ? 0 : Math.min(100, (completed * 100 + data.getInt("percent", 0)) / total));
         boolean retry = ImportJobs.canRetry(job);
         boolean failedOnly = ImportJobs.hasImportedTracks(job);
         view.jobAction.setVisibility(!job.getState().isFinished() || retry ? View.VISIBLE : View.GONE);
@@ -109,6 +109,47 @@ public final class DownloadJobAdapter extends ListAdapter<WorkInfo, DownloadJobA
         view.jobAction.setOnClickListener(ignored -> {
             if (job.getState().isFinished()) actions.retry(job); else actions.cancel(job);
         });
+    }
+
+    /**
+     * The line that says what the running job did last: the Track being downloaded (with its attempt when it is
+     * a real download), and for an all-playlists sync also the playlist being read or whose files are being
+     * updated. Parallel workers share the job, so this is the latest activity of any of them. Empty when there is none.
+     */
+    private static String activityLine(Context context, boolean multiple, String stage, String name, Data data) {
+        String title = data.getString("title");
+        if (title != null && !title.isBlank()) {
+            int attempt = data.getInt("attempt", 0);
+            return "\n" + (attempt > 0 ? context.getString(R.string.job_current, title, attempt) : title);
+        }
+        if (!multiple || name == null || name.isBlank()) return "";
+        if ("reading_playlist".equals(stage)) return "\n" + context.getString(R.string.job_reading_named, name);
+        if ("updating_playlists".equals(stage)) return "\n" + context.getString(R.string.job_publishing_named, name);
+        return "";
+    }
+
+    /**
+     * Turns the stored "name · code" lines of the failed playlists into bullet lines "name: reason", where the
+     * reason is a sentence for the codes a user can understand and the plain code otherwise.
+     */
+    private static String failedPlaylistLines(Context context, String listed) {
+        StringBuilder lines = new StringBuilder();
+        for (String line : listed.split("\n")) {
+            int cut = line.lastIndexOf(" · ");
+            String name = cut < 0 ? line : line.substring(0, cut);
+            String code = cut < 0 ? "" : line.substring(cut + 3);
+            ImportFailure.Code known = ImportErrorCodes.parse(code).orElse(null);
+            int reason = known == null ? 0 : switch (known) {
+                case SOURCE_INCOMPLETE -> R.string.sync_failure_incomplete;
+                case STORAGE -> R.string.sync_failure_storage;
+                case SOURCE_FORMAT_CHANGED -> R.string.sync_failure_format;
+                case SOURCE_UNAVAILABLE -> R.string.sync_failure_unavailable;
+                default -> 0;
+            };
+            lines.append("\n• ").append(context.getString(R.string.sync_playlist_failure, name,
+                    reason == 0 ? code : context.getString(reason)));
+        }
+        return lines.toString();
     }
 
     /**

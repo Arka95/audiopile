@@ -36,6 +36,9 @@ final class ImportRun {
     private volatile StoredPlaylist playlist;
     /** When set, the job-wide Track total reported by every progress update, instead of the per-step value. */
     volatile IntSupplier jobTotal;
+    /** Playlists of a multi-playlist job that have ended (published or failed), and how many the job covers; 0 for one playlist. */
+    final AtomicInteger playlistsFinished = new AtomicInteger();
+    volatile int playlistsTotal;
 
     ImportRun(ImportMetrics metrics, ICancellation cancellation,
             IProgressListener listener, StoredPlaylist existing) {
@@ -79,17 +82,24 @@ final class ImportRun {
         listener.update(new ImportProgress(stage, name, overall == null ? total : overall.getAsInt(),
                 completed.get(), downloaded.get(),
                 reused.get(), failed.get(), title, attempt,
-                percentages.values().stream().mapToInt(Integer::intValue).sum()));
+                percentages.values().stream().mapToInt(Integer::intValue).sum(),
+                playlistsFinished.get(), playlistsTotal));
     }
 
     /**
-     * Tells the listener which link a multi-playlist PARSE stage is reading: {@code position} is the 1-based
-     * place of the link among the {@code total} links of the job and {@code url} its canonical address. The
-     * playlist name is not known before the read, so it is left empty; a caller that already knows it can look it
-     * up by {@code url}. {@code completed} carries the position here instead of a Track count.
+     * Tells the listener that a multi-playlist PARSE stage starts reading the link {@code url} (its canonical
+     * address). The playlist name is not known before the read, so it is left empty and the address travels in
+     * the title; a caller that already knows the name can look it up by {@code url}. The update carries the same
+     * run-wide counters as every other update.
      */
-    void reading(int position, int total, String url) {
-        listener.update(new ImportProgress("reading_playlist", "", total, position, 0, 0, 0, url, 0, 0));
+    void reading(String url) {
+        progress("reading_playlist", "", 0, url, 0);
+    }
+
+    /** Records that one playlist of a multi-playlist job has ended and tells the listener the new count. */
+    void playlistFinished() {
+        playlistsFinished.incrementAndGet();
+        progress("playlist_finished", "", 0, "", 0);
     }
 
     /**

@@ -4,8 +4,12 @@ import androidx.work.Data;
 
 import com.audiopile.core.MultiPlaylistImportJob;
 import com.audiopile.core.importing.ImportWorkflow;
+import com.audiopile.core.importing.MultiPlaylistWorkflow;
 import com.audiopile.core.model.ImportProgress;
 import com.audiopile.core.stats.JobStatus;
+
+import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * Builds the WorkManager {@link Data} that the import worker publishes as progress and as final output.
@@ -13,13 +17,15 @@ import com.audiopile.core.stats.JobStatus;
  * <p>Responsible for the stable key names and value ranges the Downloads screen reads ({@code stage}, {@code name},
  * {@code title}, {@code total}, {@code completed}, {@code downloaded}, {@code reused}, {@code failed},
  * {@code attempt}, {@code percent}, {@code parallel_limit}, {@code count_verified}, {@code expected_count},
- * {@code wall_ms}, {@code error_code}) and, for the all-playlists sync, {@code playlists} and
+ * {@code wall_ms}, {@code error_code}) and, for the all-playlists sync, {@code playlists}, {@code playlists_done} and
  * {@code playlists_failed}. Pure mapping from core's {@link ImportProgress}, {@link ImportWorkflow.Report} and
  * {@link MultiPlaylistImportJob.Report}; no Android services, so it runs in JVM tests.
  */
 public final class ImportWorkData {
     /** Longest playlist name or Track title stored, which keeps each Data value well under WorkManager's size limit. */
     static final int MAX_TEXT = 250;
+    /** Most failed playlists whose name and code are listed in the final output of a sync. */
+    static final int MAX_FAILED_LISTED = 8;
 
     private ImportWorkData() {}
 
@@ -34,7 +40,7 @@ public final class ImportWorkData {
                     .putInt("total", current.total()).putInt("completed", current.completed())
                     .putInt("downloaded", current.downloaded()).putInt("reused", current.reused())
                     .putInt("failed", current.failed()).putInt("attempt", current.attempt())
-                    .putInt("percent", current.percent());
+                    .putInt("percent", current.percent()).putInt("playlists_done", current.playlistsFinished());
         }
         return builder;
     }
@@ -51,23 +57,14 @@ public final class ImportWorkData {
     }
 
     /**
-     * Maps one progress update of the all-playlists sync to what the Downloads tab shows: while links are being read
-     * the update counts links, not Tracks, so the Track total is cleared (the bar stays indeterminate) and the link
-     * being read is not shown as a Track title; later stages pass through unchanged.
+     * Names the playlist a reading update is about: the update carries only the link in its title, so the stage data
+     * takes the known {@code name} (possibly empty) and leaves the title empty. Other updates pass through unchanged.
      */
-    public static ImportProgress syncProgress(ImportProgress value) {
+    public static ImportProgress syncProgress(ImportProgress value, String name) {
         if (!"reading_playlist".equals(value.stage())) return value;
-        return new ImportProgress(value.stage(), "", 0, 0, 0, 0, 0, "", 0, 0);
-    }
-
-    /**
-     * Adds which playlist an all-playlists sync is reading: its 1-based place ({@code reading_position}) among the
-     * links of the job ({@code reading_total}) and its name, which replaces the empty name of the stage data. The
-     * name may be empty when it is not known yet.
-     */
-    public static Data.Builder withReading(Data.Builder builder, String name, int position, int total) {
-        return builder.putString("name", bounded(name)).putInt("reading_position", position)
-                .putInt("reading_total", total);
+        return new ImportProgress(value.stage(), name, value.total(), value.completed(), value.downloaded(),
+                value.reused(), value.failed(), "", 0, value.percent(), value.playlistsFinished(),
+                value.playlistsTotal());
     }
 
     /** Like {@link #stage} for the all-playlists sync: also carries how many playlists the job covers ({@code playlists}). */
@@ -86,10 +83,35 @@ public final class ImportWorkData {
      * time. The count is marked verified because a sync has no single provider total to compare with.
      */
     public static Data.Builder withSyncReport(Data.Builder builder, MultiPlaylistImportJob.Report report) {
+        return withSyncReport(builder, report, Map.of());
+    }
+
+    /**
+     * Like {@link #withSyncReport(Data.Builder, MultiPlaylistImportJob.Report)} and also lists the playlists that
+     * failed as {@code failed_playlists}, one "name · code" line each, at most {@link #MAX_FAILED_LISTED} lines. A
+     * playlist whose name the report lacks (it failed before it was read) takes its name from {@code names}, keyed by link.
+     */
+    public static Data.Builder withSyncReport(Data.Builder builder, MultiPlaylistImportJob.Report report,
+            Map<String, String> names) {
+        String failures = report.playlists().stream().filter(MultiPlaylistWorkflow.PlaylistOutcome::failed)
+                .limit(MAX_FAILED_LISTED).map(outcome -> failureLine(outcome, names))
+                .collect(Collectors.joining("\n"));
+        return withSyncCounts(builder, report).putString("failed_playlists", failures);
+    }
+
+    /** "name · code" for a failed playlist, using the known name, else the one looked up by link, else a generic label. */
+    private static String failureLine(MultiPlaylistWorkflow.PlaylistOutcome outcome, Map<String, String> names) {
+        String name = outcome.name().isBlank() ? names.getOrDefault(outcome.url(), "") : outcome.name();
+        return bounded(name.isBlank() ? "Playlist" : name) + " · " + outcome.failureCode();
+    }
+
+    /** The counters shared by every final sync output; see {@link #withSyncReport(Data.Builder, MultiPlaylistImportJob.Report)}. */
+    private static Data.Builder withSyncCounts(Data.Builder builder, MultiPlaylistImportJob.Report report) {
         return builder.putInt("total", report.occurrences()).putInt("completed", report.occurrences())
                 .putInt("downloaded", report.downloaded()).putInt("reused", report.reused())
                 .putInt("failed", report.failed()).putInt("percent", 0)
-                .putInt("playlists", report.playlists().size()).putInt("playlists_failed", report.playlistsFailed())
+                .putInt("playlists", report.playlists().size()).putInt("playlists_done", report.playlists().size())
+                .putInt("playlists_failed", report.playlistsFailed())
                 .putBoolean("count_verified", true).putLong("wall_ms", report.totalMillis());
     }
 
