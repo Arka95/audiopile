@@ -7,7 +7,7 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 /** Exclusions persist across devices and use the same provider-aware identity rules as downloads. */
 public class TrackBlacklistTest {
-    @Test public void idsRoundTripWithoutBlockingDifferentRecordingsWithTheSameTitle() throws Exception {
+    @Test public void idsRoundTripWithoutBlockingDifferentAudioWithTheSameTitle() throws Exception {
         TrackBlacklist blacklist = new TrackBlacklist("");
         blacklist.add(track("spotify:one", "Title", "Artist"));
         blacklist.add(track("spotify:one", "Title", "Artist"));

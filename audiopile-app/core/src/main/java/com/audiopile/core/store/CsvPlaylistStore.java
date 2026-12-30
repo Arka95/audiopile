@@ -141,12 +141,6 @@ public final class CsvPlaylistStore implements IPlaylistStore {
         tracks.putAll(updatedTracks);
     }
 
-    @Override public synchronized Map<String, Integer> trackCounts() {
-        Map<String, Integer> counts = new LinkedHashMap<>();
-        for (StoredTrack track : tracks.values()) counts.merge(track.playlistUrl(), 1, Integer::sum);
-        return counts;
-    }
-
     @Override public synchronized void putTrack(StoredTrack track) throws IOException {
         if (!playlists.containsKey(track.playlistUrl())) {
             throw new IOException("The track has no playlist store entry.");

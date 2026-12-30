@@ -53,7 +53,7 @@ final class DownloadAudioAction implements IImportAction<ImportStages.Prepared, 
             run.progress("downloading", prepared.playlist().name(), prepared.tracks().size(), track.title(),
                     run.attempts.getOrDefault(track.identity(), 0));
         });
-        try (AutoCloseable owned = downloaders.ownsChildren() ? downloader : () -> {}) {
+        try (downloader) {
             for (StoredTrack original : group) {
                 run.cancellation.check();
                 progress(prepared, original.track().title(), 0);

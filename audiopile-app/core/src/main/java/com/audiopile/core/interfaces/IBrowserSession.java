@@ -8,7 +8,7 @@ import java.util.function.Predicate;
  * One isolated web browser page, supplied by the host platform.
  *
  * <p>Amazon Music playlists are built by scripts in the page, so they can only be read from a real
- * browser. The host implements this with a WebView on Android or a headless browser on desktop.
+ * browser. The host implements this with an embedded or headless browser.
  * All calls block the calling thread and must not be made from a UI thread.
  */
 public interface IBrowserSession extends Closeable {

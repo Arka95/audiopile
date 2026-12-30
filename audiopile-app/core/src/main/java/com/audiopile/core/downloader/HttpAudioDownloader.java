@@ -25,8 +25,9 @@ final class HttpAudioDownloader implements AutoCloseable {
     private String previousUrl = "";
     private record ResponseLength(long total, long end) {}
 
-    HttpAudioDownloader(ICancellation stop) {
-        this(url -> (HttpURLConnection) URI.create(url).toURL().openConnection(), stop);
+    /** The production connection opener: a plain {@link HttpURLConnection} for the URL. */
+    static HttpURLConnection openConnection(String url) throws IOException {
+        return (HttpURLConnection) URI.create(url).toURL().openConnection();
     }
 
     HttpAudioDownloader(IConnections connections, ICancellation stop) {

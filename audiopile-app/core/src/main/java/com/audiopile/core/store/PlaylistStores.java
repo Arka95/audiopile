@@ -105,11 +105,6 @@ public final class PlaylistStores {
         exports.commit(root, playlistsHash, tracksHash, fingerprint(playlistsHash, tracksHash));
     }
 
-    /** Check for external edits before a job can overwrite the portable store. */
-    public static void requirePortableExportReady(ILibraryRoot root, IStateStore state) throws IOException {
-        requirePortableExportReady(root, root.csvFiles(), new PortableStoreExport(state));
-    }
-
     private static void requirePortableExportReady(
             ILibraryRoot root, ITextFiles drive, PortableStoreExport exports) throws IOException {
         String playlists = drive.read(CsvPlaylistStore.PLAYLIST_FILE);

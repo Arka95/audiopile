@@ -210,7 +210,7 @@ public final class AmazonPlaylistImporter extends ProviderPlaylistImporter {
         return new ImportFailure(ImportFailure.Code.SOURCE_UNAVAILABLE, -1, message);
     }
 
-    /** Merges virtualized snapshots by playlist slot, retaining repeated recordings and count evidence. */
+    /** Merges virtualized snapshots by playlist slot, retaining repeated tracks and count evidence. */
     static final class Collector {
         private final String url;
         private final Map<String, ProviderTrack> rows = new LinkedHashMap<>();

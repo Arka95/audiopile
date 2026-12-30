@@ -89,15 +89,6 @@ public final class SqlitePlaylistStore implements IPlaylistStore {
         });
     }
 
-    @Override public synchronized Map<String, Integer> trackCounts() throws IOException {
-        Map<String, Integer> counts = new LinkedHashMap<>();
-        for (Map<String, String> row : database.query(
-                "SELECT playlist_url, COUNT(*) AS total FROM " + TRACKS + " GROUP BY playlist_url")) {
-            counts.put(row.get("playlist_url"), Integer.parseInt(row.get("total")));
-        }
-        return counts;
-    }
-
     @Override public synchronized void putTrack(StoredTrack stored) throws IOException {
         StoredPlaylist playlist = playlist(stored.playlistUrl());
         if (playlist == null) {

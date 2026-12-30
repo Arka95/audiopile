@@ -106,7 +106,7 @@ public final class NewPipeClient implements YouTubeAudioDownloader.IExtractor {
         }
     }
 
-    /** Extract a bounded candidate list for the shared recording matcher, leaving retries to the workflow.
+    /** Extract a bounded candidate list for the shared audio matcher, leaving retries to the workflow.
      * Search results carry canonical watch URLs and source attribution rather than media/CDN URLs.
      */
     @Override public List<AudioCandidate> search(String query, ICancellation stop) throws Exception {

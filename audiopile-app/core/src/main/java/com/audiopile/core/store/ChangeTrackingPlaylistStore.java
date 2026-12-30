@@ -6,7 +6,6 @@ import com.audiopile.core.model.StoredPlaylist;
 import com.audiopile.core.model.StoredTrack;
 import java.io.IOException;
 import java.util.List;
-import java.util.Map;
 /** Records pending phone-side store changes before delegating mutations to SQLite. */
 final class ChangeTrackingPlaylistStore implements IPlaylistStore {
     interface IBeforeChange {
@@ -25,7 +24,6 @@ final class ChangeTrackingPlaylistStore implements IPlaylistStore {
     @Override public StoredPlaylist playlist(String url) throws IOException { return delegate.playlist(url); }
     @Override public List<StoredTrack> tracks(String url) throws IOException { return delegate.tracks(url); }
     @Override public StoredTrack downloaded(ProviderTrack track) throws IOException { return delegate.downloaded(track); }
-    @Override public Map<String, Integer> trackCounts() throws IOException { return delegate.trackCounts(); }
 
     @Override public void putPlaylist(StoredPlaylist playlist) throws IOException {
         beforeChange.mark();

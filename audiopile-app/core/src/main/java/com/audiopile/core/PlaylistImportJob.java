@@ -1,6 +1,6 @@
 package com.audiopile.core;
 
-import com.audiopile.core.downloader.YouTubeAudioDownloader;
+import com.audiopile.core.downloader.YouTubeAudioDownloaderFactory;
 import com.audiopile.core.interfaces.ICancellation;
 import com.audiopile.core.importing.DownloadRetryHandler;
 import com.audiopile.core.importing.HttpPlaylistPageReader;
@@ -84,7 +84,7 @@ public final class PlaylistImportJob {
             refreshDriveStore(storeHost, metrics);
             try (IPlaylistStore store = metrics.measure("store_open",
                          () -> PlaylistStores.open(storeHost, options.backend()));
-                 YouTubeAudioDownloader.Group downloaders = new YouTubeAudioDownloader.Group(
+                 YouTubeAudioDownloaderFactory downloaders = new YouTubeAudioDownloaderFactory(
                          host.workDirectory(), metrics.runId(), options.audio(), cancellation, metrics)) {
                 ImportLibrary library = new ImportLibrary(
                         host.root(), host.state(), LOCKS.computeIfAbsent(host.root().id(), id -> new Object()), metrics);
@@ -112,7 +112,7 @@ public final class PlaylistImportJob {
         }
     }
 
-    private PlaylistImporterRegistry importers(YouTubeAudioDownloader.Group downloaders) {
+    private PlaylistImporterRegistry importers(YouTubeAudioDownloaderFactory downloaders) {
         return new PlaylistImporterRegistry(List.of(
                 new AmazonPlaylistImporter(host.browsers()),
                 new AppleMusicPlaylistImporter(new HttpPlaylistPageReader(AppleMusicLinks::redirect)),

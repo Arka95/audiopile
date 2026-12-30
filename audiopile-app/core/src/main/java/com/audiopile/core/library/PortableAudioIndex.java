@@ -1,5 +1,6 @@
 package com.audiopile.core.library;
 
+import com.audiopile.core.interfaces.AudioPaths;
 import com.audiopile.core.interfaces.ILibraryRoot;
 import com.audiopile.core.interfaces.IPlaylistStore;
 import com.audiopile.core.metadata.AudioMetadata;
@@ -18,7 +19,9 @@ import java.util.regex.Pattern;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
-/** Authoritative data/downloaded.json tracker with verified legacy migration and audio tag discovery. */
+/** Authoritative data/downloaded.json tracker with verified legacy migration and audio tag discovery.
+ * Not thread-safe: callers must hold the owner's lock around every call after construction.
+ */
 public final class PortableAudioIndex {
     public record Cached(ProviderTrack track, String path, String youtubeUrl) {}
     interface IStorage {
@@ -29,7 +32,6 @@ public final class PortableAudioIndex {
         List<Cached> discover() throws IOException;
     }
     private static final String TRACKER = "downloaded.json";
-    private static final String MUSIC_PREFIX = "../Music/";
     private static final String TRACK_KEY = "song"; // saved name in existing downloaded.json files
     private final IStorage storage;
     private final Map<String, Cached> entries = new LinkedHashMap<>();
@@ -78,10 +80,10 @@ public final class PortableAudioIndex {
     }
 
     public void remember(ProviderTrack track, String relativePlaylistPath, String youtubeUrl) throws IOException {
-        if (!relativePlaylistPath.regionMatches(true, 0, "../Music/", 0, "../Music/".length())) {
+        if (!AudioPaths.isAudioPath(relativePlaylistPath)) {
             throw new IOException("The downloaded track is outside Music.");
         }
-        String path = relativePlaylistPath.substring("../Music/".length());
+        String path = AudioPaths.stripPrefix(relativePlaylistPath);
         validate(path);
         entries.put(path, new Cached(track, path, youtubeUrl));
         save();
@@ -90,9 +92,8 @@ public final class PortableAudioIndex {
     public void reconcile(IPlaylistStore store) throws IOException {
         for (StoredPlaylist playlist : store.playlists()) {
             for (StoredTrack stored : store.tracks(playlist.url())) {
-                if (StoredTrack.DOWNLOADED.equals(stored.status())
-                        && stored.localPath().regionMatches(true, 0, MUSIC_PREFIX, 0, MUSIC_PREFIX.length())) {
-                    String path = stored.localPath().substring(MUSIC_PREFIX.length());
+                if (StoredTrack.DOWNLOADED.equals(stored.status()) && AudioPaths.isAudioPath(stored.localPath())) {
+                    String path = AudioPaths.stripPrefix(stored.localPath());
                     validate(path);
                     entries.put(path, new Cached(stored.track(), path, stored.youtubeUrl()));
                 }
@@ -123,7 +124,9 @@ public final class PortableAudioIndex {
         List<Cached> result = new ArrayList<>();
         Pattern identifier = Pattern.compile("\\[([A-Za-z0-9_-]{11})]");
         for (String audioPath : root.audioPaths()) {
-            if (!audioPath.startsWith(MUSIC_PREFIX)) throw new IOException("Audio paths must start with " + MUSIC_PREFIX);
+            if (!audioPath.startsWith(AudioPaths.PREFIX)) {
+                throw new IOException("Audio paths must start with " + AudioPaths.PREFIX);
+            }
             try (InputStream input = root.openAudio(audioPath)) {
                 AudioMetadata.Tags tags = AudioMetadata.read(input, audioPath);
                 if (tags.trackId().isBlank() && tags.title().isBlank()) {
@@ -138,7 +141,7 @@ public final class PortableAudioIndex {
                 }
                 ProviderTrack track = new ProviderTrack(
                         tags.trackId(), tags.title(), tags.artist(), tags.album(), 0, -1, "");
-                result.add(new Cached(track, audioPath.substring(MUSIC_PREFIX.length()), url));
+                result.add(new Cached(track, AudioPaths.stripPrefix(audioPath), url));
             } catch (IOException ignored) {
                 // Untagged or damaged audio is not registered as a completed download.
             }

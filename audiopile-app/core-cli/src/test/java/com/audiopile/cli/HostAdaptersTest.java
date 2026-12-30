@@ -15,7 +15,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import org.junit.Rule;
 import org.junit.Test;
@@ -71,6 +70,17 @@ public class HostAdaptersTest {
         assertEquals(3, root.openAudio(first).readAllBytes().length);
     }
 
+    @Test public void rootIdStaysTheSameWhenTheFolderIsCreatedLater() throws Exception {
+        Path library = folder.getRoot().toPath().resolve("library");
+        DirectoryLibraryRoot root = new DirectoryLibraryRoot(library);
+        String before = root.id();
+
+        Files.createDirectories(library);
+
+        assertEquals(before, root.id());
+        assertTrue(root.id().endsWith("/"));
+    }
+
     @Test(expected = IOException.class) public void audioPathsCannotEscapeTheMusicFolder() throws Exception {
         new DirectoryLibraryRoot(folder.getRoot().toPath()).openAudio("../Music/../data/secret.m4a");
     }
@@ -88,7 +98,6 @@ public class HostAdaptersTest {
             assertEquals("Playlist", reopened.playlist(url).name());
             assertEquals(1, reopened.tracks(url).size());
             assertEquals("Track Title", reopened.tracks(url).get(0).track().title());
-            assertEquals(Map.of(url, 1), reopened.trackCounts());
 
             PlaylistStores.exportPortable(reopened, host.root(), host.exportState());
         }
