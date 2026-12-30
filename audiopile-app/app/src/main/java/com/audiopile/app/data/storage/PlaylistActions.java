@@ -3,7 +3,7 @@ package com.audiopile.app.data.storage;
 import com.audiopile.app.data.catalog.CatalogPlaylist;
 import com.audiopile.app.data.catalog.CatalogSong;
 import com.audiopile.app.data.catalog.CatalogStore;
-import com.audiopile.app.importing.Playlist;
+import com.audiopile.core.model.PlaylistLink;
 import com.audiopile.app.data.model.PlaylistDocument;
 
 import java.io.IOException;
@@ -40,7 +40,7 @@ public final class PlaylistActions {
 
     public interface Jobs {
         Set<String> activeSources() throws IOException;
-        void sync(Playlist playlist) throws IOException;
+        void sync(PlaylistLink playlist) throws IOException;
     }
 
     private final Catalogs catalogs;
@@ -69,20 +69,20 @@ public final class PlaylistActions {
     /** Check canonical links against the catalog and send new and existing sources to the same worker.
      * Existing imports keep their checkpoints, and active sources are not queued twice.
      */
-    public synchronized Outcome addOrSync(List<Playlist> playlists) throws StorageException {
+    public synchronized Outcome addOrSync(List<PlaylistLink> playlists) throws StorageException {
         try {
             Set<String> active = jobs.activeSources();
-            List<Playlist> pending = new ArrayList<>();
+            List<PlaylistLink> pending = new ArrayList<>();
             boolean hasNewSource = false;
             try (CatalogStore store = catalogs.open()) {
-                for (Playlist playlist : new LinkedHashSet<>(playlists)) {
+                for (PlaylistLink playlist : new LinkedHashSet<>(playlists)) {
                     if (active.contains(playlist.url())) continue;
                     if (store.playlist(playlist.url()) == null) hasNewSource = true;
                     pending.add(playlist);
                 }
             }
             if (pending.isEmpty()) return Outcome.SYNC_ALREADY_ACTIVE;
-            for (Playlist playlist : pending) jobs.sync(playlist);
+            for (PlaylistLink playlist : pending) jobs.sync(playlist);
             return hasNewSource ? Outcome.DOWNLOAD_QUEUED : Outcome.SYNC_QUEUED;
         } catch (IOException | SecurityException | IllegalArgumentException exception) {
             throw new StorageException("Unable to queue playlists. Check library access and try again.", exception);
@@ -127,13 +127,13 @@ public final class PlaylistActions {
 
     private Outcome sync(Target target) throws IOException, StorageException {
         if (!target.remote()) throw new StorageException("Only remote playlists can be synced.");
-        Playlist source;
+        PlaylistLink source;
         try (CatalogStore store = catalogs.open()) {
             CatalogPlaylist linked = store.playlist(target.identity());
             if (linked == null) {
                 throw new StorageException("The remote playlist is no longer in the catalog.");
             }
-            source = new Playlist(linked.url());
+            source = new PlaylistLink(linked.url());
         }
         if (jobs.activeSources().contains(source.url())) return Outcome.SYNC_ALREADY_ACTIVE;
         jobs.sync(source);

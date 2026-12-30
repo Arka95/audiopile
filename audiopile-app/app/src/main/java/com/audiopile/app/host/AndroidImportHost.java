@@ -29,17 +29,19 @@ public final class AndroidImportHost {
      * Opens the library tree and returns a host for it.
      *
      * @param libraryRoot the tree URI the user granted
+     * @param playlistLock monitor that serializes playlist edits between imports and the UI (the playlist repository)
      * @throws IOException if the tree is not a reachable, writable directory
      */
-    public static PlaylistImportJob.Host create(Context context, Uri libraryRoot) throws IOException {
-        return create(context, new LibraryFiles(context, libraryRoot));
+    public static PlaylistImportJob.Host create(Context context, Uri libraryRoot, Object playlistLock)
+            throws IOException {
+        return create(context, new LibraryFiles(context, libraryRoot), playlistLock);
     }
 
     /** Builds the host around already opened library access, so a caller that holds one does not open the tree twice; nothing blocks here. */
-    public static PlaylistImportJob.Host create(Context context, LibraryFiles files) {
+    public static PlaylistImportJob.Host create(Context context, LibraryFiles files, Object playlistLock) {
         Context application = context.getApplicationContext();
         return new PlaylistImportJob.Host(
-                new AndroidLibraryRoot(files),
+                new AndroidLibraryRoot(files, playlistLock),
                 new AndroidStoreDatabases(application),
                 new SharedPreferencesStateStore(
                         application.getSharedPreferences(EXPORT_STATE_PREFERENCES, Context.MODE_PRIVATE)),

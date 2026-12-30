@@ -7,7 +7,9 @@ import com.audiopile.core.importing.HttpPlaylistPageReader;
 import com.audiopile.core.importing.ImportFailure;
 import com.audiopile.core.importing.ImportMetrics;
 import com.audiopile.core.importing.ImportWorkflow;
+import com.audiopile.core.importing.IPlaylistImporter;
 import com.audiopile.core.importing.PlaylistImporterRegistry;
+import com.audiopile.core.importing.RemoteStoreRefresh;
 import com.audiopile.core.importing.providers.amazon.AmazonPlaylistImporter;
 import com.audiopile.core.importing.providers.apple.AppleMusicLinks;
 import com.audiopile.core.importing.providers.apple.AppleMusicPlaylistImporter;
@@ -25,6 +27,7 @@ import com.audiopile.core.model.AudioSettings;
 import com.audiopile.core.store.DriveStoreRefresh;
 import com.audiopile.core.store.PlaylistStores;
 import com.audiopile.core.store.StoreHost;
+import com.audiopile.core.store.TrackBlacklist;
 import java.io.File;
 import java.util.List;
 import java.util.Objects;
@@ -81,7 +84,16 @@ public final class PlaylistImportJob {
      */
     public ImportWorkflow.Report run(String url, ICancellation cancellation,
             IProgressListener progress, Consumer<ImportMetrics.Event> metricEvents) throws Exception {
-        ImportMetrics metrics = new ImportMetrics(UUID.randomUUID().toString(), metricEvents);
+        return run(url, cancellation, progress, new ImportMetrics(UUID.randomUUID().toString(), metricEvents));
+    }
+
+    /**
+     * Same as {@link #run(String, ICancellation, IProgressListener, Consumer)} but records timings into a
+     * caller-owned {@link ImportMetrics}, so the host can take a {@link ImportMetrics#snapshot()} afterwards
+     * (also after a failed run) and choose the run id that scopes the per-Track attempt checkpoints.
+     */
+    public ImportWorkflow.Report run(String url, ICancellation cancellation,
+            IProgressListener progress, ImportMetrics metrics) throws Exception {
         StoreHost storeHost = new StoreHost(host.root(), host.databases(), host.state());
         try {
             refreshDriveStore(storeHost, metrics);
@@ -97,12 +109,61 @@ public final class PlaylistImportJob {
                 return workflow.run(url, options.retryOnly());
             }
         } catch (PlaylistStores.PortableStoreConflictException conflict) {
-            throw new ImportFailure(switch (conflict.conflict()) {
-                case INVALID_CSV -> ImportFailure.Code.DRIVE_STORE_INVALID;
-                case EXTERNAL_CHANGE -> ImportFailure.Code.DRIVE_STORE_CHANGED;
-                case DIVERGED -> ImportFailure.Code.DRIVE_STORE_CONFLICT;
-            }, -1, "The portable playlist store conflicts with the device store.");
+            throw driveStoreFailure(conflict);
         }
+    }
+
+    /**
+     * Refreshes the name, Tracks and completeness of every stored playlist from its provider without
+     * downloading Audio or writing playlist files. For the SQLite backend the drive store is reconciled first
+     * (an invalid one fails with DRIVE_STORE_INVALID) and the portable CSV pair is exported after each changed
+     * playlist; the CSV backend edits its files directly. Provider failures are counted in the report, while
+     * cancellation, Store and export failures abort the run. Callers hold the library configuration lock.
+     */
+    public RemoteStoreRefresh.Report refreshRemote(ICancellation cancellation, ImportMetrics metrics)
+            throws Exception {
+        StoreHost storeHost = new StoreHost(host.root(), host.databases(), host.state());
+        try {
+            refreshDriveStore(storeHost, metrics);
+            TrackBlacklist blacklist = new TrackBlacklist(host.root().csvFiles().read(TrackBlacklist.FILE));
+            try (IPlaylistStore store = metrics.measure("store_open",
+                         () -> PlaylistStores.open(storeHost, options.backend()));
+                 YouTubeAudioDownloaderFactory downloaders = new YouTubeAudioDownloaderFactory(
+                         host.workDirectory(), metrics.runId(), options.audio(), cancellation, metrics)) {
+                RemoteStoreRefresh.IExport export = snapshot -> {
+                    if (options.backend() == PlaylistStores.Backend.SQLITE) {
+                        PlaylistStores.exportPortable(snapshot, host.root(), host.state());
+                    }
+                };
+                return new RemoteStoreRefresh(store, importers(downloaders), blacklist, cancellation, export).run();
+            }
+        } catch (PlaylistStores.PortableStoreConflictException conflict) {
+            throw driveStoreFailure(conflict);
+        }
+    }
+
+    /**
+     * Builds a registry that only recognizes and normalizes playlist links in shared text; it holds no browser or
+     * downloader, so asking it to read a playlist fails. For UI validation before anything is queued.
+     */
+    public static PlaylistImporterRegistry linkRegistry() {
+        IPlaylistImporter unavailable = (playlist, cancellation) -> {
+            throw new ImportFailure(ImportFailure.Code.INVALID_INPUT, -1, "This registry only parses links.");
+        };
+        return new PlaylistImporterRegistry(List.of(
+                new AmazonPlaylistImporter(Host.NO_BROWSER),
+                new AppleMusicPlaylistImporter(new HttpPlaylistPageReader(AppleMusicLinks::redirect)),
+                new SpotifyPlaylistImporter(new HttpPlaylistPageReader(SpotifyLinks::redirect)),
+                new YouTubePlaylistImporter(unavailable)));
+    }
+
+    /** Maps a refused portable export to the DRIVE_STORE_* failure code that tells the user which side to fix. */
+    private static ImportFailure driveStoreFailure(PlaylistStores.PortableStoreConflictException conflict) {
+        return new ImportFailure(switch (conflict.conflict()) {
+            case INVALID_CSV -> ImportFailure.Code.DRIVE_STORE_INVALID;
+            case EXTERNAL_CHANGE -> ImportFailure.Code.DRIVE_STORE_CHANGED;
+            case DIVERGED -> ImportFailure.Code.DRIVE_STORE_CONFLICT;
+        }, -1, "The portable playlist store conflicts with the device store.");
     }
 
     /**

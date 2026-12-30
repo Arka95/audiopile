@@ -12,16 +12,8 @@ import com.audiopile.app.data.catalog.CatalogStore;
 import com.audiopile.app.data.catalog.CsvCatalogStore;
 import com.audiopile.app.data.catalog.CatalogStores;
 import com.audiopile.app.jobs.ImportJobs;
-import com.audiopile.app.importing.HttpPlaylistPageReader;
-import com.audiopile.app.importing.PlaylistImporterRegistry;
-import com.audiopile.app.importing.PlaylistImport;
-import com.audiopile.app.importing.audio.NewPipeDownloader;
-import com.audiopile.app.importing.providers.amazon.AmazonPlaylistImporter;
-import com.audiopile.app.importing.providers.apple.AppleMusicLinks;
-import com.audiopile.app.importing.providers.apple.AppleMusicPlaylistImporter;
-import com.audiopile.app.importing.providers.spotify.SpotifyLinks;
-import com.audiopile.app.importing.providers.spotify.SpotifyPlaylistImporter;
-import com.audiopile.app.importing.providers.youtube.YouTubePlaylistImporter;
+import com.audiopile.core.PlaylistImportJob;
+import com.audiopile.core.importing.PlaylistImporterRegistry;
 
 public final class AudiopileApplication extends Application implements androidx.work.Configuration.Provider {
     private PlaylistRepository playlistRepository;
@@ -111,28 +103,11 @@ public final class AudiopileApplication extends Application implements androidx.
                 return ImportJobs.pendingSources(AudiopileApplication.this);
             }
 
-            @Override public void sync(com.audiopile.app.importing.Playlist playlist) throws java.io.IOException {
+            @Override public void sync(com.audiopile.core.model.PlaylistLink playlist) throws java.io.IOException {
                 ImportJobs.syncAndWait(AudiopileApplication.this, playlist);
             }
         }, libraryConfigurationLock);
-        playlistImporters = createPlaylistImporters((playlist, stop) -> {
-            try (NewPipeDownloader.Group metadata = new NewPipeDownloader.Group(
-                    new java.io.File(getCacheDir(), "audiopile-import"),
-                    "playlist-metadata-" + java.util.UUID.randomUUID(), preferences.getAudioSettings(), stop)) {
-                return metadata.readPlaylist(playlist, stop);
-            }
-        });
-    }
-
-    /** Compose provider adapters while allowing each worker to inject its owned metadata runtime.
-     * URL-only UI validation shares the same registrations without starting extraction.
-     */
-    public PlaylistImporterRegistry createPlaylistImporters(PlaylistImport youtubeMetadata) {
-        return new PlaylistImporterRegistry(java.util.List.of(
-                new AmazonPlaylistImporter(this),
-                new AppleMusicPlaylistImporter(new HttpPlaylistPageReader(AppleMusicLinks::redirect)),
-                new SpotifyPlaylistImporter(new HttpPlaylistPageReader(SpotifyLinks::redirect)),
-                new YouTubePlaylistImporter(youtubeMetadata)));
+        playlistImporters = PlaylistImportJob.linkRegistry();
     }
 
     public PlaylistRepository getPlaylistRepository() {

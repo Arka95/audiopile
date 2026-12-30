@@ -15,8 +15,8 @@ import com.audiopile.app.data.model.PlaylistSummary;
 import com.audiopile.app.data.storage.PlaylistRepository;
 import com.audiopile.app.data.storage.StorageException;
 import com.audiopile.app.data.storage.RemotePlaylistRepository;
-import com.audiopile.app.importing.Playlist;
-import com.audiopile.app.importing.PlaylistImporterRegistry;
+import com.audiopile.core.importing.PlaylistImporterRegistry;
+import com.audiopile.core.model.PlaylistLink;
 import com.audiopile.app.ui.common.Event;
 import com.audiopile.app.ui.common.UiState;
 
@@ -40,7 +40,7 @@ public final class MainViewModel extends AndroidViewModel {
     private boolean showingRemotePlaylists;
     private boolean preparingSync;
     private long loadGeneration;
-    private final MutableLiveData<Event<UiState<List<Playlist>>>> syncRequests = new MutableLiveData<>();
+    private final MutableLiveData<Event<UiState<List<PlaylistLink>>>> syncRequests = new MutableLiveData<>();
 
     public MainViewModel(@NonNull Application application) {
         super(application);
@@ -65,7 +65,7 @@ public final class MainViewModel extends AndroidViewModel {
 
     public boolean isShowingRemotePlaylists() { return showingRemotePlaylists; }
     public boolean isPreparingSync() { return preparingSync; }
-    public LiveData<Event<UiState<List<Playlist>>>> getSyncRequests() { return syncRequests; }
+    public LiveData<Event<UiState<List<PlaylistLink>>>> getSyncRequests() { return syncRequests; }
 
     public void selectPlaylistSource(boolean remote) {
         if (showingRemotePlaylists == remote) return;
@@ -119,7 +119,7 @@ public final class MainViewModel extends AndroidViewModel {
         preparingSync = true;
         syncRequests.setValue(new Event<>(UiState.loading(List.of())));
         executor.execute(() -> {
-            UiState<List<Playlist>> result;
+            UiState<List<PlaylistLink>> result;
             boolean reloadList = false;
             try {
                 AudiopileApplication app = getApplication();
@@ -146,7 +146,7 @@ public final class MainViewModel extends AndroidViewModel {
             } catch (java.io.IOException exception) {
                 result = UiState.error(List.of(), exception.getMessage());
             }
-            UiState<List<Playlist>> completed = result;
+            UiState<List<PlaylistLink>> completed = result;
             boolean reload = reloadList;
             mainExecutor.execute(() -> {
                 preparingSync = false;

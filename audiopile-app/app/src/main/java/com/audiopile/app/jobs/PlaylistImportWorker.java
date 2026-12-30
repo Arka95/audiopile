@@ -5,6 +5,7 @@ import android.app.NotificationManager;
 import android.content.Context;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
+import android.os.SystemClock;
 
 import androidx.annotation.NonNull;
 import androidx.core.app.NotificationCompat;
@@ -16,36 +17,50 @@ import androidx.work.WorkerParameters;
 
 import com.audiopile.app.AudiopileApplication;
 import com.audiopile.app.R;
-import com.audiopile.app.data.catalog.CatalogStore;
-import com.audiopile.app.data.catalog.CatalogStores;
-import com.audiopile.app.data.storage.ImportLibrary;
 import com.audiopile.app.data.storage.ImportMetricReports;
-import com.audiopile.app.data.storage.LibraryFiles;
 import com.audiopile.app.data.storage.LibraryPreferences;
-import com.audiopile.app.importing.Playlist;
-import com.audiopile.app.importing.ImportContracts;
-import com.audiopile.app.importing.ImportFailure;
-import com.audiopile.app.importing.ImportMetrics;
-import com.audiopile.app.importing.ImportWorkflow;
-import com.audiopile.app.importing.SongRetryHandler;
-import com.audiopile.app.importing.audio.AudioSettings;
-import com.audiopile.app.importing.audio.NewPipeDownloader;
+import com.audiopile.app.host.AndroidImportHost;
+import com.audiopile.core.PlaylistImportJob;
+import com.audiopile.core.importing.ImportFailure;
+import com.audiopile.core.importing.ImportMetrics;
+import com.audiopile.core.importing.ImportWorkflow;
+import com.audiopile.core.interfaces.ICancellation;
+import com.audiopile.core.model.ImportProgress;
+import com.audiopile.core.model.PlaylistLink;
 
-/** Foreground data-sync boundary; orchestration stays in the testable Java workflow. */
+import java.io.File;
+import java.io.IOException;
+import java.util.concurrent.locks.ReentrantLock;
+
+/**
+ * Foreground data-sync boundary that runs one playlist import through core's {@link PlaylistImportJob}.
+ *
+ * <p>Responsible only for the Android side of a run: holding the library configuration lock, the foreground
+ * notification, throttled progress and final output for WorkManager (see {@link ImportWorkData}), cancellation
+ * through {@link #isStopped()}, mapping failures to {@code error_code}, and saving the diagnostics report.
+ * Everything that reads, downloads or publishes lives in core and reaches Android storage through the host
+ * adapters. WorkManager runs {@link #doWork()} on a background executor, which is what the WebView browser sessions
+ * require (they refuse the main thread). Once a run is cancelled, a download blocked in a socket read ends at its
+ * network timeout, because core only polls cancellation between transfer steps.
+ */
 public final class PlaylistImportWorker extends Worker {
     private static final String CHANNEL = "playlist-downloads";
-    private volatile NewPipeDownloader.Group downloader;
-    private volatile ImportWorkflow.Progress progress;
-    private long lastProgress;
+    private static final String READING = "reading_playlist";
+
+    private final ProgressThrottle throttle = new ProgressThrottle(READING);
+    private volatile ImportProgress progress;
     private int parallelLimit;
 
     public PlaylistImportWorker(@NonNull Context context, @NonNull WorkerParameters parameters) {
         super(context, parameters);
     }
 
+    /**
+     * Takes the library configuration lock interruptibly, so a library change cannot race the import, then runs it.
+     * An interrupt while waiting restores the flag and fails the work without starting an import.
+     */
     @NonNull @Override public Result doWork() {
-        java.util.concurrent.locks.ReentrantLock lock =
-                ((AudiopileApplication) getApplicationContext()).getLibraryConfigurationLock();
+        ReentrantLock lock = ((AudiopileApplication) getApplicationContext()).getLibraryConfigurationLock();
         try {
             lock.lockInterruptibly();
             try {
@@ -59,65 +74,38 @@ public final class PlaylistImportWorker extends Worker {
         }
     }
 
+    /**
+     * Runs the import and converts its outcome into a WorkManager result: success carries the report, cancellation
+     * and failures carry a stage and (for failures) the {@code error_code}. The diagnostics report is written in
+     * {@code finally} so cancelled and failed runs are still measured.
+     */
     private Result importPlaylist() {
         Context context = getApplicationContext();
         LibraryPreferences preferences = new LibraryPreferences(context);
         parallelLimit = preferences.getMaxParallelDownloads();
-        AudioSettings audioSettings = preferences.getAudioSettings();
         if (preferences.getLibraryRoot() == null) return Result.retry();
         String url = getInputData().getString("url");
         if (url == null || url.isBlank()) return Result.failure();
         ImportMetrics metrics = new ImportMetrics(getId().toString(),
                 event -> android.util.Log.d("AudiopileMetrics", event.toString()));
         try {
-            Playlist playlist = new Playlist(url);
+            PlaylistLink link = new PlaylistLink(url);
             String savedType = getInputData().getString("playlist_type");
-            if (savedType != null && !savedType.equals(playlist.type().name())) {
+            if (savedType != null && !savedType.equals(link.type().name())) {
                 throw new IllegalArgumentException("The queued playlist type does not match its URL.");
             }
-            progress = new ImportWorkflow.Progress("reading_playlist", "", 0, 0, 0, 0, 0, "", 0, 0);
+            progress = new ImportProgress(READING, "", 0, 0, 0, 0, 0, "", 0, 0);
             setForegroundAsync(foreground()).get();
-            LibraryFiles files = new LibraryFiles(context, preferences.getLibraryRoot());
-            if (preferences.getBackend() == CatalogStores.Backend.SQLITE) {
-                var refreshed = metrics.measure("catalog_reconcile",
-                        () -> com.audiopile.app.data.catalog.DriveCatalogRefresh.refresh(
-                                context, preferences.getLibraryRoot(), preferences.getBackend()));
-                if (refreshed == com.audiopile.app.data.catalog.DriveCatalogRefresh.Outcome.INVALID_DRIVE_CATALOG) {
-                    return Result.failure(data("failed").putString(
-                            "error_code", ImportFailure.Code.DRIVE_CATALOG_INVALID.value()).build());
-                }
-            }
-            SongRetryHandler.Cancellation cancellation = () -> {
+            PlaylistImportJob.Host host = AndroidImportHost.create(context, preferences.getLibraryRoot(),
+                    ((AudiopileApplication) context).getPlaylistRepository());
+            PlaylistImportJob job = new PlaylistImportJob(host, ImportJobOptions.of(preferences.getBackend(),
+                    preferences.getAudioSettings(), parallelLimit, getInputData().getBoolean("retry_only", false)));
+            ICancellation cancellation = () -> {
                 if (isStopped() || Thread.currentThread().isInterrupted()) throw new InterruptedException();
             };
-            try (CatalogStore store = metrics.measure("catalog_open", () -> CatalogStores.open(
-                    context, preferences.getLibraryRoot(), preferences.getBackend(), files));
-                 NewPipeDownloader.Group audio = new NewPipeDownloader.Group(
-                         new java.io.File(context.getCacheDir(), "audiopile-import"),
-                         metrics.runId(), audioSettings, cancellation, metrics)) {
-                downloader = audio;
-                ImportLibrary library = metrics.measure("library_open", () -> new ImportLibrary(files,
-                        ((AudiopileApplication) context).getPlaylistRepository(), metrics));
-                ImportWorkflow workflow = new ImportWorkflow(store,
-                        ((AudiopileApplication) context).createPlaylistImporters(audio::readPlaylist), audio,
-                        parallelLimit, library, new SongRetryHandler(), cancellation, this::update, metrics);
-                ImportWorkflow.Report report = workflow.run(
-                        new ImportContracts.Request(playlist, getInputData().getBoolean("retry_only", false)));
-                String outcome = report.failed() > 0 ? "partial" : "completed";
-                Data output = data(outcome).putBoolean("count_verified", report.countVerified())
-                        .putInt("expected_count", report.expectedCount())
-                        .putLong("wall_ms", report.wallMillis()).build();
-                return Result.success(output);
-            } finally {
-                downloader = null;
-            }
-        } catch (CatalogStores.PortableCatalogConflictException conflict) {
-            ImportFailure.Code code = switch (conflict.conflict()) {
-                case INVALID_CSV -> ImportFailure.Code.DRIVE_CATALOG_INVALID;
-                case EXTERNAL_CHANGE -> ImportFailure.Code.DRIVE_CATALOG_CHANGED;
-                case DIVERGED -> ImportFailure.Code.DRIVE_CATALOG_CONFLICT;
-            };
-            return Result.failure(data("failed").putString("error_code", code.value()).build());
+            ImportWorkflow.Report report = job.run(url, cancellation, this::update, metrics);
+            Data.Builder output = ImportWorkData.stage(ImportWorkData.outcome(report), parallelLimit, progress);
+            return Result.success(ImportWorkData.withReport(output, report).build());
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
             return Result.failure(data("cancelled").build());
@@ -130,57 +118,52 @@ public final class PlaylistImportWorker extends Worker {
             android.util.Log.e("AudiopileImport", "Import failed: code=" + failure.code().value()
                     + ", type=" + exception.getClass().getSimpleName()
                     + ", cause=" + cause.getClass().getSimpleName());
-            return Result.failure(data("failed")
-                    .putString("error_code", failure.code().value()).build());
+            return Result.failure(data("failed").putString("error_code", failure.code().value()).build());
         } finally {
-            ImportMetrics.Snapshot snapshot = metrics.snapshot();
-            try {
-                android.util.Log.i("AudiopileMetrics", ImportMetricReports.render(snapshot));
-                ImportMetricReports.save(new java.io.File(context.getCacheDir(), "import-metrics"), snapshot);
-            } catch (java.io.IOException | RuntimeException diagnosticFailure) {
-                android.util.Log.w("AudiopileMetrics", "Report unavailable: "
-                        + diagnosticFailure.getClass().getSimpleName());
-            }
+            saveDiagnostics(context, metrics.snapshot());
         }
     }
 
-    @Override public void onStopped() {
-        NewPipeDownloader.Group active = downloader;
-        if (active != null) active.cancel();
-        super.onStopped();
+    /** Logs and saves the run's timing report under the cache directory; best effort, never changes the result. */
+    private static void saveDiagnostics(Context context, ImportMetrics.Snapshot snapshot) {
+        try {
+            android.util.Log.i("AudiopileMetrics", ImportMetricReports.render(snapshot));
+            ImportMetricReports.save(new File(context.getCacheDir(), "import-metrics"), snapshot);
+        } catch (IOException | RuntimeException diagnosticFailure) {
+            android.util.Log.w("AudiopileMetrics", "Report unavailable: "
+                    + diagnosticFailure.getClass().getSimpleName());
+        }
     }
 
-    private synchronized void update(ImportWorkflow.Progress value) {
-        long now = android.os.SystemClock.elapsedRealtime();
-        if (value.percent() > 0 && progress != null && value.stage().equals(progress.stage())
-                && now - lastProgress < 500) return;
-        lastProgress = now;
+    /**
+     * Receives core's progress from any download thread: drops too-frequent percentage ticks, otherwise remembers
+     * the update and publishes it as WorkManager progress and a refreshed notification. Synchronized because
+     * parallel downloads report concurrently.
+     */
+    private synchronized void update(ImportProgress value) {
+        if (!throttle.admit(value, SystemClock.elapsedRealtime())) return;
         progress = value;
         setProgressAsync(data(value.stage()).build());
         setForegroundAsync(foreground());
     }
 
     private Data.Builder data(String stage) {
-        Data.Builder builder = new Data.Builder().putString("stage", stage).putInt("parallel_limit", parallelLimit);
-        ImportWorkflow.Progress current = progress;
-        if (current != null) {
-            builder.putString("name", bounded(current.playlistName())).putString("title", bounded(current.title()))
-                    .putInt("total", current.total()).putInt("completed", current.completed())
-                    .putInt("downloaded", current.downloaded()).putInt("reused", current.reused())
-                    .putInt("failed", current.failed()).putInt("attempt", current.attempt())
-                    .putInt("percent", current.percent());
-        }
-        return builder;
+        return ImportWorkData.stage(stage, parallelLimit, progress);
     }
 
+    /**
+     * Builds the ongoing low-importance data-sync notification: it names the playlist, opens the Downloads tab when
+     * tapped and offers a Cancel action that cancels this work through WorkManager.
+     */
     private ForegroundInfo foreground() {
         Context context = getApplicationContext();
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         manager.createNotificationChannel(new NotificationChannel(
                 CHANNEL, context.getString(R.string.downloads_tab), NotificationManager.IMPORTANCE_LOW));
+        ImportProgress current = progress;
         android.app.Notification notification = new NotificationCompat.Builder(context, CHANNEL)
                 .setSmallIcon(R.drawable.ic_sync).setContentTitle(context.getString(R.string.import_notification))
-                .setContentText(progress == null ? "" : bounded(progress.playlistName()))
+                .setContentText(current == null ? "" : ImportWorkData.bounded(current.playlistName()))
                 .setOnlyAlertOnce(true).setOngoing(true)
                 .setContentIntent(android.app.PendingIntent.getActivity(context, 0,
                         new android.content.Intent(context, com.audiopile.app.ui.home.MainActivity.class)
@@ -193,9 +176,5 @@ public final class PlaylistImportWorker extends Worker {
         return Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
                 ? new ForegroundInfo(id, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
                 : new ForegroundInfo(id, notification);
-    }
-
-    private static String bounded(String value) {
-        return value.length() > 250 ? value.substring(0, 250) : value;
     }
 }

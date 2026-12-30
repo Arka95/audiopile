@@ -14,7 +14,7 @@ import com.audiopile.app.data.storage.PlaylistActions;
 import com.audiopile.app.data.storage.StorageException;
 import com.audiopile.app.data.model.PlaylistDocument;
 import com.audiopile.app.data.storage.LibraryPreferences;
-import com.audiopile.app.importing.Playlist;
+import com.audiopile.core.model.PlaylistLink;
 
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -45,7 +45,7 @@ public final class PlaylistActionsViewModel extends AndroidViewModel {
     }
 
     /** Resolve pasted links and submit the appropriate jobs off the UI thread. */
-    public void addOrSync(List<Playlist> playlists) {
+    public void addOrSync(List<PlaylistLink> playlists) {
         runAction(() -> actions.addOrSync(playlists));
     }
 
