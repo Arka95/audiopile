@@ -33,7 +33,8 @@ public final class SafeTextReplacement<D> {
         void delete(D file) throws IOException;
     }
 
-    private static final String BACKUP = ".audiopile-previous-";
+    /** Name prefix of the backup an interrupted replacement leaves behind. */
+    public static final String BACKUP = ".audiopile-previous-";
     private final IFiles<D> files;
 
     /** Creates a replacer that performs its file operations through the host's {@code files}. */

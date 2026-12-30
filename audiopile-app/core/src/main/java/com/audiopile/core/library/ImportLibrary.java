@@ -84,17 +84,15 @@ public final class ImportLibrary implements IImportLibrary {
 
     /**
      * Adds cover art to saved audio that has none, without replacing existing art or downloading the audio again.
-     * Order: skip formats that cannot hold art, check for existing art under the playlist lock, fetch the picture
-     * from the downloader outside the lock (slow), honour cancellation, then re-take the lock to write it. The
-     * storage layer stages the tagged copy and safely replaces the same path only after tagging succeeds.
+     * Order: skip formats that cannot hold art, check for existing art (a read-only check, so it holds no lock),
+     * fetch the picture from the downloader (slow), honour cancellation, then take the playlist lock to write it.
+     * The storage layer stages the tagged copy and safely replaces the same path only after tagging succeeds.
      */
     @Override public void enrichCoverArt(ExistingAudio audio, ProviderTrack track,
             IAudioDownloader downloader, ICancellation stop) throws Exception {
         if (!AudioMetadata.supportsCoverArt(audio.path())) return;
-        synchronized (playlistLock) {
-            try (InputStream input = root.openAudio(audio.path())) {
-                if (AudioMetadata.readCoverArt(input, audio.path()).length > 0) return;
-            }
+        try (InputStream input = root.openAudio(audio.path())) {
+            if (AudioMetadata.readCoverArt(input, audio.path()).length > 0) return;
         }
         byte[] coverArt = downloader.coverArt(track);
         if (coverArt == null) return;

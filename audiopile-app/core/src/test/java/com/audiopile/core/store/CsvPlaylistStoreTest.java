@@ -216,6 +216,31 @@ public class CsvPlaylistStoreTest {
         }
     }
 
+    @Test public void putTracksWritesTheTracksFileOnceAndRejectsABatchWithAnUnknownPlaylist() throws Exception {
+        Map<String, String> disk = new HashMap<>();
+        int[] trackFileWrites = {0};
+        ITextFiles counting = new ITextFiles() {
+            public String read(String name) { return disk.getOrDefault(name, ""); }
+            public void write(String name, String text) {
+                if (name.equals(CsvPlaylistStore.TRACK_FILE)) trackFileWrites[0]++;
+                disk.put(name, text);
+            }
+        };
+        try (CsvPlaylistStore store = new CsvPlaylistStore(counting)) {
+            store.putPlaylist(new StoredPlaylist("source", "Name", "", true, 1, 0));
+            StoredTrack first = StoredTrack.pending("one", "source", new ProviderTrack("1", "One", "Artist", "", 1, 120, ""));
+            StoredTrack second = StoredTrack.pending("two", "source", new ProviderTrack("2", "Two", "Artist", "", 2, 120, ""));
+            store.putTracks(List.of(first, second));
+            assertEquals(1, trackFileWrites[0]);
+            assertEquals(List.of(first, second), store.tracks("source"));
+
+            StoredTrack orphan = StoredTrack.pending("three", "missing", new ProviderTrack("3", "Three", "Artist", "", 3, 120, ""));
+            assertThrows(IOException.class, () -> store.putTracks(List.of(first.completed("v", "../Music/1.mp3"), orphan)));
+            assertEquals(1, trackFileWrites[0]);
+            assertEquals(List.of(first, second), store.tracks("source"));
+        }
+    }
+
     private static ITextFiles files(Map<String, String> content, boolean failWrites) {
         return new ITextFiles() {
             public String read(String name) { return content.getOrDefault(name, ""); }

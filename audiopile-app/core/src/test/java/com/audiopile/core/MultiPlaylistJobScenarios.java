@@ -18,6 +18,7 @@ import com.audiopile.core.interfaces.ITextFiles;
 import com.audiopile.core.model.AudioFormat;
 import com.audiopile.core.model.AudioSettings;
 import com.audiopile.core.model.ExistingAudio;
+import com.audiopile.core.model.ImportProgress;
 import com.audiopile.core.model.ProviderPlaylist;
 import com.audiopile.core.model.ProviderTrack;
 import com.audiopile.core.model.StoredPlaylist;
@@ -194,6 +195,47 @@ public abstract class MultiPlaylistJobScenarios {
         assertEquals(Set.of("../Music/b.mp3"), publishedPaths(TWO));
     }
 
+    @Test public void aPlaylistWhosePublishedDocumentIsMissingFailsAloneAndTheOthersStillComplete() throws Exception {
+        provide(ONE, "One", A);
+        provide(TWO, "Two", B);
+        provide(THREE, "Three", C);
+        library.missingDocuments.add(ONE);
+        parallelism = 3;
+
+        MultiPlaylistImportJob.Report report = run(ONE, TWO, THREE);
+
+        assertEquals(JobStatus.PARTIAL, report.status());
+        assertEquals(List.of(true, false, false), report.playlists().stream().map(outcome -> outcome.failed()).toList());
+        assertEquals(3, report.downloaded());
+        assertEquals(Set.of("../Music/b.mp3"), publishedPaths(TWO));
+        assertEquals(Set.of("../Music/c.mp3"), publishedPaths(THREE));
+        assertNoStagedRows();
+    }
+
+    @Test public void publishingReportsTheJobTotalNotThePlaylistSize() throws Exception {
+        provide(ONE, "One", A, B);
+        provide(TWO, "Two", C);
+        List<ImportProgress> updates = Collections.synchronizedList(new ArrayList<>());
+
+        job(databases(), developer(), Clock.systemUTC(), STALE_AFTER)
+                .run(List.of(ONE, TWO), () -> {}, updates::add, event -> {});
+
+        List<Integer> totals = updates.stream().filter(update -> "updating_playlists".equals(update.stage()))
+                .map(ImportProgress::total).toList();
+        assertEquals(List.of(2, 3), totals);
+    }
+
+    @Test public void syncingAnUnchangedPlaylistWritesNoTrackRows() throws Exception {
+        provide(ONE, "One", A, B, C);
+        run(ONE);
+        int writesAfterFirstSync = files.writes(CsvPlaylistStore.TRACK_FILE);
+
+        MultiPlaylistImportJob.Report report = run(ONE);
+
+        assertEquals(3, report.reused());
+        assertEquals(writesAfterFirstSync, files.writes(CsvPlaylistStore.TRACK_FILE));
+    }
+
     @Test public void aJobWithoutLinksIsRejected() {
         assertThrows(IllegalArgumentException.class, () -> run());
     }
@@ -258,8 +300,14 @@ public abstract class MultiPlaylistJobScenarios {
     /** In-memory {@link ITextFiles}. */
     public static final class MemoryFiles implements ITextFiles {
         private final Map<String, String> content = new HashMap<>();
+        private final Map<String, Integer> writes = new HashMap<>();
         public synchronized String read(String name) { return content.getOrDefault(name, ""); }
-        public synchronized void write(String name, String text) { content.put(name, text); }
+        public synchronized void write(String name, String text) {
+            content.put(name, text);
+            writes.merge(name, 1, Integer::sum);
+        }
+        /** Returns how many times the named file was written. */
+        public synchronized int writes(String name) { return writes.getOrDefault(name, 0); }
     }
 
     /** Downloader that succeeds for every Track except those configured to fail or cancel. */
@@ -285,11 +333,18 @@ public abstract class MultiPlaylistJobScenarios {
     /** Library that records what was published per playlist and keeps no files. */
     public static final class FakeLibrary implements IImportLibrary {
         public final Map<String, List<StoredTrack>> published = Collections.synchronizedMap(new HashMap<>());
+        /** Source links of the playlists whose previously published document is reported as missing. */
+        public final Set<String> missingDocuments = Collections.synchronizedSet(new HashSet<>());
 
         public boolean blacklisted(ProviderTrack track) { return false; }
         public ExistingAudio existing(ProviderTrack track) { return null; }
         public String save(File file, ProviderTrack track, String url) { return "../Music/" + file.getName(); }
-        public String existingPlaylist(StoredPlaylist playlist) { return playlist.documentUri(); }
+        public String existingPlaylist(StoredPlaylist playlist) throws IOException {
+            if (missingDocuments.contains(playlist.url())) {
+                throw new IOException("The previously published playlist is unavailable.");
+            }
+            return playlist.documentUri();
+        }
         public String publish(StoredPlaylist playlist, List<StoredTrack> tracks) {
             published.put(playlist.url(),
                     tracks.stream().filter(track -> StoredTrack.DOWNLOADED.equals(track.status())).toList());

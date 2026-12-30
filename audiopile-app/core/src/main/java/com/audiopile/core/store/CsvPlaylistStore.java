@@ -177,11 +177,22 @@ public final class CsvPlaylistStore implements IPlaylistStore {
 
     /** Upserts one track by key and rewrites the tracks file; rejects tracks whose playlist is not stored. */
     @Override public synchronized void putTrack(StoredTrack track) throws IOException {
-        if (!playlists.containsKey(track.playlistUrl())) {
-            throw new IOException("The track has no playlist store entry.");
-        }
+        putTracks(List.of(track));
+    }
+
+    /**
+     * Upserts the tracks by key and rewrites the tracks file once for all of them. Memory changes only after
+     * the write succeeds; a track whose playlist is not stored rejects the whole batch before any write.
+     */
+    @Override public synchronized void putTracks(List<StoredTrack> batch) throws IOException {
+        if (batch.isEmpty()) return;
         Map<String, StoredTrack> updated = new LinkedHashMap<>(tracks);
-        updated.put(track.key(), track);
+        for (StoredTrack track : batch) {
+            if (!playlists.containsKey(track.playlistUrl())) {
+                throw new IOException("The track has no playlist store entry.");
+            }
+            updated.put(track.key(), track);
+        }
         writeTracks(updated, playlists);
         tracks.clear();
         tracks.putAll(updated);

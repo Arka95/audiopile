@@ -22,7 +22,10 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -34,6 +37,8 @@ public final class LibraryFiles {
     private final File cacheDirectory;
     private final Context context;
     private final Uri rootUri;
+    private final Object listingLock = new Object();
+    private Map<String, String> musicListing;
 
     public LibraryFiles(Context context, Uri rootUri) throws IOException {
         this.context = context.getApplicationContext();
@@ -287,7 +292,61 @@ public final class LibraryFiles {
      * Recovery restores a previous document if an interrupted staged replacement hid its name.
      */
     public InputStream openAudio(String path) throws IOException {
+        Uri known = knownAudioUri(path);
+        if (known != null) {
+            try {
+                InputStream input = resolver.openInputStream(known);
+                if (input != null) return input;
+            } catch (IOException | SecurityException stale) {
+                // The cached listing is out of date; resolve the document the slow way below.
+            }
+            invalidateMusicListing();
+        }
         return openAudioDocument(audioDocument(path));
+    }
+
+    /**
+     * Resolves a file directly inside Music from one cached name listing of that folder, so repeated opens
+     * do not list the whole folder each time. Returns null when the path is nested, the name is not listed
+     * or an interrupted replacement left a backup of it; the caller then takes the full recovery path.
+     */
+    private Uri knownAudioUri(String path) throws IOException {
+        List<String> parts;
+        try { parts = PlaylistRepository.musicSegments(path); }
+        catch (StorageException invalid) { return null; }
+        if (parts.size() != 1) return null;
+        DocumentFile music = directory("Music");
+        Map<String, String> ids = musicListing(music);
+        String name = parts.get(0).toLowerCase(Locale.ROOT);
+        String id = ids.get(name);
+        if (id == null || ids.containsKey(SafeTextReplacement.BACKUP.toLowerCase(Locale.ROOT) + name)) return null;
+        return DocumentsContract.buildDocumentUriUsingTree(music.getUri(), id);
+    }
+
+    /** Returns the lower-cased file name to document id map of Music, listing the folder once until it is invalidated. */
+    private Map<String, String> musicListing(DocumentFile music) throws IOException {
+        synchronized (listingLock) {
+            if (musicListing != null) return musicListing;
+            Map<String, String> ids = new HashMap<>();
+            Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(
+                    music.getUri(), DocumentsContract.getDocumentId(music.getUri()));
+            try (Cursor cursor = resolver.query(children, new String[]{
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME}, null, null, null)) {
+                if (cursor == null) throw new IOException("Unable to list library documents.");
+                while (cursor.moveToNext()) {
+                    String name = cursor.getString(1);
+                    if (name != null) ids.putIfAbsent(name.toLowerCase(Locale.ROOT), cursor.getString(0));
+                }
+            }
+            musicListing = ids;
+            return ids;
+        }
+    }
+
+    /** Drops the cached Music listing after this class changes or loses track of a file in that folder. */
+    private void invalidateMusicListing() {
+        synchronized (listingLock) { musicListing = null; }
     }
 
     private InputStream openAudioDocument(DocumentFile file) throws IOException {
@@ -347,6 +406,7 @@ public final class LibraryFiles {
             committed = true;
             prior.delete();
         } finally {
+            invalidateMusicListing();
             if (!committed) {
                 if (pending != null) pending.delete();
                 if (renamed) prior.renameTo(name);
@@ -377,7 +437,7 @@ public final class LibraryFiles {
     public String copyAudio(File source) throws IOException {
         DocumentFile music = directory("Music");
         String name = source.getName();
-        if (child(music, name) != null) {
+        if (musicListing(music).containsKey(name.toLowerCase(Locale.ROOT))) {
             int dot = name.lastIndexOf('.');
             name = name.substring(0, dot) + " [" + UUID.randomUUID().toString().substring(0, 8) + "]" + name.substring(dot);
         }
@@ -402,6 +462,7 @@ public final class LibraryFiles {
             committed = true;
             return "../" + music.getName() + "/" + name;
         } finally {
+            invalidateMusicListing();
             if (!committed) temporary.delete();
         }
     }
