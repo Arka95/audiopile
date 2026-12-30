@@ -8,6 +8,8 @@
 .externalNativeBuild/
 .cxx/
 app/build/
+core/build/
+core-cli/build/
 
 # Compiled distributions stay local; publish releases as downloadable assets.
 *.apk

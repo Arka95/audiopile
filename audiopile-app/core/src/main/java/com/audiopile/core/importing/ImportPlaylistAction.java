@@ -1,0 +1,94 @@
+package com.audiopile.core.importing;
+
+import com.audiopile.core.model.ProviderPlaylist;
+import com.audiopile.core.model.ProviderTrack;
+import com.audiopile.core.model.StoredPlaylist;
+import com.audiopile.core.model.StoredTrack;
+import com.audiopile.core.store.PlaylistStore;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+/** Imports provider metadata and checkpoints additions before any track downloads begin. */
+final class ImportPlaylistAction implements ImportAction<ImportStages.Request, ImportStages.Prepared> {
+    private final PlaylistStore store;
+    private final PlaylistImporter importer;
+    private final ImportWorkflow.Library library;
+    private final ImportRun run;
+
+    ImportPlaylistAction(PlaylistStore store, PlaylistImporter importer, ImportWorkflow.Library library, ImportRun run) {
+        this.store = store;
+        this.importer = importer;
+        this.library = library;
+        this.run = run;
+    }
+
+    @Override public ImportStages.Prepared execute(ImportStages.Request request) throws Exception {
+        run.cancellation.check();
+        String url = request.playlist().url();
+        StoredPlaylist playlist = store.playlist(url);
+        if (request.retryOnly()) {
+            if (playlist == null) {
+                throw new ImportFailure(ImportFailure.Code.INVALID_INPUT, -1, "The queued playlist has no store.");
+            }
+        } else {
+            run.progress("reading_playlist", playlist == null ? "" : playlist.name(), 0, "", 0);
+            ProviderPlaylist remote = run.metrics.measure("playlist_extract",
+                    () -> importer.importPlaylist(request.playlist(), run.cancellation));
+            validate(remote, url);
+            playlist = new StoredPlaylist(url, remote.name(), playlist == null ? "" : playlist.documentUri(),
+                    remote.countVerified(), remote.expectedCount(), System.currentTimeMillis(),
+                    StoredPlaylist.inferType(url), playlist == null ? 0 : playlist.lastSyncedAt());
+            store.putPlaylist(playlist);
+            run.metrics.measure("store_update", () -> {
+                append(remote, store.tracks(url));
+                return null;
+            });
+        }
+        for (StoredTrack track : store.tracks(url)) {
+            if (library.blacklisted(track.track())) store.deleteTrack(track.key());
+        }
+        ImportStages.Prepared prepared = new ImportStages.Prepared(playlist, store.tracks(url));
+        run.prepared(prepared);
+        return prepared;
+    }
+
+    private void validate(ProviderPlaylist remote, String url) throws Exception {
+        if (!remote.url().equals(url)) {
+            throw new ImportFailure(ImportFailure.Code.INVALID_INPUT, -1,
+                    "Imported metadata belongs to a different playlist.");
+        }
+        for (StoredPlaylist other : store.playlists()) {
+            if (!other.url().equals(url) && PlaylistPublication.filename(other.name())
+                    .equalsIgnoreCase(PlaylistPublication.filename(remote.name()))) {
+                throw new ImportFailure(ImportFailure.Code.INVALID_INPUT, -1,
+                        "Playlist names produce the same portable filename.");
+            }
+        }
+    }
+
+    private void append(ProviderPlaylist remote, List<StoredTrack> previous) throws Exception {
+        Map<String, List<StoredTrack>> occurrences = new HashMap<>();
+        for (StoredTrack track : previous) {
+            occurrences.computeIfAbsent(track.track().identity(), ignored -> new ArrayList<>()).add(track);
+        }
+        Map<String, Integer> seen = new HashMap<>();
+        int nextPosition = previous.stream().mapToInt(track -> track.track().position()).max().orElse(0);
+        for (ProviderTrack track : remote.tracks()) {
+            if (library.blacklisted(track)) continue;
+            int occurrence = seen.merge(track.identity(), 1, Integer::sum);
+            List<StoredTrack> existing = occurrences.getOrDefault(track.identity(), List.of());
+            if (occurrence <= existing.size()) {
+                StoredTrack original = existing.get(occurrence - 1);
+                StoredTrack updated = original.withCoverArt(track);
+                if (!updated.equals(original)) store.putTrack(updated);
+            } else {
+                ProviderTrack appended = new ProviderTrack(track.trackId(), track.title(), track.artist(),
+                        track.album(), ++nextPosition, track.durationSeconds(), track.trackUrl(),
+                        track.coverArtUrl(), track.playlistCoverArtUrl());
+                String key = ImportIds.hash(remote.url() + "\n" + track.identity()) + ":" + occurrence;
+                store.putTrack(StoredTrack.pending(key, remote.url(), appended));
+            }
+        }
+    }
+}

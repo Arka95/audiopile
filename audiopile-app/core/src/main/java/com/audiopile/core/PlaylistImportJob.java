@@ -1,0 +1,114 @@
+package com.audiopile.core;
+
+import com.audiopile.core.downloader.YouTubeAudioDownloader;
+import com.audiopile.core.importing.Cancellation;
+import com.audiopile.core.importing.DownloadRetryHandler;
+import com.audiopile.core.importing.HttpPlaylistPageReader;
+import com.audiopile.core.importing.ImportFailure;
+import com.audiopile.core.importing.ImportMetrics;
+import com.audiopile.core.importing.ImportWorkflow;
+import com.audiopile.core.importing.PlaylistImporterRegistry;
+import com.audiopile.core.importing.providers.amazon.AmazonPlaylistImporter;
+import com.audiopile.core.importing.providers.apple.AppleMusicLinks;
+import com.audiopile.core.importing.providers.apple.AppleMusicPlaylistImporter;
+import com.audiopile.core.importing.providers.spotify.SpotifyLinks;
+import com.audiopile.core.importing.providers.spotify.SpotifyPlaylistImporter;
+import com.audiopile.core.importing.providers.youtube.YouTubePlaylistImporter;
+import com.audiopile.core.interfaces.BrowserSession;
+import com.audiopile.core.interfaces.LibraryRoot;
+import com.audiopile.core.interfaces.StateStore;
+import com.audiopile.core.interfaces.StoreDatabases;
+import com.audiopile.core.library.ImportLibrary;
+import com.audiopile.core.model.AudioSettings;
+import com.audiopile.core.store.DriveStoreRefresh;
+import com.audiopile.core.store.PlaylistStore;
+import com.audiopile.core.store.PlaylistStores;
+import com.audiopile.core.store.StoreHost;
+import java.io.File;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
+import java.util.function.Consumer;
+
+/**
+ * Imports one playlist link into a library: reads the playlist, downloads and tags its audio,
+ * records it in the store and publishes the M3U file.
+ *
+ * <p>This is the single entry point hosts use. It wires the provider importers, the downloader,
+ * the playlist store and the library together; the host only supplies {@link Host} and {@link Options}.
+ */
+public final class PlaylistImportJob {
+    /** What the host platform provides. {@code browsers} may be {@code null} when Amazon Music is not supported. */
+    public record Host(LibraryRoot root, StoreDatabases databases, StateStore state,
+                       BrowserSession.Factory browsers, File workDirectory) {}
+
+    /** Per-run choices. */
+    public record Options(PlaylistStores.Backend backend, AudioSettings audio, int parallelDownloads,
+                          boolean retryOnly) {}
+
+    private static final ConcurrentMap<String, Object> LOCKS = new ConcurrentHashMap<>();
+
+    private final Host host;
+    private final Options options;
+
+    public PlaylistImportJob(Host host, Options options) {
+        this.host = host;
+        this.options = options;
+    }
+
+    /**
+     * Runs the import for {@code url} and returns the workflow report.
+     *
+     * @param cancellation checked between steps; throws {@link InterruptedException} to stop the run
+     * @param progress receives progress updates from the workflow
+     * @param metricEvents receives timing events for each measured stage
+     */
+    public ImportWorkflow.Report run(String url, Cancellation cancellation,
+            ImportWorkflow.ProgressListener progress, Consumer<ImportMetrics.Event> metricEvents) throws Exception {
+        ImportMetrics metrics = new ImportMetrics(UUID.randomUUID().toString(), metricEvents);
+        StoreHost storeHost = new StoreHost(host.root(), host.databases(), host.state());
+        try {
+            refreshDriveStore(storeHost, metrics);
+            try (PlaylistStore store = metrics.measure("store_open",
+                         () -> PlaylistStores.open(storeHost, options.backend()));
+                 YouTubeAudioDownloader.Group downloaders = new YouTubeAudioDownloader.Group(
+                         host.workDirectory(), metrics.runId(), options.audio(), cancellation, metrics)) {
+                ImportLibrary library = new ImportLibrary(
+                        host.root(), host.state(), LOCKS.computeIfAbsent(host.root().id(), id -> new Object()), metrics);
+                ImportWorkflow workflow = new ImportWorkflow(store, importers(downloaders), downloaders,
+                        options.parallelDownloads(), library, new DownloadRetryHandler(), cancellation,
+                        progress, metrics);
+                return workflow.run(url, options.retryOnly());
+            }
+        } catch (PlaylistStores.PortableStoreConflictException conflict) {
+            throw new ImportFailure(switch (conflict.conflict()) {
+                case INVALID_CSV -> ImportFailure.Code.DRIVE_STORE_INVALID;
+                case EXTERNAL_CHANGE -> ImportFailure.Code.DRIVE_STORE_CHANGED;
+                case DIVERGED -> ImportFailure.Code.DRIVE_STORE_CONFLICT;
+            }, -1, "The portable playlist store conflicts with the device store.");
+        }
+    }
+
+    private void refreshDriveStore(StoreHost storeHost, ImportMetrics metrics) throws Exception {
+        if (options.backend() != PlaylistStores.Backend.SQLITE) return;
+        DriveStoreRefresh.Outcome outcome = metrics.measure("store_reconcile",
+                () -> DriveStoreRefresh.refresh(storeHost, options.backend()));
+        if (outcome == DriveStoreRefresh.Outcome.INVALID_DRIVE_STORE) {
+            throw new ImportFailure(ImportFailure.Code.DRIVE_STORE_INVALID, -1,
+                    "The portable playlist files are not valid.");
+        }
+    }
+
+    private PlaylistImporterRegistry importers(YouTubeAudioDownloader.Group downloaders) {
+        BrowserSession.Factory browsers = host.browsers() != null ? host.browsers() : navigationAllowed -> {
+            throw new ImportFailure(ImportFailure.Code.INVALID_INPUT, -1,
+                    "Amazon Music playlists need a browser, which this host does not provide.");
+        };
+        return new PlaylistImporterRegistry(List.of(
+                new AmazonPlaylistImporter(browsers),
+                new AppleMusicPlaylistImporter(new HttpPlaylistPageReader(AppleMusicLinks::redirect)),
+                new SpotifyPlaylistImporter(new HttpPlaylistPageReader(SpotifyLinks::redirect)),
+                new YouTubePlaylistImporter(downloaders::readPlaylist)));
+    }
+}
