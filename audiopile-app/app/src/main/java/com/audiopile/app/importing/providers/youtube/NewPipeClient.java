@@ -2,7 +2,7 @@ package com.audiopile.app.importing.providers.youtube;
 
 import com.audiopile.app.importing.AudioCandidate;
 import com.audiopile.app.importing.SongRetryHandler;
-import com.audiopile.app.importing.audio.AudioFormat;
+import com.audiopile.core.model.AudioFormat;
 import com.audiopile.app.importing.audio.NewPipeDownloader;
 
 import org.schabi.newpipe.extractor.MediaFormat;

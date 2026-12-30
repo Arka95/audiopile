@@ -74,7 +74,7 @@ public final class PlaylistRefreshWorker extends Worker {
     private Result refreshRemote(AudiopileApplication app, LibraryPreferences preferences, Uri root,
             ImportMetrics metrics) throws Exception {
         PlaylistImportJob.Host host = AndroidImportHost.create(app, root, app.getPlaylistRepository());
-        PlaylistImportJob job = new PlaylistImportJob(host, ImportJobOptions.of(
+        PlaylistImportJob job = new PlaylistImportJob(host, new PlaylistImportJob.Options(
                 preferences.getAudioSettings(), preferences.getMaxParallelDownloads(), false));
         try {
             RemoteStoreRefresh.Report report = job.refreshRemote(this::checkCancelled, metrics);
