@@ -68,7 +68,7 @@ public final class PlaylistActionsViewModel extends AndroidViewModel {
         });
     }
 
-    private void runAction(Operation operation) {
+    private void runAction(IOperation operation) {
         if (busy) return;
         busy = true;
         results.setValue(new Event<>(UiState.loading(null)));
@@ -98,7 +98,7 @@ public final class PlaylistActionsViewModel extends AndroidViewModel {
         };
     }
 
-    private interface Operation {
+    private interface IOperation {
         PlaylistActions.Outcome run() throws StorageException;
     }
 

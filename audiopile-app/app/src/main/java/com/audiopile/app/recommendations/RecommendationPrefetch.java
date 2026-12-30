@@ -12,7 +12,7 @@ import java.util.function.BooleanSupplier;
 
 /** Warms only a rendered list using a shared bounded executor; owns no permanent files or playlist mutations. */
 public final class RecommendationPrefetch implements AutoCloseable {
-    public interface Preparer {
+    public interface IPreparer {
         void prepare(OnlineSong song, Control control) throws Exception;
     }
 
@@ -57,13 +57,13 @@ public final class RecommendationPrefetch implements AutoCloseable {
     }
 
     private final ExecutorService executor;
-    private final Preparer preparer;
+    private final IPreparer preparer;
     private final Map<OnlineSong, Task> tasks = new LinkedHashMap<>();
     private List<OnlineSong> rendered = List.of();
     private long revision = -1;
     private boolean enabled;
 
-    public RecommendationPrefetch(ExecutorService executor, Preparer preparer) {
+    public RecommendationPrefetch(ExecutorService executor, IPreparer preparer) {
         this.executor = executor;
         this.preparer = preparer;
     }

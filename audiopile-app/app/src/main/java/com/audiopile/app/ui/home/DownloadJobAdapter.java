@@ -20,14 +20,14 @@ import com.audiopile.core.importing.ImportFailure;
 
 /** Renders WorkManager state and persisted progress without owning background work. */
 public final class DownloadJobAdapter extends ListAdapter<WorkInfo, DownloadJobAdapter.Holder> {
-    public interface Actions {
+    public interface IActions {
         void cancel(WorkInfo job);
         void retry(WorkInfo job);
         void remove(WorkInfo job);
     }
-    private final Actions actions;
+    private final IActions actions;
 
-    public DownloadJobAdapter(Actions actions) {
+    public DownloadJobAdapter(IActions actions) {
         super(new DiffUtil.ItemCallback<>() {
             @Override public boolean areItemsTheSame(@NonNull WorkInfo left, @NonNull WorkInfo right) {
                 return ImportJobs.identity(left).equals(ImportJobs.identity(right));

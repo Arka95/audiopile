@@ -4,27 +4,27 @@ import com.audiopile.core.downloader.NewPipeClient;
 import com.audiopile.core.model.AudioCandidate;
 import com.audiopile.core.model.AudioFormat;
 import com.audiopile.app.recommendations.OnlineSong;
-import com.audiopile.app.recommendations.RelatedSongsSource;
+import com.audiopile.app.recommendations.IRelatedSongsSource;
 
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
 /** YouTube related-songs source: search a seed, then read its related videos and radio mix via core's NewPipe client. */
-public final class YouTubeRelatedSongs implements RelatedSongsSource {
+public final class YouTubeRelatedSongs implements IRelatedSongsSource {
     private static final int MIN_RELATED = 10;
     private final NewPipeClient client = new NewPipeClient();
-    private final Metadata metadata;
+    private final IMetadata metadata;
 
     /** Metadata seam keeps fallback and failure handling testable without contacting YouTube. */
-    interface Metadata {
+    interface IMetadata {
         List<AudioCandidate> search(String query) throws Exception;
         List<OnlineSong> related(String url) throws Exception;
         List<OnlineSong> mix(String url) throws Exception;
     }
 
     public YouTubeRelatedSongs() {
-        metadata = new Metadata() {
+        metadata = new IMetadata() {
             public List<AudioCandidate> search(String query) throws Exception {
                 return client.search(query, YouTubeRelatedSongs::checkInterrupted);
             }
@@ -37,7 +37,7 @@ public final class YouTubeRelatedSongs implements RelatedSongsSource {
         };
     }
 
-    YouTubeRelatedSongs(Metadata metadata) {
+    YouTubeRelatedSongs(IMetadata metadata) {
         this.metadata = metadata;
     }
 

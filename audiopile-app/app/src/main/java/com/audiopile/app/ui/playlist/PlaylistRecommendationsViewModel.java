@@ -27,7 +27,7 @@ import com.audiopile.app.importing.providers.youtube.YouTubeRelatedSongs;
 import com.audiopile.app.jobs.RecommendedSongWorker;
 import com.audiopile.app.recommendations.OnlineSong;
 import com.audiopile.app.recommendations.RecommendationBatches;
-import com.audiopile.app.recommendations.RelatedSongsSource;
+import com.audiopile.app.recommendations.IRelatedSongsSource;
 import com.audiopile.app.recommendations.PlaylistRecommendationLoader;
 import com.audiopile.app.recommendations.RecommendationDestinations;
 import com.audiopile.app.recommendations.TemporaryRecommendationAudio;
@@ -63,7 +63,7 @@ public final class PlaylistRecommendationsViewModel extends AndroidViewModel {
                         String choosingDestination, boolean previewPreparing, int previewPercent) {}
     public record AddResult(String title, boolean added, String destination, boolean currentPlaylist) {}
     private final PlaylistRepository repository;
-    private final RelatedSongsSource source = new YouTubeRelatedSongs();
+    private final IRelatedSongsSource source = new YouTubeRelatedSongs();
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final ExecutorService network = Executors.newFixedThreadPool(3);
     private final Executor main;

@@ -10,7 +10,7 @@ import java.util.concurrent.locks.Lock;
 
 /** Runs captured-library operations under the shared configuration lock. */
 public final class LibraryAccess {
-    public interface Operation<T> {
+    public interface IOperation<T> {
         T run() throws StorageException, IOException;
     }
 
@@ -25,7 +25,7 @@ public final class LibraryAccess {
     }
 
     /** Reject a stale root or busy library before running an operation and release the lock on every path. */
-    public <T> T run(String capturedRoot, Operation<T> operation) throws StorageException {
+    public <T> T run(String capturedRoot, IOperation<T> operation) throws StorageException {
         if (!configurationLock.tryLock()) {
             throw new StorageException(context.getString(R.string.configuration_locked));
         }

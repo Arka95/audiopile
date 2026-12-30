@@ -23,11 +23,11 @@ public final class PlaylistActions {
     }
 
     /** Opens the Store of the selected library; the caller closes it. */
-    public interface Stores {
+    public interface IStores {
         IPlaylistStore open() throws IOException;
     }
 
-    public interface LocalFiles {
+    public interface ILocalFiles {
         void delete(String documentUri) throws StorageException;
         default PlaylistDocument rename(String documentUri, String name) throws StorageException {
             throw new StorageException("Playlist renaming is unavailable.");
@@ -37,17 +37,17 @@ public final class PlaylistActions {
         }
     }
 
-    public interface Jobs {
+    public interface IJobs {
         Set<String> activeSources() throws IOException;
         void sync(PlaylistLink playlist) throws IOException;
     }
 
-    private final Stores stores;
-    private final LocalFiles files;
-    private final Jobs jobs;
+    private final IStores stores;
+    private final ILocalFiles files;
+    private final IJobs jobs;
     private final Lock libraryLock;
 
-    public PlaylistActions(Stores stores, LocalFiles files, Jobs jobs, Lock libraryLock) {
+    public PlaylistActions(IStores stores, ILocalFiles files, IJobs jobs, Lock libraryLock) {
         this.stores = stores;
         this.files = files;
         this.jobs = jobs;

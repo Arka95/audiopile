@@ -32,8 +32,8 @@ public class PlaylistRecommendationLoaderTest {
         return new OnlineSong("https://www.youtube.com/watch?v=AAAAAAAAAAA", title, "Other", 200);
     }
 
-    private RelatedSongsSource source() {
-        return new RelatedSongsSource() {
+    private IRelatedSongsSource source() {
+        return new IRelatedSongsSource() {
             public List<OnlineSong> related(String query) throws Exception {
                 calls.incrementAndGet();
                 if (offline && query.endsWith("Bad")) throw new IOException("offline");
@@ -98,7 +98,7 @@ public class PlaylistRecommendationLoaderTest {
         CountDownLatch started = new CountDownLatch(3);
         CountDownLatch release = new CountDownLatch(1);
         AtomicInteger active = new AtomicInteger();
-        RelatedSongsSource blocked = new RelatedSongsSource() {
+        IRelatedSongsSource blocked = new IRelatedSongsSource() {
             public List<OnlineSong> related(String query) throws Exception {
                 active.incrementAndGet();
                 started.countDown();

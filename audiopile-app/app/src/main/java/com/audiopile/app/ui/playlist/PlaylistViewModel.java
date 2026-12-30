@@ -79,7 +79,7 @@ public final class PlaylistViewModel extends AndroidViewModel {
                 "Playlist order saved");
     }
 
-    private void runEdit(PlaylistOperation operation, String message) {
+    private void runEdit(IPlaylistOperation operation, String message) {
         runMutation(() -> {
             java.util.concurrent.locks.ReentrantLock lock =
                     ((AudiopileApplication) getApplication()).getLibraryConfigurationLock();
@@ -94,7 +94,7 @@ public final class PlaylistViewModel extends AndroidViewModel {
         }, message);
     }
 
-    private void runMutation(PlaylistOperation operation, String successMessage) {
+    private void runMutation(IPlaylistOperation operation, String successMessage) {
         UiState<PlaylistDocument> current = playlist.getValue();
         PlaylistDocument currentData = current == null ? null : current.getData();
         playlist.setValue(UiState.loading(currentData));
@@ -117,7 +117,7 @@ public final class PlaylistViewModel extends AndroidViewModel {
         executor.shutdownNow();
     }
 
-    private interface PlaylistOperation {
+    private interface IPlaylistOperation {
         PlaylistDocument execute() throws StorageException;
     }
 }

@@ -15,7 +15,7 @@ import java.util.concurrent.Future;
 
 /** Fetches screen-scoped seed metadata and ranks it only after a readable library exclusion scan. */
 public final class PlaylistRecommendationLoader {
-    public interface LibrarySource {
+    public interface ILibrarySource {
         List<LibraryTrack> load() throws Exception;
     }
 
@@ -23,12 +23,12 @@ public final class PlaylistRecommendationLoader {
         public Result { songs = List.copyOf(songs); }
     }
 
-    private final RelatedSongsSource source;
-    private final LibrarySource library;
+    private final IRelatedSongsSource source;
+    private final ILibrarySource library;
     private final ExecutorService network;
     private final Map<String, List<OnlineSong>> cache = new ConcurrentHashMap<>();
 
-    public PlaylistRecommendationLoader(RelatedSongsSource source, LibrarySource library, ExecutorService network) {
+    public PlaylistRecommendationLoader(IRelatedSongsSource source, ILibrarySource library, ExecutorService network) {
         this.source = source;
         this.library = library;
         this.network = network;
