@@ -11,6 +11,7 @@ import com.audiopile.core.stats.JobStatus;
 import org.junit.Test;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.Assert.*;
@@ -66,16 +67,20 @@ public class ImportWorkDataTest {
         assertEquals(Optional.empty(), ImportErrorCodes.parse(data.getString("error_code")));
     }
 
-    @Test public void syncProgressDropsTheLinkCountsWhileLinksAreRead() {
-        ImportProgress reading = new ImportProgress("reading_playlist", "", 5, 0, 0, 0, 0, "https://a", 0, 0);
-        ImportProgress downloading = new ImportProgress("downloading", "", 40, 3, 2, 1, 0, "Song", 1, 20);
+    @Test public void syncProgressNamesTheReadPlaylistAndKeepsTheRunWideCounts() {
+        ImportProgress reading = new ImportProgress("reading_playlist", "", 40, 3, 2, 1, 0, "https://a", 0, 0, 4, 5);
+        ImportProgress downloading = new ImportProgress("downloading", "", 40, 3, 2, 1, 0, "Song", 1, 20, 4, 5);
 
-        Data data = ImportWorkData.syncStage("reading_playlist", 2, ImportWorkData.syncProgress(reading), 5).build();
+        ImportProgress named = ImportWorkData.syncProgress(reading, "Mix");
+        Data data = ImportWorkData.syncStage("reading_playlist", 2, named, 5).build();
 
-        assertEquals(0, data.getInt("total", -1));
+        assertEquals("Mix", data.getString("name"));
         assertEquals("", data.getString("title"));
+        assertEquals(40, data.getInt("total", -1));
+        assertEquals(3, data.getInt("completed", -1));
+        assertEquals(4, data.getInt("playlists_done", -1));
         assertEquals(5, data.getInt("playlists", -1));
-        assertSame(downloading, ImportWorkData.syncProgress(downloading));
+        assertSame(downloading, ImportWorkData.syncProgress(downloading, "Mix"));
     }
 
     @Test public void syncReportCarriesAggregateCountsAndFailedPlaylists() {
@@ -100,5 +105,22 @@ public class ImportWorkDataTest {
         assertEquals(1, data.getInt("playlists_failed", -1));
         assertTrue(data.getBoolean("count_verified", false));
         assertEquals(900L, data.getLong("wall_ms", -1));
+        assertEquals(2, data.getInt("playlists_done", -1));
+    }
+
+    @Test public void syncReportListsFailedPlaylistsWithTheirNameAndCode() {
+        MultiPlaylistWorkflow.PlaylistOutcome ok = new MultiPlaylistWorkflow.PlaylistOutcome(
+                "https://a", "A", "", 5, 3, false, 3);
+        MultiPlaylistWorkflow.PlaylistOutcome unread = new MultiPlaylistWorkflow.PlaylistOutcome(
+                "https://b", "", "source_incomplete", 5, 0, false, 0);
+        MultiPlaylistWorkflow.PlaylistOutcome unpublished = new MultiPlaylistWorkflow.PlaylistOutcome(
+                "https://c", "C", "storage", 5, 2, false, 0);
+        MultiPlaylistImportJob.Report report = new MultiPlaylistImportJob.Report("job", JobStatus.PARTIAL,
+                List.of(ok, unread, unpublished), 3, 4, 2, 1, 0, 900, 10, 700);
+
+        Data data = ImportWorkData.withSyncReport(ImportWorkData.syncStage("partial", 3, null, 3), report,
+                Map.of("https://b", "Bee")).build();
+
+        assertEquals("Bee · source_incomplete\nC · storage", data.getString("failed_playlists"));
     }
 }

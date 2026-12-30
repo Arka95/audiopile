@@ -82,13 +82,29 @@ reuses the saved Audio (or the recorded failure).
 | One link per worker | **PARSE** (`playlist_extract`): read the link and write the playlist and Track rows to the staging with the parse time; a link that cannot be read becomes a failure row and ends there | Staged playlist |
 | Parsed playlist | **STORE** (`import_playlist`): `ImportPlaylistAction.execute`, one playlist at a time; an `ImportFailure` (for example a name clash) fails only that playlist | Store rows |
 | Stored playlist | **DOWNLOAD** (`download_audio`): `DownloadAudioAction` downloads each distinct Track of the playlist once and checkpoints every occurrence | Audio files; per-occurrence outcome |
-| Downloaded playlist | **PUBLISH** (`publish_playlists`): one playlist at a time. Stored playlists that no worker published (after a failure or cancellation) are published at the end; failures are collected, the first stays primary | M3U files, sync stamps |
+| Downloaded playlist | **PUBLISH** (`publish_playlists`): one playlist at a time. A failure of one playlist's publication (for example its previously published M3U no longer exists) fails only that playlist. Stored playlists that no worker published (after a failure or cancellation) are published at the end; failures are collected, the first stays primary | M3U files, sync stamps |
 | Outcome | **Lifecycle end** (`finally`): delete the job's staged rows, write the final stats record. `InterruptedException` gives `CANCELLED`, any other exception `FAILED` with its trace, otherwise `COMPLETED` or `PARTIAL` | `Report` |
 
 A playlist is stamped as synced only when its own downloads finished and none of its own Tracks failed
 (`ImportRun.finishDownloads`, `ImportRun.completedWithoutFailure`), so a failure in another playlist does not hide a
 failure in this one. The total number of Tracks grows while more playlists are parsed, and `downloadMillis` is the
 sum of the per-playlist download times, which overlap in wall time.
+
+Store rows are written once per playlist step: the import step appends all of a playlist's new
+Tracks with one `IPlaylistStore.putTracks`, the download step collects the rows whose outcome changed in a per-call
+buffer and writes them once when its call ends (also after a failure or cancellation), and publication marks its
+Tracks published with one write. A reused Track whose row did not change writes nothing. The audio index is the
+durable record of downloaded Audio, so a crash loses only unflushed rows and the next run rediscovers the Audio.
+
+### Progress reporting
+
+The workers run in parallel, so progress is a snapshot of the whole job. Every
+`ImportProgress` update carries the run-wide counters (Tracks found so far, completed, downloaded, reused, failed)
+and, for a multi-playlist job, `playlistsFinished` of `playlistsTotal`. A playlist counts as finished when its
+pipeline ends, published or failed (`ImportRun.playlistFinished`); a cancelled playlist is not counted. The `stage`
+names only what the latest update was about (`reading_playlist`, `downloading`, `updating_playlists`,
+`playlist_finished`). The Android app shows "N of M playlists done" and a playlist-based progress bar from these
+counts, the latest activity as one line, and, when the job ends, the failed playlists with their codes.
 
 ### Staging
 

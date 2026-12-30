@@ -47,7 +47,6 @@ public final class MultiPlaylistImportWorker extends Worker {
     private final ProgressThrottle throttle = new ProgressThrottle(READING);
     private final Map<String, String> names = new HashMap<>();
     private volatile ImportProgress progress;
-    private volatile Reading reading;
     private int parallelLimit;
     private int playlistCount;
 
@@ -103,7 +102,7 @@ public final class MultiPlaylistImportWorker extends Worker {
                     this::update, metrics);
             Data.Builder output = ImportWorkData.syncStage(ImportWorkData.syncOutcome(report), parallelLimit,
                     progress, playlistCount);
-            return Result.success(ImportWorkData.withSyncReport(output, report).build());
+            return Result.success(ImportWorkData.withSyncReport(output, report, names).build());
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
             return Result.failure(data("cancelled").build());
@@ -139,25 +138,15 @@ public final class MultiPlaylistImportWorker extends Worker {
      */
     private synchronized void update(ImportProgress value) {
         if (!throttle.admit(value, SystemClock.elapsedRealtime())) return;
-        if (READING.equals(value.stage())) {
-            reading = new Reading(names.getOrDefault(value.title(), ""), value.completed(), value.total());
-        } else {
-            progress = ImportWorkData.syncProgress(value);
-        }
+        progress = ImportWorkData.syncProgress(value, names.getOrDefault(value.title(), ""));
         setProgressAsync(data(value.stage()).build());
         setForegroundAsync(foreground());
     }
 
-    /** Builds the data of one stage; the reading stage also names the playlist being read and its place in the job. */
+    /** Builds the data of one stage from the latest snapshot, which carries the run-wide counters. */
     private Data.Builder data(String stage) {
-        Data.Builder builder = ImportWorkData.syncStage(stage, parallelLimit, progress, playlistCount);
-        Reading current = reading;
-        return READING.equals(stage) && current != null
-                ? ImportWorkData.withReading(builder, current.name(), current.position(), current.total()) : builder;
+        return ImportWorkData.syncStage(stage, parallelLimit, progress, playlistCount);
     }
-
-    /** The playlist link being read: its name when known, its 1-based position and the number of links. */
-    private record Reading(String name, int position, int total) {}
 
     /** Builds the ongoing data-sync notification with the number of playlists; Cancel cancels this work. */
     private ForegroundInfo foreground() {
