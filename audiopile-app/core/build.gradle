@@ -1,0 +1,32 @@
+plugins {
+    id 'java-library'
+}
+
+def newPipeVersion = 'v0.27.1'
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+dependencies {
+    // org.json ships with Android; desktop hosts (core-cli) add it themselves.
+    compileOnly 'org.json:json:20240303'
+    api "com.github.TeamNewPipe:NewPipeExtractor:${newPipeVersion}"
+
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
+}
+
+// The core must stay free of platform-specific APIs so every host can reuse it.
+tasks.register('checkPlatformNeutral') {
+    def sources = fileTree('src/main/java') { include '**/*.java' }
+    doLast {
+        def forbidden = ~/(?m)^\s*import\s+(android\.|androidx\.|java\.sql\.|javax\.imageio\.|java\.awt\.)/
+        def offenders = sources.files.findAll { it.text =~ forbidden }
+        if (!offenders.isEmpty()) {
+            throw new GradleException("Platform-specific imports in core: ${offenders*.name}")
+        }
+    }
+}
+check.dependsOn 'checkPlatformNeutral'

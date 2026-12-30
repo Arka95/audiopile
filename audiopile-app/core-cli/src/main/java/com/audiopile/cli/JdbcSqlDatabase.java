@@ -1,0 +1,113 @@
+package com.audiopile.cli;
+
+import com.audiopile.core.interfaces.SqlDatabase;
+import java.io.IOException;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.ResultSetMetaData;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.locks.ReentrantLock;
+
+/** A {@link SqlDatabase} over one SQLite JDBC connection; threads take turns, and transactions nest. */
+final class JdbcSqlDatabase implements SqlDatabase {
+    private final Connection connection;
+    private final ReentrantLock lock = new ReentrantLock();
+    private int transactionDepth;
+
+    JdbcSqlDatabase(Connection connection) {
+        this.connection = connection;
+    }
+
+    @Override public List<Map<String, String>> query(String sql, String... arguments) throws IOException {
+        lock.lock();
+        try (PreparedStatement statement = prepare(sql, arguments); ResultSet rows = statement.executeQuery()) {
+            ResultSetMetaData columns = rows.getMetaData();
+            List<Map<String, String>> result = new ArrayList<>();
+            while (rows.next()) {
+                Map<String, String> row = new LinkedHashMap<>();
+                for (int index = 1; index <= columns.getColumnCount(); index++) {
+                    row.put(columns.getColumnLabel(index), rows.getString(index));
+                }
+                result.add(row);
+            }
+            return result;
+        } catch (SQLException exception) {
+            throw new IOException("The playlist database could not be read.", exception);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    @Override public int update(String sql, String... arguments) throws IOException {
+        lock.lock();
+        try (PreparedStatement statement = prepare(sql, arguments)) {
+            return statement.executeUpdate();
+        } catch (SQLException exception) {
+            throw new IOException("The playlist database could not be changed.", exception);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    @Override public <T> T inTransaction(Work<T> work) throws IOException {
+        lock.lock();
+        try {
+            if (transactionDepth > 0) return work.run();
+            return runOutermost(work);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private <T> T runOutermost(Work<T> work) throws IOException {
+        try {
+            connection.setAutoCommit(false);
+            transactionDepth = 1;
+            T result = work.run();
+            connection.commit();
+            return result;
+        } catch (SQLException failure) {
+            rollbackAfter(failure);
+            throw new IOException("The playlist database failed.", failure);
+        } catch (IOException | RuntimeException failure) {
+            rollbackAfter(failure);
+            throw failure;
+        } finally {
+            transactionDepth = 0;
+            try {
+                connection.setAutoCommit(true);
+            } catch (SQLException ignored) {
+                // The connection is unusable anyway; close() releases it.
+            }
+        }
+    }
+
+    private void rollbackAfter(Exception failure) {
+        try {
+            connection.rollback();
+        } catch (SQLException rollbackFailure) {
+            failure.addSuppressed(rollbackFailure);
+        }
+    }
+
+    @Override public void close() {
+        try {
+            connection.close();
+        } catch (SQLException ignored) {
+            // Nothing further can be done with a connection that refuses to close.
+        }
+    }
+
+    private PreparedStatement prepare(String sql, String[] arguments) throws SQLException {
+        PreparedStatement statement = connection.prepareStatement(sql);
+        for (int index = 0; index < arguments.length; index++) {
+            statement.setString(index + 1, arguments[index]);
+        }
+        return statement;
+    }
+}

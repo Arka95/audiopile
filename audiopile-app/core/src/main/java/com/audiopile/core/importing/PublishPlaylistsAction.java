@@ -1,0 +1,73 @@
+package com.audiopile.core.importing;
+
+import com.audiopile.core.model.StoredPlaylist;
+import com.audiopile.core.model.StoredTrack;
+import com.audiopile.core.store.PlaylistStore;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+/** Finalizes committed audio into portable playlists and exports metadata on every workflow outcome. */
+final class PublishPlaylistsAction
+        implements ImportAction<ImportStages.PublicationRequest, ImportStages.Published> {
+    private final PlaylistStore store;
+    private final ImportWorkflow.Library library;
+    private final ImportRun run;
+
+    PublishPlaylistsAction(PlaylistStore store, ImportWorkflow.Library library, ImportRun run) {
+        this.store = store;
+        this.library = library;
+        this.run = run;
+    }
+
+    @Override public ImportStages.Published execute(ImportStages.PublicationRequest request) throws Exception {
+        StoredPlaylist synced = null;
+        try {
+            if (request.playlist().isEmpty()) return new ImportStages.Published(Optional.empty(), 0);
+            StoredPlaylist playlist = request.playlist().get();
+            Map<String, StoredTrack> snapshot = new LinkedHashMap<>();
+            for (StoredTrack track : store.tracks(playlist.url())) snapshot.put(track.key(), track);
+            snapshot.putAll(request.committedTracks());
+            List<StoredTrack> tracks = new ArrayList<>(snapshot.values());
+            run.progress("updating_playlists", playlist.name(), tracks.size(), "", 0);
+            List<StoredTrack> pending = tracks.stream()
+                    .filter(track -> StoredTrack.DOWNLOADED.equals(track.status()) && !track.published()).toList();
+            int published = 0;
+            String existing = pending.isEmpty() ? "" : library.existingPlaylist(playlist);
+            if (!pending.isEmpty() && playlist.documentUri().isBlank()) {
+                StoredPlaylist source = playlist;
+                String document = existing;
+                if (document.isBlank()) {
+                    document = run.metrics.measure("playlist_publish", () -> library.publish(source, tracks));
+                }
+                playlist = playlist.withDocument(document);
+                store.putPlaylist(playlist);
+                for (StoredTrack track : pending) store.putTrack(track.markPublished());
+                published = pending.size();
+            }
+            if (run.downloadsCompleted && run.failed.get() == 0) {
+                synced = playlist.withLastSyncedAt(System.currentTimeMillis());
+                store.putPlaylist(synced);
+                playlist = synced;
+            }
+            return new ImportStages.Published(Optional.of(playlist), published);
+        } finally {
+            try {
+                run.metrics.measure("metadata_export", () -> {
+                    library.exportMetadata(store);
+                    return null;
+                });
+            } catch (Exception | Error failure) {
+                if (synced != null) {
+                    try {
+                        store.putPlaylist(synced.withLastSyncedAt(request.playlist().orElseThrow().lastSyncedAt()));
+                    } catch (Exception | Error rollback) {
+                        failure.addSuppressed(rollback);
+                    }
+                }
+                throw failure;
+            }
+        }
+    }
+}
