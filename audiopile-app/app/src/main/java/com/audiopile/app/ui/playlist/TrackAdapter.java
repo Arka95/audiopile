@@ -46,6 +46,7 @@ public final class TrackAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
     private static final int VIEW_TYPE_RECOMMENDATIONS = 2;
     private static final int VIEW_TYPE_RECOMMENDATION = 3;
     private static final Object RECOMMENDATION_STATE = new Object();
+    private static final Object TRACK_POSITION = new Object();
 
     private final PlaylistTrackList entries = new PlaylistTrackList();
     private final IListener listener;
@@ -59,9 +60,38 @@ public final class TrackAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         this.editable = editable;
     }
 
+    /** Replace the tracks and redraw only the rows that changed, so a reload keeps covers and the scroll position.
+     * A row that only moved updates its number and highlight.
+     */
     public void submitEntries(List<PlaylistEntry> updatedEntries) {
+        List<PlaylistEntry> previous = entries.snapshot();
+        int previouslyPlaying = entries.playingPosition();
         entries.submit(updatedEntries);
-        notifyDataSetChanged();
+        trackChanges(previous, updatedEntries, previouslyPlaying, entries.playingPosition()).dispatchUpdatesTo(this);
+    }
+
+    /** Compare two track lists by path, displayed text, position and playing row; track rows start at adapter position 0. */
+    private static DiffUtil.DiffResult trackChanges(List<PlaylistEntry> previous, List<PlaylistEntry> updated,
+                                                    int previouslyPlaying, int playing) {
+        return DiffUtil.calculateDiff(new DiffUtil.Callback() {
+            public int getOldListSize() { return previous.size(); }
+            public int getNewListSize() { return updated.size(); }
+            public boolean areItemsTheSame(int oldPosition, int newPosition) {
+                return previous.get(oldPosition).getPath().equals(updated.get(newPosition).getPath());
+            }
+            public boolean areContentsTheSame(int oldPosition, int newPosition) {
+                return oldPosition == newPosition && sameText(oldPosition, newPosition)
+                        && (oldPosition == previouslyPlaying) == (newPosition == playing);
+            }
+            public Object getChangePayload(int oldPosition, int newPosition) {
+                return sameText(oldPosition, newPosition) ? TRACK_POSITION : null;
+            }
+            private boolean sameText(int oldPosition, int newPosition) {
+                PlaylistEntry before = previous.get(oldPosition);
+                PlaylistEntry after = updated.get(newPosition);
+                return before.getTitle().equals(after.getTitle()) && before.getArtist().equals(after.getArtist());
+            }
+        }, false);
     }
 
     /** Update recommendation rows in place so progress cannot replace an active action target. */
@@ -191,7 +221,7 @@ public final class TrackAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
     @Override public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position,
                                          @NonNull List<Object> payloads) {
         if (!payloads.isEmpty() && holder instanceof TrackViewHolder track) {
-            PlayingTrackRows.bind(track.binding, editable && position == entries.playingPosition());
+            track.bindPosition(position);
         } else {
             onBindViewHolder(holder, position);
         }
@@ -234,26 +264,29 @@ public final class TrackAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
             this.entry = entry;
             binding.card.setClickable(editable);
             binding.card.setFocusable(editable);
-            binding.trackNumber.setText(Integer.toString(position + 1));
             binding.title.setText(entry.getTitle());
-            PlayingTrackRows.bind(binding, editable && position == entries.playingPosition());
+            bindPosition(position);
             binding.artist.setText(entry.getArtist());
             binding.artist.setVisibility(entry.getArtist().isBlank() ? View.GONE : View.VISIBLE);
             binding.audioMenu.setVisibility(editable ? View.VISIBLE : View.GONE);
             binding.audioMenu.setOnClickListener(editable ? view -> showMenu(entry) : null);
             binding.selected.setVisibility(View.GONE);
             binding.coverArt.setVisibility(editable ? View.VISIBLE : View.GONE);
-            if (editable) {
-                coverArt.cancel(binding.coverArt);
-                binding.coverArt.setImageResource(R.drawable.ic_album_placeholder);
-                if (itemView.isAttachedToWindow()) loadCoverArt();
-            }
+            if (editable && itemView.isAttachedToWindow()) loadCoverArt();
         }
 
-        private void showMenu(PlaylistEntry entry) {
+        /** Show the parts that depend on the row's place in the playlist: its number and the playing highlight. */
+        void bindPosition(int position) {
+            binding.trackNumber.setText(Integer.toString(position + 1));
+            PlayingTrackRows.bind(binding, editable && position == entries.playingPosition());
+        }
+
+        /** Open the row menu and act on the row's current entry, which a reload may have replaced since the row was drawn. */
+        private void showMenu(PlaylistEntry shown) {
             LocalAudioMenu.show(binding.audioMenu, LocalAudioMenu.Scope.PLAYLIST, action -> {
                 int position = getBindingAdapterPosition();
-                if (!isTrackPosition(position) || !entries.get(position).getPath().equals(entry.getPath())) return;
+                if (!isTrackPosition(position) || !entries.get(position).getPath().equals(shown.getPath())) return;
+                PlaylistEntry entry = entries.get(position);
                 if (action == LocalAudioMenu.Action.ADD_TO_QUEUE) listener.onQueueRequested(entry);
                 else if (action == LocalAudioMenu.Action.ADD_TO_PLAYLIST) listener.onAddToPlaylistRequested(entry);
                 else if (action == LocalAudioMenu.Action.SHARE) listener.onShareRequested(entry);

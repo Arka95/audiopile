@@ -3,6 +3,7 @@ package com.audiopile.core.downloader;
 import com.audiopile.core.image.CoverArtResizer;
 import com.audiopile.core.interfaces.ICancellation;
 import com.audiopile.core.importing.DownloadRetryHandler;
+import com.audiopile.core.importing.ImportMetrics;
 import com.audiopile.core.model.StableIds;
 import com.audiopile.core.model.ProviderTrack;
 import java.io.ByteArrayOutputStream;
@@ -25,6 +26,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 final class CoverArtLoader implements AutoCloseable {
     /** Converts raw fetched image bytes into the size and format the Store embeds; failures are treated as a missing CoverArt. */
     interface INormalizer { byte[] normalize(byte[] image) throws IOException; }
+    /** Runs one named step and records its time and whether it failed, so a missing CoverArt can be traced to a step. */
+    interface ISteps { <T> T measure(String step, ImportMetrics.IOperation<T> operation) throws Exception; }
     private static final int MAX_DOWNLOAD = 2 * 1024 * 1024;
     // Shared sentinel for "no usable CoverArt"; cached so a failing URL is not refetched within the job.
     private static final byte[] MISSING = new byte[0];
@@ -32,6 +35,7 @@ final class CoverArtLoader implements AutoCloseable {
     private final INormalizer normalizer;
     private final Cache cache;
     private final ICancellation stop;
+    private final ISteps steps;
     private final AtomicBoolean cancelled = new AtomicBoolean();
     private volatile HttpURLConnection active;
 
@@ -105,13 +109,14 @@ final class CoverArtLoader implements AutoCloseable {
         }
     }
 
-    /** Wire the loader to its HTTP connection factory, image normalizer, shared job cache and the job's cancellation check. */
+    /** Wire the loader to its HTTP connection factory, image normalizer, shared job cache, the job's cancellation check and step recording. */
     CoverArtLoader(HttpAudioDownloader.IConnections connections, INormalizer normalizer,
-            Cache cache, ICancellation stop) {
+            Cache cache, ICancellation stop, ISteps steps) {
         this.connections = connections;
         this.normalizer = normalizer;
         this.cache = cache;
         this.stop = stop;
+        this.steps = steps;
     }
 
     /** Fetch only cover art references already supplied by playlist metadata.
@@ -149,10 +154,11 @@ final class CoverArtLoader implements AutoCloseable {
 
     /**
      * Fetch the URL and normalize it, rejecting an empty result or one above the embeddable size cap.
-     * Throws on any problem so the caller can cache the failure as a miss.
+     * Throws on any problem so the caller can cache the failure as a miss; the failed step is counted in the metrics.
      */
     private byte[] normalize(String url) throws Exception {
-        byte[] image = normalizer.normalize(fetch(url));
+        byte[] source = steps.measure("cover_art_fetch", () -> fetch(url));
+        byte[] image = steps.measure("cover_art_resize", () -> normalizer.normalize(source));
         if (image.length == 0 || image.length > CoverArtResizer.MAX_BYTES) {
             throw new IOException("The normalized cover art size is invalid.");
         }

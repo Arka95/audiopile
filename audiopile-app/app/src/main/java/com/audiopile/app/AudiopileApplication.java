@@ -6,6 +6,7 @@ import com.audiopile.app.data.storage.LibraryPreferences;
 import com.audiopile.app.data.storage.LibraryAccess;
 import com.audiopile.app.data.storage.PlaylistRepository;
 import com.audiopile.app.data.storage.RemotePlaylistRepository;
+import com.audiopile.app.data.storage.StoreFilesVersion;
 import com.audiopile.app.data.storage.PlaylistActions;
 import com.audiopile.app.host.AndroidPlaylistStores;
 import com.audiopile.app.jobs.ImportJobs;
@@ -40,7 +41,16 @@ public final class AudiopileApplication extends Application implements androidx.
             if (root == null) throw new java.io.IOException("Choose a library folder first.");
             return AndroidPlaylistStores.open(this, root);
         };
-        remotePlaylistRepository = new RemotePlaylistRepository(stores::open);
+        remotePlaylistRepository = new RemotePlaylistRepository(new RemotePlaylistRepository.IStoreFactory() {
+            @Override public com.audiopile.core.interfaces.IPlaylistStore open() throws java.io.IOException {
+                return stores.open();
+            }
+
+            @Override public String version() throws java.io.IOException {
+                android.net.Uri root = preferences.getLibraryRoot();
+                return root == null ? "" : StoreFilesVersion.read(AudiopileApplication.this, root);
+            }
+        });
         playlistActions = new PlaylistActions(stores, new PlaylistActions.ILocalFiles() {
             @Override public com.audiopile.core.model.PlaylistDocument rename(String uri, String name)
                     throws com.audiopile.app.data.storage.StorageException {

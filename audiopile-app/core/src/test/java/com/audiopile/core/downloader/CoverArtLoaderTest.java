@@ -1,5 +1,7 @@
 package com.audiopile.core.downloader;
 
+import com.audiopile.core.importing.ImportMetrics;
+import com.audiopile.core.interfaces.ICancellation;
 import com.audiopile.core.model.ProviderTrack;
 import java.io.File;
 import java.util.ArrayList;
@@ -32,7 +34,7 @@ public class CoverArtLoaderTest {
 
     @Test public void keepsAudioCoverArtAndReusesNormalizedImagesAcrossOccurrences() throws Exception {
         List<String> reads = new ArrayList<>();
-        try (CoverArtLoader loader = new CoverArtLoader(url -> {
+        try (CoverArtLoader loader = loader(url -> {
             reads.add(url);
             return response(new byte[]{1}, 1);
         }, image -> new byte[]{8, 9}, cache(), () -> {})) {
@@ -44,7 +46,7 @@ public class CoverArtLoaderTest {
 
     @Test public void invalidTrackArtFallsBackAndMissingImagesDoNotBlockAudio() throws Exception {
         List<String> reads = new ArrayList<>();
-        try (CoverArtLoader loader = new CoverArtLoader(url -> {
+        try (CoverArtLoader loader = loader(url -> {
             reads.add(url);
             return response(new byte[]{(byte) (url.equals(TRACK_COVER_ART) ? 0 : 1)}, 1);
         }, image -> {
@@ -54,7 +56,7 @@ public class CoverArtLoaderTest {
             assertArrayEquals(new byte[]{7}, loader.load(TRACK));
             assertEquals(List.of(TRACK_COVER_ART, PLAYLIST), reads);
         }
-        try (CoverArtLoader loader = new CoverArtLoader(url -> { throw new java.io.IOException(); },
+        try (CoverArtLoader loader = loader(url -> { throw new java.io.IOException(); },
                 image -> image, cache(), () -> {})) {
             assertNull(loader.load(TRACK));
         }
@@ -64,7 +66,7 @@ public class CoverArtLoaderTest {
         List<String> reads = new ArrayList<>();
         ProviderTrack track = new ProviderTrack("spotify:original", "Song", "Artist", "", 1, 120,
                 "https://open.spotify.com/track/0ofHAoxe9vBkTCp2UQIavz", "", PLAYLIST);
-        try (CoverArtLoader loader = new CoverArtLoader(url -> {
+        try (CoverArtLoader loader = loader(url -> {
             reads.add(url);
             return response(new byte[]{1}, 1);
         }, image -> new byte[]{7}, cache(), () -> {})) {
@@ -76,7 +78,7 @@ public class CoverArtLoaderTest {
 
     @Test public void rejectsOversizedBodiesAndInsecureSourcesBeforeNormalization() throws Exception {
         List<String> reads = new ArrayList<>();
-        try (CoverArtLoader loader = new CoverArtLoader(url -> {
+        try (CoverArtLoader loader = loader(url -> {
             reads.add(url);
             return response(new byte[2 * 1024 * 1024 + 1], -1);
         }, image -> { fail("Oversized responses must not decode."); return image; },
@@ -89,7 +91,7 @@ public class CoverArtLoaderTest {
     @Test public void cancellationDisconnectsTheOwnedCoverArtConnectionWithoutTryingFallback() throws Exception {
         AtomicBoolean cancelled = new AtomicBoolean();
         HttpAudioDownloaderTest.FakeConnection connection = response(new byte[]{1}, 1);
-        try (CoverArtLoader loader = new CoverArtLoader(url -> connection, image -> {
+        try (CoverArtLoader loader = loader(url -> connection, image -> {
             cancelled.set(true);
             return image;
         }, cache(), () -> {
@@ -117,8 +119,8 @@ public class CoverArtLoaderTest {
                 return response(new byte[]{1}, 1);
             };
             var executor = Executors.newFixedThreadPool(2);
-            try (CoverArtLoader first = new CoverArtLoader(connections, image -> image, shared, () -> {});
-                 CoverArtLoader second = new CoverArtLoader(connections, image -> image, shared, () -> {})) {
+            try (CoverArtLoader first = loader(connections, image -> image, shared, () -> {});
+                 CoverArtLoader second = loader(connections, image -> image, shared, () -> {})) {
                 var a = executor.submit(() -> first.load(TRACK));
                 assertTrue(started.await(2, TimeUnit.SECONDS));
                 var b = executor.submit(() -> {
@@ -145,12 +147,12 @@ public class CoverArtLoaderTest {
             CoverArtLoader.Cache shared = cache();
             AtomicInteger reads = new AtomicInteger();
             AtomicBoolean cancelled = new AtomicBoolean(true);
-            try (CoverArtLoader first = new CoverArtLoader(url -> {
+            try (CoverArtLoader first = loader(url -> {
                      reads.incrementAndGet();
                      return response(new byte[]{1}, 1);
                  }, image -> { cancelled.set(true); return image; }, shared,
                          () -> { if (cancelled.get()) throw new InterruptedException(); });
-                 CoverArtLoader second = new CoverArtLoader(url -> {
+                 CoverArtLoader second = loader(url -> {
                      reads.incrementAndGet();
                      return response(new byte[]{2}, 1);
                  }, image -> image, shared, () -> {})) {
@@ -168,7 +170,7 @@ public class CoverArtLoaderTest {
         CoverArtLoader.Cache shared = new CoverArtLoader.Cache(parent);
         AtomicInteger reads = new AtomicInteger();
         try {
-            try (CoverArtLoader loader = new CoverArtLoader(url -> {
+            try (CoverArtLoader loader = loader(url -> {
                 reads.incrementAndGet();
                 throw new java.io.IOException("missing");
             }, image -> image, shared, () -> {})) {
@@ -183,6 +185,23 @@ public class CoverArtLoaderTest {
             java.nio.file.Files.deleteIfExists(unrelated.toPath());
             java.nio.file.Files.deleteIfExists(parent.toPath());
         }
+    }
+
+    @Test public void unreadableCoverArtIsCountedAsAFailedResize() throws Exception {
+        ImportMetrics metrics = new ImportMetrics("run");
+        try (CoverArtLoader loader = new CoverArtLoader(url -> response(new byte[]{1}, 1),
+                image -> { throw new java.io.IOException("Not an image"); }, cache(), () -> {}, metrics::measure)) {
+            assertNull(loader.load(TRACK.withCoverArt(TRACK_COVER_ART, "")));
+        }
+
+        assertEquals(0, metrics.snapshot().stages().get("cover_art_fetch").failures());
+        assertEquals(1, metrics.snapshot().stages().get("cover_art_resize").failures());
+    }
+
+    /** Builds a loader whose step timings are discarded. */
+    private static CoverArtLoader loader(HttpAudioDownloader.IConnections connections,
+            CoverArtLoader.INormalizer normalizer, CoverArtLoader.Cache cache, ICancellation stop) {
+        return new CoverArtLoader(connections, normalizer, cache, stop, new ImportMetrics("test")::measure);
     }
 
     private static HttpAudioDownloaderTest.FakeConnection response(byte[] bytes, long length)

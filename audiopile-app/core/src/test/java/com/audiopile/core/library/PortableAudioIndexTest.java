@@ -3,7 +3,9 @@ package com.audiopile.core.library;
 import com.audiopile.core.model.ProviderTrack;
 import java.io.IOException;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.Test;
@@ -16,7 +18,6 @@ public class PortableAudioIndexTest {
         files.legacy = records(record("Artist/First.mp3", "A", "First"));
         PortableAudioIndex index = new PortableAudioIndex(files);
         assertNull(files.legacy);
-        assertEquals(0, files.discoveries);
         assertEquals("Artist/First.mp3", index.find(track("A")).path());
         assertEquals("youtube", index.find(track("A")).youtubeUrl());
         assertEquals(185, index.find(track("A")).track().durationSeconds());
@@ -38,7 +39,6 @@ public class PortableAudioIndexTest {
         assertEquals("Current.mp3", index.find(track("C")).path());
         assertEquals(3, new JSONArray(files.current).length());
         assertNull(files.legacy);
-        assertEquals(0, files.discoveries);
     }
 
     @Test public void failedOrUnverifiedCopiesNeverDeleteTheLegacyTracker() throws Exception {
@@ -87,19 +87,23 @@ public class PortableAudioIndexTest {
         assertEquals("invalid JSON", files.current);
     }
 
-    @Test public void existingEmptyCurrentTrackerRemainsAuthoritative() throws Exception {
+    @Test public void audioMissingFromAnExistingTrackerIsFoundByItsTrackIdAndSavedOnce() throws Exception {
         MemoryStorage files = new MemoryStorage();
-        files.current = "[]";
+        files.current = records(record("First.mp3", "A", "First"));
+        files.library = List.of(audio("FIRST.mp3", "WRONG"), audio("Copied.mp3", "COPIED"));
+        PortableAudioIndex index = new PortableAudioIndex(files);
+        assertEquals("Copied.mp3", index.find(track("copied")).path());
+        assertEquals("First.mp3", index.find(track("A")).path());
+        assertNull(index.find(track("WRONG")));
         new PortableAudioIndex(files);
-        assertEquals(0, files.discoveries);
-        assertEquals(0, files.writes);
-        assertEquals("[]", files.current);
+        assertEquals(1, files.writes);
+        assertEquals(2, new JSONArray(files.current).length());
     }
 
     @Test public void absentTrackersSeedOnlyTheNewLocation() throws Exception {
         MemoryStorage files = new MemoryStorage();
+        files.library = List.of(audio("Discovered.mp3", "DISCOVERED"));
         PortableAudioIndex index = new PortableAudioIndex(files);
-        assertEquals(1, files.discoveries);
         assertEquals("Discovered.mp3", index.find(track("DISCOVERED")).path());
         assertEquals(1, new JSONArray(files.current).length());
         assertNull(files.legacy);
@@ -134,6 +138,10 @@ public class PortableAudioIndexTest {
         return new ProviderTrack(id, "Title", "Artist", "Album", 1, 185, "");
     }
 
+    private static PortableAudioIndex.Cached audio(String path, String id) {
+        return new PortableAudioIndex.Cached(track(id), path, "youtube");
+    }
+
     private static JSONObject record(String path, String id, String title) throws Exception {
         return new JSONObject().put("path", path).put("song", new JSONObject().put("song_id", id)
                 .put("title", title).put("artist", "Artist").put("album", "Album")
@@ -147,6 +155,7 @@ public class PortableAudioIndexTest {
     private static final class MemoryStorage implements PortableAudioIndex.IStorage {
         String current;
         String legacy;
+        List<PortableAudioIndex.Cached> library = List.of();
         int discoveries;
         int writes;
         int deletions;
@@ -165,9 +174,9 @@ public class PortableAudioIndexTest {
             deletions++;
             legacy = null;
         }
-        public List<PortableAudioIndex.Cached> discover() {
+        public List<PortableAudioIndex.Cached> discover(Set<String> known) {
             discoveries++;
-            return List.of(new PortableAudioIndex.Cached(track("DISCOVERED"), "Discovered.mp3", "youtube"));
+            return library.stream().filter(audio -> !known.contains(audio.path().toLowerCase(Locale.ROOT))).toList();
         }
     }
 }

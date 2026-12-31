@@ -44,28 +44,27 @@ public final class RecommendationSnapshots {
         return REVISION.updateAndGet(previous -> Math.max(System.currentTimeMillis(), previous + 1));
     }
 
-    /** Fetch only for an identity with no prior attempt; a failed first attempt requires explicit Refresh. */
+    /** Return the saved list, or fetch the first one while none has been fetched successfully. */
     public Snapshot loadOrFetch(String root, String uri, Map<String, String> aliases,
             Callable<Snapshot> firstLoad) throws Exception {
         return loadOrFetch(root, uri, aliases,
                 new RecommendationSettings(true, RecommendationSettings.DEFAULT_COUNT), firstLoad);
     }
 
-    /** Disabled configuration may restore metadata but must never initialize or invoke a provider. */
+    /**
+     * Return the saved list when a fetch has succeeded before; otherwise fetch and save the first one.
+     * A failed or cancelled fetch saves nothing, so the next call tries again. Disabled configuration may restore
+     * metadata but must never invoke a provider.
+     */
     public Snapshot loadOrFetch(String root, String uri, Map<String, String> aliases,
             RecommendationSettings settings, Callable<Snapshot> firstLoad) throws Exception {
         if (!settings.enabled()) return load(root, uri, aliases);
-        Snapshot saved;
-        String identity = resolve(uri, aliases);
-        synchronized (LOCK) {
-            saved = load(root, uri, aliases);
-            if (saved != null) return saved;
-            save(root, identity, new Snapshot(new RecommendationBatches().save(), 0, false, false));
-        }
-        return refresh(root, identity, firstLoad);
+        Snapshot saved = load(root, uri, aliases);
+        if (saved != null && saved.successful()) return saved;
+        return refresh(root, resolve(uri, aliases), firstLoad);
     }
 
-    /** Replace a list only after a successful explicit refresh; provider failures leave its file untouched. */
+    /** Replace a list only after a successful fetch; provider failures leave its file untouched. */
     public Snapshot refresh(String root, String uri, Callable<Snapshot> fetch) throws Exception {
         Snapshot successful = fetch.call();
         save(root, uri, successful);

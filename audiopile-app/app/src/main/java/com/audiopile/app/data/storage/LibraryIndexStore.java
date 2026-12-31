@@ -135,6 +135,16 @@ final class LibraryIndexStore implements AutoCloseable {
         }
     }
 
+    /** Returns the cover art version of one indexed song from its stored size and modified time, or "" when it is not indexed. */
+    synchronized String coverArtVersion(String root, String path) throws StorageException {
+        try (Cursor cursor = helper.getReadableDatabase().query("library_songs", new String[]{"size", "modified"},
+                "root=? AND path=?", new String[]{root, path}, null, null, null)) {
+            return cursor.moveToFirst() ? LibraryTrack.coverArtVersion(cursor.getLong(0), cursor.getLong(1)) : "";
+        } catch (SQLiteException exception) {
+            throw new StorageException("Unable to read the local music index.", exception);
+        }
+    }
+
     synchronized long generation(String root) throws StorageException {
         try {
             return generation(helper.getReadableDatabase(), root);

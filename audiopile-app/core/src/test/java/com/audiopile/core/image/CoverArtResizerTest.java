@@ -1,5 +1,6 @@
 package com.audiopile.core.image;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
@@ -7,7 +8,13 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.util.Arrays;
+import java.util.Random;
+import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
+import javax.imageio.ImageWriteParam;
+import javax.imageio.ImageWriter;
+import javax.imageio.stream.ImageOutputStream;
 import org.junit.Test;
 
 public class CoverArtResizerTest {
@@ -18,6 +25,20 @@ public class CoverArtResizerTest {
         assertEquals(CoverArtResizer.SIZE, image.getWidth());
         assertEquals(CoverArtResizer.SIZE, image.getHeight());
         assertTrue(result.length <= CoverArtResizer.MAX_BYTES);
+    }
+
+    /** Both files hold the same coefficients, so a correct progressive decode gives exactly the baseline result. */
+    @Test public void progressiveJpegGivesTheSameCoverAsBaseline() throws Exception {
+        BufferedImage picture = noisyGradient(501, 333);
+
+        assertArrayEquals(CoverArtResizer.normalize(encodeJpeg(picture, false)),
+                CoverArtResizer.normalize(encodeJpeg(picture, true)));
+    }
+
+    @Test public void truncatedProgressiveJpegIsRejected() throws Exception {
+        byte[] whole = encodeJpeg(noisyGradient(200, 200), true);
+
+        assertRejected(Arrays.copyOf(whole, whole.length / 2));
     }
 
     @Test public void pngIsConvertedToJpeg() throws Exception {
@@ -101,6 +122,36 @@ public class CoverArtResizerTest {
             for (int x = 0; x < width; x++) image.setRGB(x, y, ((x / 20 + y / 20) % 2 == 0) ? 0xFFFFFF : 0x336699);
         }
         return image;
+    }
+
+    /** Smooth colors with noise on top, so blocks hold both large and small coefficients. */
+    private static BufferedImage noisyGradient(int width, int height) {
+        BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+        Random random = new Random(7);
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                int noise = random.nextInt(40);
+                image.setRGB(x, y, x * 200 / width + noise << 16 | y * 200 / height + noise << 8 | (x + y) % 200 + noise);
+            }
+        }
+        return image;
+    }
+
+    /** Writes a high-quality JPEG in either baseline or progressive form. */
+    private static byte[] encodeJpeg(BufferedImage image, boolean progressive) throws IOException {
+        ImageWriter writer = ImageIO.getImageWritersByFormatName("jpg").next();
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (ImageOutputStream stream = ImageIO.createImageOutputStream(out)) {
+            ImageWriteParam options = writer.getDefaultWriteParam();
+            options.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
+            options.setCompressionQuality(0.9f);
+            options.setProgressiveMode(progressive ? ImageWriteParam.MODE_DEFAULT : ImageWriteParam.MODE_DISABLED);
+            writer.setOutput(stream);
+            writer.write(null, new IIOImage(image, null, null), options);
+        } finally {
+            writer.dispose();
+        }
+        return out.toByteArray();
     }
 
     private static byte[] encode(BufferedImage image, String format) throws IOException {

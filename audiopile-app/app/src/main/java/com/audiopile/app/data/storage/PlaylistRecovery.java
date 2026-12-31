@@ -54,49 +54,84 @@ final class PlaylistRecovery {
         return uri;
     }
 
-    /** Restore interrupted files and revisit deferred links when the playlist list is read. */
-    Map<String, String> recoverAll(DocumentFile directory) throws StorageException {
-        Map<String, String> recovered = new HashMap<>();
+    /** The Playlists folder after recovery: replaced document URIs with their new URI, and the current files. */
+    record Recovered(Map<String, String> aliases, List<FolderListing.Item> files) {
+        /** Returns the playlist files in provider order. */
+        List<FolderListing.Item> playlists() {
+            return files.stream()
+                    .filter(file -> file.isFile() && LibraryFiles.isPlaylistFile(file.name())).toList();
+        }
+
+        /** Returns the playlist file with this document URI, or null. */
+        FolderListing.Item playlist(String uri) {
+            for (FolderListing.Item file : playlists()) if (file.uri().toString().equals(uri)) return file;
+            return null;
+        }
+    }
+
+    /**
+     * Restore interrupted files and revisit deferred links when the playlist list is read.
+     * Normally this is one folder listing; the files are only touched when an update was interrupted.
+     */
+    Recovered recoverAll(DocumentFile directory) throws StorageException {
+        Map<String, String> aliases = new HashMap<>();
         try {
-            LibraryFiles files = new LibraryFiles(context, preferences.getLibraryRoot());
-            for (DocumentFile file : LibraryFiles.safeListFiles(directory)) {
-                String name = file.getName();
-                if (name == null || !name.startsWith(BACKUP_PREFIX) || !LibraryFiles.isPlaylistFile(name)) continue;
-                String oldUri = file.getUri().toString();
-                String originalName = name.substring(BACKUP_PREFIX.length());
-                files.recoverPrevious(directory, originalName);
-                DocumentFile restored = findChild(directory, originalName);
-                if (restored != null) recovered.put(oldUri, restored.getUri().toString());
-            }
-            for (Map.Entry<String, ?> entry : files.replacementJournal().getAll().entrySet()) {
-                if (!(entry.getValue() instanceof String value)) continue;
-                JSONObject record = new JSONObject(value);
-                if (!preferences.getLibraryRoot().toString().equals(record.getString("root"))) continue;
-                String oldUri = record.getString("uri");
-                String updatedUri = record.optString("updated");
-                if (!updatedUri.isEmpty()) {
-                    // A finalized replacement is an identity link, never a same-name lookup.
-                    recovered.put(oldUri, updatedUri);
-                    if (!record.optBoolean("linked")) markLinked(files, oldUri);
-                    continue;
+            List<FolderListing.Item> files = FolderListing.read(context.getContentResolver(), directory.getUri());
+            List<FolderListing.Item> backups = files.stream().filter(file -> file.name().startsWith(BACKUP_PREFIX)
+                    && LibraryFiles.isPlaylistFile(file.name())).toList();
+            if (!backups.isEmpty()) {
+                LibraryFiles library = new LibraryFiles(context, preferences.getLibraryRoot());
+                for (FolderListing.Item backup : backups) library.recoverPrevious(directory, originalName(backup));
+                files = FolderListing.read(context.getContentResolver(), directory.getUri());
+                for (FolderListing.Item backup : backups) {
+                    FolderListing.Item restored = named(files, originalName(backup));
+                    if (restored != null) aliases.put(backup.uri().toString(), restored.uri().toString());
                 }
-                DocumentFile restored = findChild(directory, record.getString("name"));
-                if (restored == null) continue;
-                String updated = restored.getUri().toString();
-                recovered.put(oldUri, updated);
-                if (updatedUri.isEmpty()) files.recordPlaylistReplacement(entry.getKey(), oldUri, updated);
-                if (!record.optBoolean("linked")) markLinked(files, oldUri);
             }
-            return recovered;
+            linkReplacements(files, aliases);
+            return new Recovered(aliases, files);
         } catch (IOException | SecurityException | JSONException exception) {
             throw new StorageException("Unable to recover an interrupted playlist update.", exception);
         }
     }
 
+    /** Collects this library's replacement links, finishing the ones an interrupted update left open. */
+    private void linkReplacements(List<FolderListing.Item> files, Map<String, String> aliases)
+            throws IOException, JSONException {
+        for (Map.Entry<String, ?> entry : journal().getAll().entrySet()) {
+            if (!(entry.getValue() instanceof String value)) continue;
+            JSONObject record = new JSONObject(value);
+            if (!preferences.getLibraryRoot().toString().equals(record.getString("root"))) continue;
+            String oldUri = record.getString("uri");
+            String updated = record.optString("updated");
+            // A finalized replacement is an identity link, never a same-name lookup.
+            if (updated.isEmpty()) {
+                FolderListing.Item restored = named(files, record.getString("name"));
+                if (restored == null) continue;
+                updated = restored.uri().toString();
+                new LibraryFiles(context, preferences.getLibraryRoot())
+                        .recordPlaylistReplacement(entry.getKey(), oldUri, updated);
+            }
+            aliases.put(oldUri, updated);
+            if (!record.optBoolean("linked")) markLinked(oldUri);
+        }
+    }
+
+    /** Returns the playlist file name that a backup was made from. */
+    private static String originalName(FolderListing.Item backup) {
+        return backup.name().substring(BACKUP_PREFIX.length());
+    }
+
+    /** Finds a listed file by name, ignoring case; null when it is absent. */
+    private static FolderListing.Item named(List<FolderListing.Item> files, String name) {
+        for (FolderListing.Item file : files) if (file.name().equalsIgnoreCase(name)) return file;
+        return null;
+    }
+
     /** Complete the local URI journal without mutating any remote Store or initiating a sync. */
-    void afterWrite(LibraryFiles files, String oldUri) {
+    void afterWrite(String oldUri) {
         try {
-            markLinked(files, oldUri);
+            markLinked(oldUri);
         } catch (IOException | SecurityException deferred) {
             android.util.Log.w("Audiopile", "Playlist link repair deferred: " + deferred.getClass().getSimpleName());
         }
@@ -108,8 +143,7 @@ final class PlaylistRecovery {
         Map<String, String> aliases = new HashMap<>();
         if (root == null || root.isEmpty()) return aliases;
         try {
-            var journal = context.getSharedPreferences("playlist_replacements", Context.MODE_PRIVATE);
-            for (Object value : journal.getAll().values()) {
+            for (Object value : journal().getAll().values()) {
                 if (!(value instanceof String text)) continue;
                 JSONObject record = new JSONObject(text);
                 if (!root.equals(record.optString("root"))) continue;
@@ -123,7 +157,7 @@ final class PlaylistRecovery {
     }
 
     void forgetAliases(String uri) throws StorageException {
-        SharedPreferences journal = context.getSharedPreferences("playlist_replacements", Context.MODE_PRIVATE);
+        SharedPreferences journal = journal();
         SharedPreferences.Editor edit = journal.edit();
         try {
             Map<String, String> aliases = new HashMap<>();
@@ -146,9 +180,10 @@ final class PlaylistRecovery {
         }
     }
 
-    private void markLinked(LibraryFiles files, String uri) throws IOException {
+    /** Marks the journal record of a replaced playlist as linked, so later reads skip it; no record means nothing to do. */
+    private void markLinked(String uri) throws IOException {
         try {
-            SharedPreferences journal = files.replacementJournal();
+            SharedPreferences journal = journal();
             String key = StableIds.hash(preferences.getLibraryRoot() + "\n" + uri);
             String value = journal.getString(key, null);
             if (value == null) return;
@@ -161,7 +196,8 @@ final class PlaylistRecovery {
         }
     }
 
-    private DocumentFile findChild(DocumentFile directory, String name) {
-        return LibraryFiles.findChildIgnoreCase(context.getContentResolver(), directory, name);
+    /** Opens the saved links from replaced playlist documents to their new ones. */
+    private SharedPreferences journal() {
+        return context.getSharedPreferences("playlist_replacements", Context.MODE_PRIVATE);
     }
 }

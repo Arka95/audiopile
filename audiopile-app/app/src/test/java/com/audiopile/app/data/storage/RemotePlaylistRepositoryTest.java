@@ -71,6 +71,33 @@ public class RemotePlaylistRepositoryTest {
         assertThrows(StorageException.class, () -> revoked.loadPlaylist(APPLE));
     }
 
+    @Test public void parsedStoreIsReusedUntilItsVersionChangesAndNeverForAnUnknownVersion() throws Exception {
+        Map<String, String> disk = new HashMap<>();
+        int[] opened = {0};
+        String[] version = {"1"};
+        var repository = new RemotePlaylistRepository(new RemotePlaylistRepository.IStoreFactory() {
+            public IPlaylistStore open() throws IOException {
+                opened[0]++;
+                return RemotePlaylistRepositoryTest.open(disk);
+            }
+            public String version() { return version[0]; }
+        });
+        assertTrue(repository.loadPlaylistSummaries().isEmpty());
+        try (IPlaylistStore store = open(disk)) {
+            store.putPlaylist(new StoredPlaylist(APPLE, "Added", "", true, 0, 0));
+        }
+        assertTrue(repository.loadPlaylistSummaries().isEmpty());
+        assertEquals(1, opened[0]);
+        version[0] = "2";
+        assertEquals(1, repository.loadPlaylistSummaries().size());
+        assertEquals("Added", repository.loadPlaylist(APPLE).getName());
+        assertEquals(2, opened[0]);
+        version[0] = "";
+        repository.loadPlaylistSummaries();
+        repository.loadPlaylistSummaries();
+        assertEquals(4, opened[0]);
+    }
+
     private static StoredTrack track(String key, int position) {
         return StoredTrack.pending(key, APPLE,
                 new ProviderTrack("ID", "Title", "Artist", "Album", position, 120, ""));

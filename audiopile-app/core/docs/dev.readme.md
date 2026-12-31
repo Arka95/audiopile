@@ -22,7 +22,7 @@ Prerequisites: JDK 17 and Gradle 8.9 (no wrapper). The Android SDK is needed onl
 |---|---|---|
 | `model` | Immutable value types: `ProviderTrack`, `ProviderPlaylist`, `StoredTrack`, `StoredPlaylist`, `PlaylistDocument`, `AudioSettings`, `AudioFormat`, `StableIds` | none |
 | `interfaces` | Contracts the host or an engine implements (all prefixed `I`) and `AudioPaths`, the single owner of the `../Music/<folder>/<file>` path form | `model` |
-| `image` | Pure-Java JPEG and PNG decoding, scaling and JPEG encoding behind `CoverArtResizer` (256x256, JPEG quality 85, at most 128 KB) | none |
+| `image` | Pure-Java JPEG (baseline and progressive) and PNG decoding, scaling and JPEG encoding behind `CoverArtResizer` (256x256, JPEG quality 85, at most 128 KB) | none |
 | `metadata` | Reading and writing tags in M4A, MP3 and WebM files | `model` |
 | `store` | `CsvPlaylistStore` (the only Store; CSV files), `InvalidStoreException`, the blacklist and the CSV column mapping | `model`, `interfaces` |
 | `importing` | `ImportWorkflow` and its three actions, `MultiPlaylistWorkflow`, provider registry, page reader, matching, retry, metrics | `model`, `interfaces`, `store` |
@@ -42,9 +42,9 @@ changes. `checkPlatformNeutral` fails the build on any `android.`, `androidx.`, 
 
 | Input | Step and responsibility | Output |
 |---|---|---|
-| `Host`, `Options`, playlist link | `PlaylistImportJob.run` opens the CSV Store (invalid CSV fails with `DRIVE_STORE_INVALID`) and builds the downloader factory, `ImportLibrary` and `ImportWorkflow` | A configured workflow |
+| `Host`, `Options`, playlist link | `PlaylistImportJob.run` removes work folders older than a day that an ended process left behind (`WorkFolders`), opens the CSV Store (invalid CSV fails with `DRIVE_STORE_INVALID`) and builds the downloader factory, `ImportLibrary` and `ImportWorkflow` | A configured workflow |
 | Link | `ImportPlaylistAction`: provider importer reads the playlist; the Store gets the playlist and new Tracks; blacklisted Tracks are removed | `Prepared` stage |
-| `Prepared` stage | `DownloadAudioAction`: Tracks with the same identity are grouped, groups download in bounded parallel batches, each outcome is saved to the Store at once | `Downloaded` stage |
+| `Prepared` stage | `DownloadAudioAction`: Tracks with the same identity are grouped, groups download in bounded parallel batches, and changed rows are written to the Store once when the step ends | `Downloaded` stage |
 | `Downloaded` stage | `PublishPlaylistsAction` (runs in a `finally`): writes the M3U document, marks Tracks published, stamps the sync time on full success, reconciles the audio index with the Store | `ImportWorkflow.Report` |
 
 A concurrent import into the same library root is serialised by one lock per `ILibraryRoot.id()` in
@@ -62,6 +62,13 @@ excludes it and searches another video. A Track stops after three attempts and k
 behaviour: it opens one downloader from an `IAudioDownloaderFactory`, runs it under `DownloadRetryHandler` with the
 same `AudioSourceRecovery`, and copies the finished file into a caller-owned folder before the downloader closes.
 `NewPipeClient.related` and `mix` list related videos and radio-mix videos as `AudioCandidate`s.
+
+### Cancellation and cleanup
+
+`DownloadBatches` checks `ICancellation` every 250 ms while its tasks run, so a stop is noticed even when every
+download is blocked on the network. It then calls `IAudioDownloaderFactory.cancel()`, which disconnects the running
+downloads, and joins its threads before the run publishes the Tracks that did finish. The multi-playlist job uses
+the same path. Each downloader deletes its whole work folder on `close`, including audio that failed validation.
 
 ### Multi-playlist run flow
 
@@ -177,7 +184,7 @@ Store codes.
   recorded stats, full failure trace, 7-day expiry and stale-job recovery) and the staging contract
   (`ImportStagingContractTest`, run by `MemoryImportStagingTest` and `SqlImportStagingTest`). `core-cli` reuses the
   `core` test classes through `testImplementation project(':core').sourceSets.test.output`.
-- `M4aRepackagerTest` repackages a generated fragmented M4A; image tests use generated JPEG and PNG data.
+- `M4aRepackagerTest` repackages a generated fragmented M4A; image tests use generated baseline and progressive JPEG and PNG data.
 - Run everything with `gradle :core:test :core-cli:test :core:checkPlatformNeutral :core:checkPackageDependencies`.
   Test reports are written to `core\build\test-results\test` and `core-cli\build\test-results\test`.
 - A real import is a manual check: run `core-cli import <playlist-url> --root <folder>` against a public playlist.

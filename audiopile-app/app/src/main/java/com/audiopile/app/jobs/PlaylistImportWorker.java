@@ -31,8 +31,8 @@ import java.util.concurrent.locks.ReentrantLock;
  * through {@link #isStopped()}, mapping failures to {@code error_code}, and saving the diagnostics report.
  * Everything that reads, downloads or publishes lives in core and reaches Android storage through the host
  * adapters. WorkManager runs {@link #doWork()} on a background executor, which is what the WebView browser sessions
- * require (they refuse the main thread). Once a run is cancelled, a download blocked in a socket read ends at its
- * network timeout, because core only polls cancellation between transfer steps.
+ * require (they refuse the main thread). Once a run is cancelled, core notices within a moment, disconnects
+ * the running downloads and still publishes the Tracks that had finished.
  */
 public final class PlaylistImportWorker extends Worker {
     private static final String READING = "reading_playlist";

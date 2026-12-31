@@ -131,19 +131,14 @@ public class RecommendationSnapshotsTest {
         assertEquals(tracks(0, 8), store.load("otherRoot", "playlistA", Map.of()).batches().visible());
     }
 
-    @Test public void failedFirstLoadRequiresExplicitRefreshInsteadOfImplicitNavigationRetry() throws Exception {
+    @Test public void failedFirstLoadIsFetchedAgainWhenReopened() throws Exception {
         var store = new RecommendationSnapshots(temp.newFolder());
-        AtomicInteger calls = new AtomicInteger();
         assertThrows(IOException.class, () -> store.loadOrFetch("root", "playlist", Map.of(), () -> {
-            calls.incrementAndGet();
             throw new IOException("fake offline");
         }));
-        var reopened = store.loadOrFetch("root", "playlist", Map.of(), () -> {
-            throw new AssertionError("Navigation must not retry a provider.");
-        });
-        assertFalse(reopened.successful());
-        assertEquals(1, calls.get());
-        assertEquals(tracks(0, 8), store.refresh("root", "playlist", () -> snapshot(0)).batches().visible());
+        var reopened = store.loadOrFetch("root", "playlist", Map.of(), () -> snapshot(0));
+        assertTrue(reopened.successful());
+        assertEquals(tracks(0, 8), reopened.batches().visible());
     }
 
     @Test public void newerRefreshedListWinsOverDelayedOlderScreenRemovalWrite() throws Exception {

@@ -4,7 +4,9 @@ import com.audiopile.core.model.ProviderTrack;
 import com.audiopile.core.model.StoredPlaylist;
 import com.audiopile.core.model.StoredTrack;
 import java.io.IOException;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 /**
  * Two-relation persistence contract for the playlist Store, kept as portable CSV files.
  *
@@ -29,6 +31,20 @@ public interface IPlaylistStore extends AutoCloseable {
 
     /** Returns the playlist's track occurrences ordered by playlist position; empty when the playlist has none. */
     List<StoredTrack> tracks(String playlistUrl) throws IOException;
+
+    /**
+     * Returns the track occurrences of every playlist by source URL, each list ordered by playlist position.
+     * Playlists without tracks are left out. This default reads one playlist at a time; stores that hold all
+     * rows override it with a single pass.
+     */
+    default Map<String, List<StoredTrack>> tracksByPlaylist() throws IOException {
+        Map<String, List<StoredTrack>> result = new LinkedHashMap<>();
+        for (StoredPlaylist playlist : playlists()) {
+            List<StoredTrack> tracks = tracks(playlist.url());
+            if (!tracks.isEmpty()) result.put(playlist.url(), tracks);
+        }
+        return result;
+    }
 
     /**
      * Inserts the track occurrence or replaces the one with the same key.

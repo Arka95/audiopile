@@ -38,17 +38,34 @@ public class DownloadBatchesTest {
                 active.decrementAndGet();
             }
 
-        }, () -> { cancelled.incrementAndGet(); release.countDown(); }));
+        }, () -> {}, () -> { cancelled.incrementAndGet(); release.countDown(); }));
         assertEquals(1, cancelled.get());
         assertEquals(0, active.get());
         assertEquals(0, started.getCount());
+    }
+
+    @Test(timeout = 5000) public void stopRequestEndsWorkThatIsBlockedInEveryTask() {
+        CountDownLatch started = new CountDownLatch(2);
+        CountDownLatch disconnected = new CountDownLatch(1);
+        AtomicInteger finished = new AtomicInteger();
+        assertThrows(InterruptedException.class, () -> DownloadBatches.run(List.of(0, 1, 2), 2, item -> {
+            started.countDown();
+            boolean interrupted = false;
+            // Like a socket read, this ends when its connection is closed and ignores interruption.
+            while (disconnected.getCount() > 0) {
+                try { disconnected.await(); } catch (InterruptedException ignored) { interrupted = true; }
+            }
+            finished.incrementAndGet();
+            if (interrupted) Thread.currentThread().interrupt();
+        }, () -> { if (started.getCount() == 0) throw new InterruptedException(); }, disconnected::countDown));
+        assertEquals(2, finished.get());
     }
 
     @Test public void cancellationFailureIsSuppressedOnTheOriginalError() {
         IOException original = new IOException("original");
         IllegalStateException cleanup = new IllegalStateException("cleanup");
         IOException actual = assertThrows(IOException.class, () -> DownloadBatches.run(
-                List.of(1), 1, ignored -> { throw original; }, () -> { throw cleanup; }));
+                List.of(1), 1, ignored -> { throw original; }, () -> {}, () -> { throw cleanup; }));
         assertSame(original, actual);
         assertArrayEquals(new Throwable[]{cleanup}, actual.getSuppressed());
     }
@@ -78,7 +95,7 @@ public class DownloadBatchesTest {
             } finally {
                 active.decrementAndGet();
             }
-        }, () -> fail("Successful work should not be cancelled."));
+        }, () -> {}, () -> fail("Successful work should not be cancelled."));
         assertEquals(expected, peak.get());
         assertEquals(0, active.get());
     }

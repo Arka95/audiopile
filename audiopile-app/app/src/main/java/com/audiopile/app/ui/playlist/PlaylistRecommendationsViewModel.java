@@ -155,7 +155,7 @@ public final class PlaylistRecommendationsViewModel extends AndroidViewModel {
         }
         if (!previous.enabled() && playlist != null) {
             state.setValue(UiState.loading(snapshot()));
-            restore(playlist, false);
+            restore(playlist, true);
         } else publish();
     }
 
@@ -175,7 +175,8 @@ public final class PlaylistRecommendationsViewModel extends AndroidViewModel {
     }
 
     /** Restore this exact playlist's last list locally, retaining its order and persisted removal history.
-     * Provider work happens only for a first-ever load; reopening and rotation never refresh implicitly.
+     * A playlist without a successful list is fetched once each time it is opened; a saved list is only
+     * replaced by Refresh.
      */
     public void load(PlaylistDocument document) {
         var root = new LibraryPreferences(getApplication()).getLibraryRoot();
@@ -193,8 +194,7 @@ public final class PlaylistRecommendationsViewModel extends AndroidViewModel {
             batches.reset();
             added.clear();
             loader = new PlaylistRecommendationLoader(source,
-                    () -> ((AudiopileApplication) getApplication()).getLibraryAccess()
-                            .run(currentRoot, repository::loadLibraryTracks), network);
+                    () -> repository.getLibraryTracks(currentRoot), network);
             partial = false;
             successfulSnapshot = false;
             listRevision = 0;
@@ -211,18 +211,21 @@ public final class PlaylistRecommendationsViewModel extends AndroidViewModel {
         restore(document, changed);
     }
 
-    /** Read finalized aliases, private snapshots and the existing local index without contacting a provider. */
-    private void restore(PlaylistDocument document, boolean changed) {
+    /**
+     * Show the saved list from private snapshots and the local index. {@code opened} is true when the playlist was
+     * just opened or recommendations were just enabled; only then may a missing or failed first list be fetched.
+     */
+    private void restore(PlaylistDocument document, boolean opened) {
         long request = ++generation;
         String root = libraryRoot;
         String uri = document.getDocumentUri();
         PlaylistRecommendationLoader currentLoader = loader;
-        if (changed) state.setValue(UiState.loading(snapshot()));
+        if (opened) state.setValue(UiState.loading(snapshot()));
         requestTask = worker.submit(() -> {
             try {
                 var aliases = repository.getPlaylistAliases(root);
                 var restored = SNAPSHOT_IO.submit(() -> snapshots.load(root, uri, aliases)).get();
-                if (restored == null) {
+                if (opened && (restored == null || !restored.successful())) {
                     restored = snapshots.loadOrFetch(root, uri, aliases, configuration, () -> {
                         if (!configuration.enabled()) throw new InterruptedException();
                         var result = currentLoader.load(document.getEntries(), 0, Set.of());
@@ -255,6 +258,7 @@ public final class PlaylistRecommendationsViewModel extends AndroidViewModel {
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
             } catch (Exception failure) {
+                logFailure(failure);
                 main.execute(() -> {
                     if (cleared || request != generation) return;
                     state.setValue(UiState.error(snapshot(),
@@ -262,6 +266,13 @@ public final class PlaylistRecommendationsViewModel extends AndroidViewModel {
                 });
             }
         });
+    }
+
+    /** Log only the type of the root cause, so a failed list can be diagnosed without exposing titles or links. */
+    private static void logFailure(Exception failure) {
+        Throwable cause = failure;
+        for (int depth = 0; depth < 8 && cause.getCause() != null; depth++) cause = cause.getCause();
+        android.util.Log.w("AudiopileRecommend", "Recommendations failed: " + cause.getClass().getSimpleName());
     }
 
     private record Restored(RecommendationSnapshots.Snapshot saved, List<LibraryTrack> owned) {}
@@ -576,6 +587,7 @@ public final class PlaylistRecommendationsViewModel extends AndroidViewModel {
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
             } catch (Exception failure) {
+                logFailure(failure);
                 main.execute(() -> {
                     if (cleared || request != generation) return;
                     state.setValue(UiState.error(snapshot(),

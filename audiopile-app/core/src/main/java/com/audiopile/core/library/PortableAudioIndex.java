@@ -10,10 +10,12 @@ import com.audiopile.core.model.StoredTrack;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.json.JSONArray;
@@ -23,9 +25,10 @@ import org.json.JSONObject;
  * Authoritative record of which audio files were downloaded for which tracks, kept in
  * {@code data/downloaded.json} inside the library root.
  *
- * <p>Lets an import reuse existing audio without rescanning or re-tagging files. On first load it migrates the
- * older copy kept next to the music (verified before the old one is deleted), or, if no record exists at all,
- * seeds itself by reading the tags of audio already in the library. Not thread-safe: callers must hold the
+ * <p>Lets an import reuse existing audio instead of downloading it again. Opening it migrates the older copy kept
+ * next to the music (verified before the old one is deleted), then adds audio that is in the library but not in
+ * the record, such as files copied in from another device, by reading the track ID from its tags. Audio already
+ * recorded is not read again. Not thread-safe: callers must hold the
  * owner's lock around every call after construction. Every change rewrites the whole file through the storage.
  */
 public final class PortableAudioIndex {
@@ -48,8 +51,8 @@ public final class PortableAudioIndex {
         void writeCurrent(String text) throws IOException;
         /** Removes the legacy index file; called only after the migrated copy has been verified. */
         void deleteLegacy() throws IOException;
-        /** Builds index entries by reading the tags of audio already in the library; untagged or damaged files are skipped. */
-        List<Cached> discover() throws IOException;
+        /** Reads the tags of library audio whose {@link #pathKey} is not in {@code known} and returns its entries; untagged or damaged files are skipped. */
+        List<Cached> discover(Set<String> known) throws IOException;
     }
     private static final String TRACKER = "downloaded.json";
     private static final String TRACK_KEY = "song"; // saved name in existing downloaded.json files
@@ -63,17 +66,17 @@ public final class PortableAudioIndex {
             public Optional<String> readLegacy() throws IOException { return root.readMetadata(ILibraryRoot.MUSIC, TRACKER); }
             public void writeCurrent(String text) throws IOException { root.writeMetadata(ILibraryRoot.DATA, TRACKER, text); }
             public void deleteLegacy() throws IOException { root.deleteMetadata(ILibraryRoot.MUSIC, TRACKER); }
-            public List<Cached> discover() throws IOException { return seed(root); }
+            public List<Cached> discover(Set<String> known) throws IOException { return unrecorded(root, known); }
         });
     }
 
     /**
-     * Loads or migrates the records without rescanning audio that is already attributed. Legacy entries load
-     * first so current entries win conflicts; if a legacy file existed, the merged result is written and read
-     * back to verify before the legacy file is deleted. With no file at all, entries are discovered from audio
-     * tags and saved.
+     * Loads or migrates the records, then adds library audio they do not list. Legacy entries load first so
+     * current entries win conflicts; if a legacy file existed, the merged result is written and read back to
+     * verify before the legacy file is deleted. The index is saved only when something was added or no file existed.
      *
-     * @throws IOException if a file is malformed, an entry path escapes the music folder, or the migrated file cannot be verified
+     * @throws IOException if a file is malformed, an entry path escapes the music folder, the migrated file cannot
+     *         be verified, or the library cannot be listed
      */
     PortableAudioIndex(IStorage storage) throws IOException {
         this.storage = storage;
@@ -87,10 +90,12 @@ public final class PortableAudioIndex {
                 throw new IOException("Unable to verify the migrated download tracker.");
             }
             storage.deleteLegacy();
-        } else if (current.isEmpty()) {
-            for (Cached cached : storage.discover()) entries.put(cached.path(), cached);
-            save();
         }
+        Set<String> known = new HashSet<>();
+        for (String path : entries.keySet()) known.add(pathKey(path));
+        List<Cached> added = storage.discover(known);
+        for (Cached cached : added) entries.put(cached.path(), cached);
+        if (!added.isEmpty() || (current.isEmpty() && legacy.isEmpty())) save();
     }
 
     /**
@@ -217,17 +222,17 @@ public final class PortableAudioIndex {
     }
 
     /**
-     * Builds entries from the tags of every audio file in the root, for a library that has no index yet. A file
-     * with neither track ID nor title in its tags is skipped; the source address comes from the tags, else from an
-     * 11-character {@code [id]} in the file name.
+     * Builds entries from the tags of every audio file in the root that is not in {@code known}. A file with neither
+     * track ID nor title in its tags is skipped; the source address comes from the tags, else from an 11-character {@code [id]} in the file name.
      */
-    private static List<Cached> seed(ILibraryRoot root) throws IOException {
+    private static List<Cached> unrecorded(ILibraryRoot root, Set<String> known) throws IOException {
         List<Cached> result = new ArrayList<>();
         Pattern identifier = Pattern.compile("\\[([A-Za-z0-9_-]{11})]");
         for (String audioPath : root.audioPaths()) {
             if (!audioPath.startsWith(AudioPaths.PREFIX)) {
                 throw new IOException("Audio paths must start with " + AudioPaths.PREFIX);
             }
+            if (known.contains(pathKey(AudioPaths.stripPrefix(audioPath)))) continue;
             try (InputStream input = root.openAudio(audioPath)) {
                 AudioMetadata.Tags tags = AudioMetadata.read(input, audioPath);
                 if (tags.trackId().isBlank() && tags.title().isBlank()) {

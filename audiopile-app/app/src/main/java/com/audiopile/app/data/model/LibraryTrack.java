@@ -61,7 +61,10 @@ public final class LibraryTrack {
     public String getAlbum() { return album; }
     public String getAlbumArtist() { return albumArtist; }
     public String getGenre() { return genre; }
-    public String getCoverArtVersion() {
+    public String getCoverArtVersion() { return coverArtVersion(size, modified); }
+
+    /** Names one state of an audio file for cover art caching; blank when the provider reported neither value. */
+    public static String coverArtVersion(long size, long modified) {
         return size == 0 && modified == 0 ? "" : size + ":" + modified;
     }
 }
