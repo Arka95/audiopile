@@ -29,7 +29,9 @@ import com.audiopile.core.model.PlaylistEntry;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutionException;
 
 /**
@@ -37,11 +39,13 @@ import java.util.concurrent.ExecutionException;
  * {@link EnrichmentJob}, then refreshes the library index and the shown covers.
  *
  * <p>Responsible for the Android side only: the input, audio lengths, notification, cancellation and the result text
- * ({@code message}). A run that ends early still succeeds, because the audio filled before it stays filled and
+ * ({@code message}). A playlist is handled {@link #BATCH} audio files at a time; a batch that leaves some over queues
+ * the next one and returns its ID as {@code next} in place of a message. A run that ends early still succeeds, because the audio filled before it stays filled and
  * the jobs queued behind it can go on.
  */
 public final class FillDetailsWorker extends Worker {
     private static final long NOTIFICATION_INTERVAL = 700;
+    private static final int BATCH = 20;
     private long notified;
     private int started;
 
@@ -63,17 +67,27 @@ public final class FillDetailsWorker extends Worker {
             show("");
             PlaylistRepository repository = app.getPlaylistRepository();
             List<LibraryAudio> audio = audio(repository);
+            int start = Math.min(getInputData().getInt("start", 0), audio.size());
+            int end = Math.min(start + BATCH, audio.size());
             boolean addCovers = !getInputData().getBoolean("automatic", false)
                     || preferences.getAudioSettings().downloadCoverArt();
             EnrichmentReport report = new EnrichmentJob(
                     new AndroidLibraryRoot(new LibraryFiles(app, root), repository),
                     new File(app.getCacheDir(), "audiopile-fill-details"), app.getLibraryConfigurationLock(),
                     path -> duration(app, repository, root, path), addCovers)
-                    .run(audio, cancellation, this::update, metrics);
+                    .run(audio.subList(start, end), cancellation,
+                            (done, total, item) -> update(start + done, audio.size(), item), metrics)
+                    .plus(FillDetailsJobs.earlierCounts(getInputData()));
             if (report.count(Outcome.FILLED) > 0) refreshLibrary(app, repository);
+            if (report.stopped() == null && end < audio.size()) {
+                cancellation.check();
+                return Result.success(new Data.Builder().putString("next",
+                        FillDetailsJobs.next(app, getInputData(), end, report).toString()).build());
+            }
             return finished(message(app, report, getInputData().getString("path") != null));
         } catch (InterruptedException cancelled) {
             if (started > 0) refreshLibrary(app, app.getPlaylistRepository());
+            Thread.currentThread().interrupt();
             return Result.failure();
         } catch (IOException | StorageException failure) {
             android.util.Log.w("AudiopileDetails", "Filling details failed: " + failure.getClass().getSimpleName());
@@ -83,13 +97,15 @@ public final class FillDetailsWorker extends Worker {
         }
     }
 
-    /** Returns the one audio, named after its file, or every entry of the playlist. */
+    /** Returns the one audio, named after its file, or each file of the playlist once, in playlist order. */
     private List<LibraryAudio> audio(PlaylistRepository repository) throws StorageException {
         String path = getInputData().getString("path");
         if (path != null) return List.of(new LibraryAudio(path, title(path), ""));
-        return repository.loadPlaylist(getInputData().getString("playlist")).getEntries().stream()
-                .map(entry -> new LibraryAudio(entry.getPath(), title(entry), entry.getArtist()))
-                .collect(java.util.stream.Collectors.toList());
+        Map<String, LibraryAudio> unique = new LinkedHashMap<>();
+        for (PlaylistEntry entry : repository.loadPlaylist(getInputData().getString("playlist")).getEntries()) {
+            unique.putIfAbsent(entry.getPath(), new LibraryAudio(entry.getPath(), title(entry), entry.getArtist()));
+        }
+        return List.copyOf(unique.values());
     }
 
     private static String title(PlaylistEntry entry) {

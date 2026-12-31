@@ -19,6 +19,14 @@ public record EnrichmentReport(Map<Outcome, Integer> counts, SourceUnavailableEx
         counts = Collections.unmodifiableMap(copy);
     }
 
+    /** Adds the counts of an earlier part of the same playlist and keeps this part's reason for stopping. */
+    public EnrichmentReport plus(Map<Outcome, Integer> earlier) {
+        Map<Outcome, Integer> sum = new EnumMap<>(Outcome.class);
+        sum.putAll(counts);
+        earlier.forEach((outcome, count) -> sum.merge(outcome, count, Integer::sum));
+        return new EnrichmentReport(sum, stopped);
+    }
+
     /** Returns how many audio files had this outcome. */
     public int count(Outcome outcome) { return counts.getOrDefault(outcome, 0); }
 }

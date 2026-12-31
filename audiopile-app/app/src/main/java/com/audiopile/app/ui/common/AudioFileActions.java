@@ -73,6 +73,10 @@ public final class AudioFileActions {
         WorkManager.getInstance(activity).getWorkInfosByTagLiveData(FillDetailsJobs.TAG).observe(activity, jobs -> {
             boolean changed = false;
             String message = null;
+            Set<UUID> latest = new HashSet<>();
+            for (UUID job : awaited) latest.add(FillDetailsJobs.latest(job, jobs));
+            awaited.clear();
+            awaited.addAll(latest);
             for (WorkInfo job : jobs) {
                 if (!job.getState().isFinished()) continue;
                 if (handled.add(job.getId())) changed = true;

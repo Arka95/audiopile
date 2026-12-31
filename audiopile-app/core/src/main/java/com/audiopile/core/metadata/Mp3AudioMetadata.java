@@ -171,7 +171,6 @@ public final class Mp3AudioMetadata {
      */
     private static byte[] withoutBlankFrames(CoverArtTag tag, Map<String, String> texts) throws IOException {
         byte[] body = tag.body();
-        Map<String, byte[]> blank = new LinkedHashMap<>();
         ByteArrayOutputStream frames = new ByteArrayOutputStream();
         java.util.List<Map.Entry<String, byte[]>> all = new java.util.ArrayList<>();
         for (int position = 0; position < tag.framesEnd();) {
