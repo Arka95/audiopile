@@ -10,7 +10,7 @@ import com.audiopile.core.interfaces.IPlaylistStore;
 /**
  * The opened resources of one import run: the Store, the provider importer, the downloader factory and the
  * library, plus the extra resource (the downloader factory's native engines) that must close before the Store.
- * Closing releases them in that order. Used by both import jobs so the real wiring is built in one place and
+ * Closing releases them in that order. Used by every import job so the real wiring is built in one place and
  * tests can supply fakes.
  */
 record RunWiring(IPlaylistStore store, IPlaylistImporter importer, IAudioDownloaderFactory downloaders,

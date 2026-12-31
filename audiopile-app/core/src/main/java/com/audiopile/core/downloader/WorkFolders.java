@@ -41,7 +41,7 @@ public final class WorkFolders {
     }
 
     /** Deletes a folder and everything in it, removing links themselves rather than their targets; a missing folder is fine. */
-    static void delete(File folder) throws IOException {
+    public static void delete(File folder) throws IOException {
         if (!Files.exists(folder.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) return;
         Files.walkFileTree(folder.toPath(), new SimpleFileVisitor<>() {
             @Override public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) throws IOException {

@@ -49,6 +49,7 @@ public final class DownloadJobAdapter extends ListAdapter<WorkInfo, DownloadJobA
         Context context = view.getRoot().getContext();
         Data data = job.getState().isFinished() ? job.getOutputData() : job.getProgress();
         boolean multiple = ImportJobs.isMultiple(job);
+        boolean audio = ImportJobs.isAudio(job);
         String name = data.getString("name");
         view.jobName.setText(multiple ? syncTitle(context, job, data)
                 : name == null || name.isBlank() ? ImportJobs.source(job) : name);
@@ -60,13 +61,15 @@ public final class DownloadJobAdapter extends ListAdapter<WorkInfo, DownloadJobA
             case FAILED -> R.string.job_failed;
             case SUCCEEDED -> "partial".equals(stage) ? (multiple ? R.string.job_partial_sync : R.string.job_partial)
                     : R.string.job_completed;
-            case RUNNING -> "reading_playlist".equals(stage) ? R.string.job_reading
+            case RUNNING -> stage == null ? R.string.job_queued
+                    : "reading_playlist".equals(stage) ? R.string.job_reading
+                    : "reading_audio".equals(stage) ? R.string.job_reading_audio
                     : "updating_playlists".equals(stage) ? R.string.job_publishing : R.string.job_downloading;
             default -> R.string.job_queued;
         };
         String error = data.getString("error_code");
         ImportFailure.Code code = ImportErrorCodes.parse(error).orElse(null);
-        int specific = status == R.string.job_failed && code != null ? specificFailureMessage(code) : 0;
+        int specific = status == R.string.job_failed && code != null ? specificFailureMessage(code, audio) : 0;
         if (specific != 0) {
             view.jobStatus.setText(specific);
         } else {
@@ -96,19 +99,27 @@ public final class DownloadJobAdapter extends ListAdapter<WorkInfo, DownloadJobA
                     ? context.getString(R.string.job_source_limited, total, expected)
                     : context.getString(R.string.job_unverified));
         }
+        if (audio) detail = audioDetail(context, job, data);
         view.jobDetail.setText(detail);
+        view.jobDetail.setVisibility(detail.isEmpty() ? View.GONE : View.VISIBLE);
         boolean playlistBar = multiple && playlists > 0;
         view.jobProgress.setIndeterminate(!playlistBar && total == 0 && !job.getState().isFinished());
         view.jobProgress.setProgress(playlistBar ? Math.min(100, data.getInt("playlists_done", 0) * 100 / playlists)
                 : total == 0 ? 0 : Math.min(100, (completed * 100 + data.getInt("percent", 0)) / total));
         boolean retry = ImportJobs.canRetry(job);
-        boolean failedOnly = ImportJobs.hasImportedTracks(job);
+        boolean failedOnly = !audio && ImportJobs.hasImportedTracks(job);
         view.jobAction.setVisibility(!job.getState().isFinished() || retry ? View.VISIBLE : View.GONE);
         view.jobAction.setText(job.getState().isFinished()
                 ? failedOnly ? R.string.retry_failed : R.string.retry_import : R.string.cancel);
         view.jobAction.setOnClickListener(ignored -> {
             if (job.getState().isFinished()) actions.retry(job); else actions.cancel(job);
         });
+    }
+
+    /** Says where a finished audio came from and that it is in Favourites; empty for every other state of an audio job. */
+    private static String audioDetail(Context context, WorkInfo job, Data data) {
+        if (job.getState() != WorkInfo.State.SUCCEEDED) return "";
+        return context.getString(data.getInt("reused", 0) > 0 ? R.string.job_audio_reused : R.string.job_audio_downloaded);
     }
 
     /**
@@ -165,9 +176,10 @@ public final class DownloadJobAdapter extends ListAdapter<WorkInfo, DownloadJobA
     }
 
     /** Returns the string resource that explains a code the user can act on, or 0 when the generic failed text applies. */
-    private static int specificFailureMessage(ImportFailure.Code code) {
+    private static int specificFailureMessage(ImportFailure.Code code, boolean audio) {
         return switch (code) {
-            case SOURCE_FORMAT_CHANGED -> R.string.job_format_changed;
+            case SOURCE_FORMAT_CHANGED -> audio ? R.string.job_audio_format_changed : R.string.job_format_changed;
+            case SOURCE_UNAVAILABLE -> audio ? R.string.job_audio_unavailable : 0;
             case SOURCE_INCOMPLETE -> R.string.job_source_incomplete;
             case DRIVE_STORE_INVALID -> R.string.drive_store_invalid;
             default -> 0;

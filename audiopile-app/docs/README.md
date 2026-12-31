@@ -6,18 +6,22 @@ Audiopile imports public playlists into a portable music library and edits
 local M3U playlists. See the [quick start](../README.md) to
 build the app and import your first playlist.
 
-## Import playlists
+## Import playlists and audio
 
 Paste a link using **Downloads > +**, or share it to Audiopile. Multiple
 distinct links in one share create separate jobs. Jobs wait for folder access
-and network connectivity; playlist jobs run one at a time.
+and network connectivity; jobs run one at a time.
+
+A playlist link imports the whole playlist. An audio link downloads that one
+audio, or reuses it when it is already in the library, and adds it to
+**Favourites**. An audio link downloads even if that audio is blacklisted.
 
 | Provider | Supported public links and availability |
 |---|---|
-| Amazon Music | Direct `music.amazon` playlist and user-playlist links on supported regional hosts. |
-| Apple Music | `music.apple.com/<storefront>/playlist/...` links. Known incomplete lists fail before downloads. |
-| Spotify | `open.spotify.com/playlist/<id>` links, including locale and embed links. Public pages may expose only a preview; available tracks and the reported total are retained. |
-| YouTube / YouTube Music | Playlist links with a `list` parameter, including video links with playlist context. Unavailable videos are skipped. |
+| Amazon Music | Direct `music.amazon` playlist, user-playlist and track links on supported regional hosts, including album links that name a track. |
+| Apple Music | `music.apple.com/<storefront>/playlist/...` links, song links, and album links that name a song. Known incomplete lists fail before downloads. |
+| Spotify | `open.spotify.com/playlist/<id>` and `/track/<id>` links, including locale and embed links. Public pages may expose only a preview; available tracks and the reported total are retained. |
+| YouTube / YouTube Music | A link with a `list` parameter imports that playlist, including a video link opened from a playlist. A video link without one, or from an automatic mix, Watch Later or Liked list, imports that one audio. Unavailable videos are skipped. |
 
 | Downloads action | Behavior |
 |---|---|
@@ -202,6 +206,10 @@ artwork, song order and audio files; existing playlist names cannot be overwritt
 Both **Add to playlist** and recommendation destination pickers show the same
 saved local covers, names and song counts as the home list. Playlists without a
 saved cover receive a generated default cover.
+**Fill missing details** in an open local playlist's menu does the same for all its
+songs as for a single song. It runs in the background and takes a few seconds per song, longer when
+MusicBrainz is busy. It shows its progress in a notification and can be cancelled there; songs
+already filled keep their details. It needs an internet connection.
 Remote playlist-screen menus contain **Delete playlist**.
 Buttons, song/playlist rows and gallery tiles share a subtle press/release
 animation. Playlist merging and song/queue reordering share the same drag lift
@@ -261,7 +269,8 @@ Audiopile vibrates directly, so feedback works even with Android touch feedback 
 | Song action | Result |
 |---|---|
 | Tap | Starts native playback. |
-| Share or open folder | Opens the corresponding Android share or folder action. |
+| Share | Opens the Android share sheet. |
+| Fill missing details | Looks the song up on MusicBrainz and adds its cover, genre, album and album artist where they are blank. Existing details are kept, and nothing changes without a certain match. Recommended songs and single shared links are filled automatically after their download. |
 | Remove from playlist | Removes the selected occurrence only. |
 | Delete | Deletes the audio, removes its catalog records and all local playlist/play-queue occurrences, and drops it from the library index. **Prevent future downloads** is checked by default and saves the song in `data\blacklisted.csv`. Uncheck it to allow later downloads. |
 
@@ -325,7 +334,7 @@ short usage notes for every section, filter shape and menu action.
 | USB-C drive library | A root on a USB-C drive is marked in Settings with a red dot. Sync reads the library CSVs from the drive's `data` folder, just as for internal storage and SD cards. Malformed files stop the sync without replacing the catalog. |
 | Max parallel downloads | 1-10, default 3. Applies to the next job; a free slot starts the next unique song. Sync all remote playlists processes that many playlists at once, each downloading its songs one after another. |
 | Preferred download settings | M4A or WebM, with 96, 128, 160, 192, 256 or 320 kbps preferred. Default: M4A / 192 kbps. |
-| Download album art | Off by default. When enabled, available source artwork is embedded in new M4A files and can fill missing covers in existing M4A/MP3 files on sync. |
+| Download album art | Off by default. When enabled, available source artwork is embedded in new M4A files and can fill missing covers in existing M4A/MP3 files on sync or when their link is shared. YouTube and Recommended audio use the video thumbnail. When it is off, automatic filling adds no covers; **Fill missing details** in a menu still does. |
 | Recommendations | Enabled by default; **Recommended songs** accepts 3–8, default 5. Displayed songs prepare temporary audio in the background. Disabling preserves lists/audio and does not cancel queued adds. |
 | Developer options | Both off by default and applied to the next **Sync all remote playlists**. **Use a temporary database while importing several playlists** keeps the job's working data in a temporary database. **Record import performance statistics** saves timings and failure traces for 7 days in a statistics database in the app's private storage; there is no viewer. |
 

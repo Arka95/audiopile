@@ -127,7 +127,7 @@ public class RecommendationRowsTest {
         public void onShareRequested(PlaylistEntry entry) {}
         public void onQueueRequested(PlaylistEntry entry) {}
         public void onAddToPlaylistRequested(PlaylistEntry entry) {}
-        public void onOpenFolderRequested(PlaylistEntry entry) {}
+        public void onFillDetailsRequested(PlaylistEntry entry) {}
         public void onPlayRequested(int position, PlaylistEntry entry) {}
         public void onDeleteRequested(PlaylistEntry entry) {}
         public void onRefreshRecommendations() {}

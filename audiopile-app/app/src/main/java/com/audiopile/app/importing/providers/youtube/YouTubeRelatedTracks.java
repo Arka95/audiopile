@@ -74,7 +74,7 @@ public final class YouTubeRelatedTracks implements IRelatedTracksSource {
 
     /** Pick the highest-bitrate progressive M4A stream, falling back to WebM audio. */
     @Override public String previewStream(String trackUrl) throws Exception {
-        return client.streams(trackUrl, YouTubeRelatedTracks::checkInterrupted).stream()
+        return client.source(trackUrl, YouTubeRelatedTracks::checkInterrupted).streams().stream()
                 .max(Comparator.comparing((AudioFormat.Stream stream) -> stream.format() == AudioFormat.M4A)
                         .thenComparingInt(AudioFormat.Stream::bitrateKbps))
                 .map(AudioFormat.Stream::url)

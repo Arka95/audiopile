@@ -85,6 +85,15 @@ public class SingleTrackDownloadTest {
                 downloader.calls);
     }
 
+    @Test public void theReturnedSourceIsTheOneThatDeliveredTheAudio() throws Exception {
+        FakeDownloader downloader = new FakeDownloader();
+        downloader.failures.add(new ImportFailure(ImportFailure.Code.AUTH_REQUIRED, 401, "Sign in"));
+        SingleTrackDownload.Download result = download(downloader, () -> {})
+                .downloadWithSource(TRACK, "", temp.newFolder("out"), p -> {});
+        assertEquals(SECOND, result.sourceUrl());
+        assertTrue(result.file().isFile());
+    }
+
     @Test public void signInDemandExcludesTheVideoAndSearchesAnotherOne() throws Exception {
         FakeDownloader downloader = new FakeDownloader();
         downloader.failures.add(new ImportFailure(ImportFailure.Code.AUTH_REQUIRED, 401, "Sign in"));

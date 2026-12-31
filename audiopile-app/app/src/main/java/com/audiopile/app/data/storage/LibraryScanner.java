@@ -150,7 +150,7 @@ final class LibraryScanner {
         String label = artist.isBlank() ? title : artist + " - " + title;
         return new LibraryIndexStore.Entry(new LibraryTrack(
                 playlistPath, label, "Music/" + libraryPath, title, artist, album,
-                media.albumArtist(), media.genre(), file.size(), file.modified()),
+                prefer(media.albumArtist(), tags.albumArtist()), prefer(media.genre(), tags.genre()), file.size(), file.modified()),
                 file.size(), file.modified());
     }
 

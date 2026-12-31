@@ -29,20 +29,43 @@ public final class YouTubeLinks {
         if (Provider.detect(text) != Provider.YOUTUBE || (!playlistPath && !shortVideo)) {
             throw new IllegalArgumentException("Use a YouTube playlist link containing list=.");
         }
-        String id = null;
-        // Scan the raw query for exactly one list=<id>; duplicates are ambiguous and rejected.
-        if (uri.getRawQuery() != null) {
-            for (String part : uri.getRawQuery().split("&")) {
-                String[] pair = part.split("=", 2);
-                if (pair.length != 2 || !decode(pair[0]).equals("list")) continue;
-                if (id != null) throw new IllegalArgumentException("The playlist link contains multiple list values.");
-                id = decode(pair[1]);
-            }
-        }
+        String id = listId(uri);
         if (id == null || !id.matches("[A-Za-z0-9_-]{2,128}")) {
             throw new IllegalArgumentException("Use a YouTube playlist link containing list=.");
         }
         return "https://www.youtube.com/playlist?list=" + id;
+    }
+
+    /** Returns the decoded {@code list} value of the query, or null when there is none; two values are ambiguous and rejected. */
+    private static String listId(URI uri) {
+        String id = null;
+        if (uri.getRawQuery() == null) return null;
+        for (String part : uri.getRawQuery().split("&")) {
+            String[] pair = part.split("=", 2);
+            if (pair.length != 2 || !decode(pair[0]).equals("list")) continue;
+            if (id != null) throw new IllegalArgumentException("The playlist link contains multiple list values.");
+            id = decode(pair[1]);
+        }
+        return id;
+    }
+
+    /**
+     * Returns the canonical video URL when the link means one audio, or an empty string when it means a playlist.
+     * A video link means one audio unless it also names a playlist. YouTube adds two kinds of list to a video by
+     * itself, and those are ignored: automatic mixes ({@code RD...}, except the published {@code RDCLAK...}
+     * playlists) and the private Liked and Watch later lists, which nobody else can open.
+     */
+    static String audio(String text) {
+        String video;
+        try {
+            video = canonicalVideo(text);
+        } catch (IllegalArgumentException notVideo) {
+            return "";
+        }
+        String list = listId(URI.create(text.strip()));
+        boolean added = list != null && (list.startsWith("RD") && !list.startsWith("RDCLAK")
+                || Set.of("LL", "LM", "WL").contains(list));
+        return list == null || added ? video : "";
     }
 
     /**
@@ -68,6 +91,14 @@ public final class YouTubeLinks {
      */
     static String trackUrl(String id) {
         return "https://www.youtube.com/watch?v=" + videoId(id);
+    }
+
+    /**
+     * Builds the address of a video's 320x180 thumbnail. Unlike the signed thumbnail addresses in YouTube's pages,
+     * which return WebP, it returns a JPEG that core can decode, and it exists for every public video.
+     */
+    public static String coverArt(String id) {
+        return "https://i.ytimg.com/vi/" + videoId(id) + "/mqdefault.jpg";
     }
 
     /** Normalize native IDs and supported watch/short links without changing case-sensitive IDs.

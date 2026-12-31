@@ -90,7 +90,7 @@ public class CoverArtFileIntegrityTest {
     @Test(timeout = 30_000) public void coverArtBackfillPreservesSamplesTagsSeekingAndTheSamePortablePath() throws Exception {
         byte[] samples = AudioContainerIntegrityTest.encodedSamples(source);
         byte[] coverArt = coverArt();
-        files.addMissingCoverArt(path, coverArt, () -> {});
+        files.rewriteAudio(path, copy -> AudioMetadata.addMissingCoverArt(copy, coverArt), () -> {});
         DocumentFile updated = directory.findFile("fixture.m4a");
         assertNotNull(updated);
         MediaMetadataRetriever reader = new MediaMetadataRetriever();
@@ -116,7 +116,7 @@ public class CoverArtFileIntegrityTest {
                     AudioMetadata.read(input, path));
         }
         byte[] before = Files.readAllBytes(published.toPath());
-        files.addMissingCoverArt(path, new byte[]{1, 2, 3}, () -> {});
+        files.rewriteAudio(path, copy -> AudioMetadata.addMissingCoverArt(copy, new byte[]{1, 2, 3}), () -> {});
         readPublished();
         assertArrayEquals("An existing cover must prevent any rewrite.", before, Files.readAllBytes(published.toPath()));
         assertEquals(1, directory.listFiles().length);
@@ -124,7 +124,9 @@ public class CoverArtFileIntegrityTest {
 
     @Test(timeout = 30_000) public void cancelledBackfillLeavesTheOriginalFixtureAndNoPublishedPartial() throws Exception {
         byte[] before = Files.readAllBytes(source.toPath());
-        assertThrows(InterruptedException.class, () -> files.addMissingCoverArt(path, coverArt(), () -> {
+        byte[] cover = coverArt();
+        assertThrows(InterruptedException.class, () -> files.rewriteAudio(path,
+                copy -> AudioMetadata.addMissingCoverArt(copy, cover), () -> {
             throw new InterruptedException();
         }));
         readPublished();

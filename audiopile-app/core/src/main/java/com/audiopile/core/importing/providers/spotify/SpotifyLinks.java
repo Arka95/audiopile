@@ -14,6 +14,8 @@ import java.util.regex.Pattern;
  * case-sensitive Spotify ids intact.
  */
 public final class SpotifyLinks {
+    private static final Pattern AUDIO_PATH = Pattern.compile(
+            "/(?:intl-[a-zA-Z]{2}/|embed/)?track/([a-zA-Z0-9]{22})/?");
     private static final Pattern PATH = Pattern.compile(
             "/(?:intl-[a-zA-Z]{2}/|embed/)?playlist/([a-zA-Z0-9]{22})/?");
     private static final Pattern TRACK = Pattern.compile("spotify:track:([a-zA-Z0-9]{22})");
@@ -32,10 +34,28 @@ public final class SpotifyLinks {
         return "https://open.spotify.com/playlist/" + path.group(1);
     }
 
-    /** Validate redirects against the original playlist identity, including its embed document.
+    /** Returns the canonical {@code /track/<id>} URL of a link to one audio, or an empty string for any other link. */
+    static String audio(String text) {
+        String path = URI.create(text.strip()).getPath();
+        Matcher track = AUDIO_PATH.matcher(path == null ? "" : path);
+        return Provider.detect(text) == Provider.SPOTIFY && track.matches()
+                ? "https://open.spotify.com/track/" + track.group(1) : "";
+    }
+
+    /** Returns the {@code spotify:track:<id>} URI of a canonical audio URL, the key of its data in the page. */
+    static String audioUri(String canonicalAudio) {
+        return "spotify:track:" + canonicalAudio.substring(canonicalAudio.lastIndexOf('/') + 1);
+    }
+
+    /** Validate redirects against the original playlist or audio identity, including a playlist's embed document.
      * Redirects cannot change host, protocol or the case-sensitive Spotify playlist ID.
      */
     public static String redirect(String original, String target) throws ImportFailure {
+        String audio = audio(original);
+        if (!audio.isEmpty()) {
+            if (audio.equals(audio(target))) return audio;
+            throw ImportFailure.sourceUnavailable("The audio link redirected somewhere else.");
+        }
         String normalized = canonical(target);
         if (!canonical(original).equals(normalized)) {
             throw ImportFailure.sourceUnavailable("The playlist redirected to a different playlist.");

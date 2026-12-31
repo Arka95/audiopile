@@ -14,7 +14,9 @@ import androidx.work.WorkManager;
 import com.audiopile.app.data.storage.LibraryPreferences;
 import com.audiopile.app.data.storage.PlaylistActions;
 import com.audiopile.core.model.StableIds;
+import com.audiopile.core.model.LinkType;
 import com.audiopile.core.model.PlaylistLink;
+import com.audiopile.core.model.SharedLink;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -25,24 +27,29 @@ import java.util.stream.Collectors;
 
 /**
  * Durable import jobs and their WorkManager identities: one {@link PlaylistImportWorker} job per playlist, whose
- * cancellation or failure never cancels another, and one {@link MultiPlaylistImportWorker} job per library root for
- * the "Sync all remote playlists" action, which reads the stored playlist links itself when it runs.
+ * cancellation or failure never cancels another, one {@link AudioImportWorker} job per shared audio link, and one
+ * {@link MultiPlaylistImportWorker} job per library root for the "Sync all remote playlists" action, which reads the stored playlist links itself when it runs.
  */
 public final class ImportJobs {
     public static final String TAG = "audiopile-playlist-import";
     /** Marks the all-playlists sync job; the Downloads tab and retry use it to tell it from a single-playlist job. */
     static final String MULTIPLE_TAG = "sync-all";
+    /** Marks a job that imports one audio; its link is still stored under {@link #SOURCE_TAG}. */
+    static final String AUDIO_TAG = "single-audio";
     /** Stands in {@link #pendingSources} for "every stored remote playlist", because a sync-all job names no link. */
     public static final String ALL_SOURCES = PlaylistActions.IJobs.ALL_SOURCES;
     private static final String SOURCE_TAG = "playlist:";
     private static final String JOB_TAG = "job:";
     private ImportJobs() {}
 
-    public static void enqueue(Context context, List<PlaylistLink> playlists, boolean retryOnly) {
+    /** Queues one independent job per link: a playlist import or an audio import, as the link's type says. */
+    public static void enqueue(Context context, List<SharedLink> links) {
         List<OneTimeWorkRequest> jobs = new ArrayList<>();
         long created = System.currentTimeMillis();
-        for (PlaylistLink playlist : playlists) {
-            jobs.add(request(playlist, retryOnly, java.util.UUID.randomUUID().toString(), created++));
+        for (SharedLink link : links) {
+            String identity = java.util.UUID.randomUUID().toString();
+            jobs.add(link.type() == LinkType.AUDIO ? audioRequest(link.url(), identity, created++)
+                    : request(link.playlist(), false, identity, created++));
         }
         if (!jobs.isEmpty()) WorkManager.getInstance(context).enqueue(jobs);
     }
@@ -66,6 +73,11 @@ public final class ImportJobs {
     /** Whether the job is the all-playlists sync rather than the import of one playlist. */
     public static boolean isMultiple(WorkInfo job) {
         return job.getTags().contains(MULTIPLE_TAG);
+    }
+
+    /** Whether the job imports one audio rather than playlists. */
+    public static boolean isAudio(WorkInfo job) {
+        return job.getTags().contains(AUDIO_TAG);
     }
 
     /**
@@ -118,6 +130,8 @@ public final class ImportJobs {
             Uri root = new LibraryPreferences(context).getLibraryRoot();
             if (root == null) return;
             attempt = multipleRequest(root, identity, created);
+        } else if (isAudio(job)) {
+            attempt = audioRequest(source(job), identity, created);
         } else {
             attempt = request(new PlaylistLink(source(job)), hasImportedTracks(job), identity, created);
         }
@@ -172,21 +186,31 @@ public final class ImportJobs {
     }
 
     private static OneTimeWorkRequest request(PlaylistLink playlist, boolean retryOnly, String identity, long created) {
-        return new OneTimeWorkRequest.Builder(PlaylistImportWorker.class)
-                .setInputData(new Data.Builder().putString("url", playlist.url())
-                        .putString("playlist_type", playlist.type().name()).putBoolean("retry_only", retryOnly).build())
-                .addTag(TAG).addTag(SOURCE_TAG + playlist.url()).addTag(JOB_TAG + identity).addTag("created:" + created)
+        return job(PlaylistImportWorker.class, new Data.Builder().putString("url", playlist.url())
+                .putString("playlist_type", playlist.type().name()).putBoolean("retry_only", retryOnly).build(),
+                identity, created).addTag(SOURCE_TAG + playlist.url()).build();
+    }
+
+    /** Builds the request for one audio link. */
+    private static OneTimeWorkRequest audioRequest(String url, String identity, long created) {
+        return job(AudioImportWorker.class, new Data.Builder().putString("url", url).build(), identity, created)
+                .addTag(AUDIO_TAG).addTag(SOURCE_TAG + url).build();
+    }
+
+    /** The parts every import request shares: input, identity tags, the network requirement and the backoff. */
+    private static OneTimeWorkRequest.Builder job(Class<? extends androidx.work.ListenableWorker> worker, Data input,
+            String identity, long created) {
+        return new OneTimeWorkRequest.Builder(worker).setInputData(input)
+                .addTag(TAG).addTag(JOB_TAG + identity).addTag("created:" + created)
                 .setConstraints(new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-                .setBackoffCriteria(BackoffPolicy.LINEAR, 10, TimeUnit.SECONDS).build();
+                .setBackoffCriteria(BackoffPolicy.LINEAR, 10, TimeUnit.SECONDS);
     }
 
     /** Builds the sync-all request: only the library root travels in Data, the links are read by the worker. */
     private static OneTimeWorkRequest multipleRequest(Uri libraryRoot, String identity, long created) {
-        return new OneTimeWorkRequest.Builder(MultiPlaylistImportWorker.class)
-                .setInputData(new Data.Builder().putString("library_root", libraryRoot.toString()).build())
-                .addTag(TAG).addTag(MULTIPLE_TAG).addTag(JOB_TAG + identity).addTag("created:" + created)
-                .setConstraints(new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-                .setBackoffCriteria(BackoffPolicy.LINEAR, 10, TimeUnit.SECONDS).build();
+        return job(MultiPlaylistImportWorker.class,
+                new Data.Builder().putString("library_root", libraryRoot.toString()).build(), identity, created)
+                .addTag(MULTIPLE_TAG).build();
     }
 
     public static String source(androidx.work.WorkInfo job) {

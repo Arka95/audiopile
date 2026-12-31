@@ -40,6 +40,66 @@ public class AppleMusicPlaylistImporterTest {
         assertFalse(first.matches(new ProviderTrack("123", "First", "Artist", "Album", 1, 185, "")));
     }
 
+    @Test public void anAudioLinkIsLookedUpByIdAndGetsTheSameIdAsInAPlaylist() throws Exception {
+        List<String> reads = new java.util.ArrayList<>();
+        String song = "{\"results\":[{\"kind\":\"song\",\"trackId\":123,\"trackName\":\"First\","
+                + "\"artistName\":\"Artist\",\"collectionName\":\"Album\",\"trackTimeMillis\":185900,"
+                + "\"primaryGenreName\":\"Rock\","
+                + "\"artworkUrl100\":\"https://images.example/100x100bb.jpg\"}]}";
+        AppleMusicPlaylistImporter importer = new AppleMusicPlaylistImporter((url, stop) -> {
+            reads.add(url);
+            return song;
+        });
+        ProviderTrack track = importer.importAudio(
+                importer.classify("https://music.apple.com/in/album/name/99?i=123"), () -> {});
+        assertEquals(List.of("https://itunes.apple.com/lookup?id=123&country=in"), reads);
+        assertEquals("apple:123", track.trackId());
+        assertEquals("https://music.apple.com/in/song/123", track.trackUrl());
+        assertEquals("First", track.title());
+        assertEquals("Artist", track.artist());
+        assertEquals("Album", track.album());
+        assertEquals(185, track.durationSeconds());
+        assertEquals("https://images.example/256x256bb.jpg", track.coverArtUrl());
+        assertEquals("Artist", track.albumArtist());
+        assertEquals("Rock", track.genre());
+    }
+
+    @Test public void aPlaylistGetsGenresFromTheLookupAndKeepsItsTracksWhenALaterLookupFails() throws Exception {
+        Object[] items = new Object[151];
+        for (int index = 0; index < items.length; index++) items[index] = item("" + (1000 + index), "Song " + index);
+        String page = page(items.length, items);
+        List<String> lookups = new java.util.ArrayList<>();
+        ProviderPlaylist result = new AppleMusicPlaylistImporter((url, stop) -> {
+            if (url.equals(URL)) return page;
+            lookups.add(url);
+            if (lookups.size() > 1) throw new java.io.IOException("offline");
+            return "{\"results\":[{\"kind\":\"song\",\"trackId\":1001,\"artistName\":\"Artist\","
+                    + "\"collectionArtistName\":\"Various Artists\",\"primaryGenreName\":\"Rock\"}]}";
+        }).importPlaylist(new PlaylistLink(URL), () -> {});
+
+        assertTrue(lookups.get(0).startsWith("https://itunes.apple.com/lookup?id=1000,1001,"));
+        assertEquals("https://itunes.apple.com/lookup?id=1150&country=us", lookups.get(1));
+        assertEquals(151, result.tracks().size());
+        assertEquals("", result.tracks().get(0).genre());
+        assertEquals("Various Artists", result.tracks().get(1).albumArtist());
+        assertEquals("Rock", result.tracks().get(1).genre());
+        assertEquals("Album", result.tracks().get(1).album());
+        assertEquals("Song 150", result.tracks().get(150).title());
+    }
+
+    @Test public void anAudioLookupRejectsOtherKindsEmptyAnswersAndRedirects() {
+        String url = "https://music.apple.com/in/song/123";
+        for (String missing : List.of("{\"results\":[]}",
+                "{\"results\":[{\"kind\":\"music-video\",\"trackId\":123}]}")) {
+            assertEquals(ImportFailure.Code.SOURCE_UNAVAILABLE, assertThrows(ImportFailure.class,
+                    () -> AppleAudioMetadata.parse(url, missing)).code());
+        }
+        assertEquals(ImportFailure.Code.SOURCE_FORMAT_CHANGED, assertThrows(ImportFailure.class,
+                () -> AppleAudioMetadata.parse(url, "<html>")).code());
+        String lookup = AppleMusicLinks.lookup(url);
+        assertThrows(ImportFailure.class, () -> AppleMusicLinks.redirect(lookup, "https://example.com/lookup"));
+    }
+
     @Test public void ignoresRecommendedPlaylistsAndUsesArtistLinksWhenNecessary() throws Exception {
         JSONObject track = item("124", "Second").put("artistName", JSONObject.NULL)
                 .put("subtitleLinks", new JSONArray().put(new JSONObject().put("title", "One"))

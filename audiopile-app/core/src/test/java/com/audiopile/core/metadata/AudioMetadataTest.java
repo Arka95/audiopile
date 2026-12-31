@@ -106,6 +106,19 @@ public class AudioMetadataTest {
         }
     }
 
+    @Test public void albumArtistAndGenreOfTheTrackAreSaved() throws Exception {
+        for (String name : new String[]{"details.m4a", "details.webm"}) {
+            File file = temp.newFile(name);
+            Files.write(file.toPath(), name.endsWith("m4a") ? m4a() : webm());
+            AudioMetadata.write(file, TRACK.withDetails("Album", "Older Artist", "Pop"), VIDEO);
+            AudioMetadata.write(file, TRACK.withDetails("Album", "Various Artists", "Rock"), VIDEO);
+            try (var input = Files.newInputStream(file.toPath())) {
+                AudioMetadata.Tags tags = AudioMetadata.read(input, name);
+                assertEquals(name, "Various Artists/Rock", tags.albumArtist() + "/" + tags.genre());
+            }
+        }
+    }
+
     private static void assertTags(File file) throws Exception {
         try (var input = Files.newInputStream(file.toPath())) {
             assertEquals(new AudioMetadata.Tags("Example", "Artist", "Album", "youtube:616263", VIDEO),
@@ -203,6 +216,51 @@ public class AudioMetadataTest {
             AudioMetadata.addMissingCoverArt(file, new byte[]{1, 2, 3});
             assertArrayEquals(updated, Files.readAllBytes(file.toPath()));
         }
+    }
+
+    @Test public void fillingMissingDetailsAddsOnlyBlankTagsAndKeepsTheSound() throws Exception {
+        ProviderTrack blankAlbum = new ProviderTrack("youtube:616263", "Example", "Artist", "", 0, -1, "");
+        AudioDetails details = new AudioDetails("New Album", "Band", "Rock");
+        for (String type : new String[]{"m4a", "webm", "mp3"}) {
+            File file = temp.newFile("fill." + type);
+            byte[] source = type.equals("m4a") ? m4a() : type.equals("webm") ? webm()
+                    : "sixteen bytes ok".getBytes(StandardCharsets.UTF_8);
+            Files.write(file.toPath(), source);
+            if (type.equals("mp3")) Mp3AudioMetadata.write(file, blankAlbum, VIDEO);
+            else AudioMetadata.write(file, blankAlbum, VIDEO);
+
+            assertTrue(type, AudioMetadata.fillMissing(file, details, null));
+            assertEquals(type, new AudioMetadata.Tags("Example", "Artist", "New Album", "youtube:616263", VIDEO,
+                    "Band", "Rock"), tags(file));
+            byte[] filled = Files.readAllBytes(file.toPath());
+            if (type.equals("mp3")) {
+                assertArrayEquals(source, Arrays.copyOfRange(filled, mp3TagLength(filled), filled.length));
+            } else {
+                assertArrayEquals(Arrays.copyOfRange(source, source.length - 3, source.length),
+                        Arrays.copyOfRange(filled, source.length - 3, source.length));
+            }
+
+            assertFalse(type, AudioMetadata.fillMissing(file, new AudioDetails("Other", "Other", "Other"), null));
+            assertArrayEquals(type, filled, Files.readAllBytes(file.toPath()));
+        }
+    }
+
+    @Test public void fillingAnM4aKeepsItsNumberedGenre() throws Exception {
+        File file = temp.newFile("genre.m4a");
+        byte[] items = box("ilst", box("gnre", box("data", new byte[]{0, 0, 0, 0, 0, 0, 0, 0, 0, 18})));
+        Files.write(file.toPath(), join(box("ftyp", new byte[16]), box("mdat", new byte[]{1, 2, 3, 4}),
+                box("moov", box("udta", box("meta", join(new byte[4], box("hdlr", new byte[24]), items))))));
+
+        assertTrue(AudioMetadata.fillMissing(file, new AudioDetails("Album", "", "Rock"), null));
+
+        assertEquals("Album", tags(file).album());
+        assertEquals("", tags(file).genre());
+        assertTrue(new String(Files.readAllBytes(file.toPath()), StandardCharsets.ISO_8859_1).lastIndexOf("gnre")
+                > 60);
+    }
+
+    private static AudioMetadata.Tags tags(File file) throws Exception {
+        try (var input = Files.newInputStream(file.toPath())) { return AudioMetadata.read(input, file.getName()); }
     }
 
     @Test public void unsupportedMp3TagLayoutsAreNotModified() throws Exception {

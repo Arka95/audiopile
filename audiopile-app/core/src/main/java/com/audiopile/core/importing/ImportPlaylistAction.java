@@ -135,14 +135,11 @@ final class ImportPlaylistAction implements IImportAction<ImportStages.Request, 
             List<StoredTrack> existing = occurrences.getOrDefault(track.identity(), List.of());
             if (occurrence <= existing.size()) {
                 StoredTrack original = existing.get(occurrence - 1);
-                StoredTrack updated = original.withCoverArt(track);
+                StoredTrack updated = original.withProviderDetails(track);
                 if (!updated.equals(original)) changes.add(updated);
             } else {
-                ProviderTrack appended = new ProviderTrack(track.trackId(), track.title(), track.artist(),
-                        track.album(), ++nextPosition, track.durationSeconds(), track.trackUrl(),
-                        track.coverArtUrl(), track.playlistCoverArtUrl());
                 String key = StableIds.hash(remote.url() + "\n" + track.identity()) + ":" + occurrence;
-                changes.add(StoredTrack.pending(key, remote.url(), appended));
+                changes.add(StoredTrack.pending(key, remote.url(), track.withPosition(++nextPosition)));
             }
         }
         store.putTracks(changes);

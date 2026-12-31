@@ -20,7 +20,7 @@ Prerequisites: JDK 17 and Gradle 8.9 (no wrapper). The Android SDK is needed onl
 
 | Package | Owns | May import |
 |---|---|---|
-| `model` | Immutable value types: `ProviderTrack`, `ProviderPlaylist`, `StoredTrack`, `StoredPlaylist`, `PlaylistDocument`, `AudioSettings`, `AudioFormat`, `StableIds` | none |
+| `model` | Immutable value types: `LinkType`, `SharedLink`, `ProviderTrack`, `ProviderPlaylist`, `StoredTrack`, `StoredPlaylist`, `PlaylistDocument`, `AudioSettings`, `AudioFormat`, `StableIds` | none |
 | `interfaces` | Contracts the host or an engine implements (all prefixed `I`) and `AudioPaths`, the single owner of the `../Music/<folder>/<file>` path form | `model` |
 | `image` | Pure-Java JPEG (baseline and progressive) and PNG decoding, scaling and JPEG encoding behind `CoverArtResizer` (256x256, JPEG quality 85, at most 128 KB) | none |
 | `metadata` | Reading and writing tags in M4A, MP3 and WebM files | `model` |
@@ -29,9 +29,10 @@ Prerequisites: JDK 17 and Gradle 8.9 (no wrapper). The Android SDK is needed onl
 | `importing.providers.*` | One importer per provider: `amazon`, `apple`, `spotify`, `youtube` | `model`, `interfaces`, `importing` |
 | `downloader` | YouTube search and download through NewPipe, HTTP download, CoverArt download, the M4A repackager | `model`, `interfaces`, `image`, `metadata`, `importing`, `importing.providers.youtube` |
 | `library` | `ImportLibrary` (Audio and M3U files), `PortableAudioIndex`, M3U encoding, playlist names | `model`, `interfaces`, `metadata`, `store`, `importing` |
+| `enrichment` | Filling blank tags and covers of library audio: `MusicBrainzSource`, `MetadataMatcher`, `EnrichAudioAction`, `EnrichmentWorkflow` | `interfaces`, `metadata`, `importing` |
 | `staging` | `MemoryImportStaging` and `SqlImportStaging`, the two `IImportStaging` implementations that hold parsed playlists during a multi-playlist job | `model`, `interfaces` |
 | `stats` | Performance stats: `IPerformanceRecorder`, `NoPerformanceRecorder`, `PerformanceStatsStore`, `JobStatus`, `JobPerformanceRecord`, `DownloadTiming`, `FailureTrace`, `TimingDownloaderFactory` | `model`, `interfaces` |
-| root | `PlaylistImportJob` and `MultiPlaylistImportJob` (the facades that wire everything together), `DeveloperOptions`, `RunWiring` | any |
+| root | `PlaylistImportJob`, `MultiPlaylistImportJob`, `AudioImportJob` and `EnrichmentJob` (the facades that wire everything together), `DeveloperOptions`, `RunWiring` | any |
 
 `checkPackageDependencies` fails the build when a package imports one that is not in its row above, which keeps the
 package graph free of cycles. Update the table in `core\build.gradle` and in this guide together when the layering
@@ -58,10 +59,33 @@ next attempt re-extracts a link for the same video. `AudioSourceRecovery.recover
 variant, excluded URLs, fresh-download flag): the first refusal of a URL keeps the URL; a second refusal of the same URL
 excludes it and searches another video. A Track stops after three attempts and keeps the failure code of the last one.
 
-`SingleTrackDownload` gives a host feature that needs one Audio file (for example a recommended song) the same
+`SingleTrackDownload` gives a host feature that needs one Audio file (a recommended song, or `AudioImportJob`) the same
 behaviour: it opens one downloader from an `IAudioDownloaderFactory`, runs it under `DownloadRetryHandler` with the
 same `AudioSourceRecovery`, and copies the finished file into a caller-owned folder before the downloader closes.
 `NewPipeClient.related` and `mix` list related videos and radio-mix videos as `AudioCandidate`s.
+
+### Provider details
+
+`ProviderTrack` carries `album`, `albumArtist` and `genre` from the provider through the Store to the file's tags. They
+take no part in `identity()` or in file names, so audio is matched as before.
+
+| Input | Step and responsibility | Output |
+|---|---|---|
+| Apple playlist page | `AppleMusicPlaylistImporter` looks the songs up through the iTunes lookup, 150 ids at a time. A failed lookup leaves the remaining songs without these details and the import goes on. | Genre and album artist |
+| YouTube video being downloaded | `YouTubeDescription` reads the album from the description YouTube generates for official audio. `YouTubeAudioDownloader` uses it when the Track has no album. | Album |
+
+### Filling missing details
+
+| Input | Step and responsibility | Output |
+|---|---|---|
+| Library audio, its length | `EnrichAudioAction` reads the file's tags. A file with a cover, genre, album and album artist ends here. | What is missing |
+| Title and artist | `MusicBrainzSource` searches recordings, one request every 1.1 seconds. A busy answer is tried up to 20 times, one to three seconds apart or as long as the server asks; a lost connection is tried three times. | Possible recordings |
+| Possible recordings | `MetadataMatcher` accepts equal title, artist and version words with a length within 5 seconds or 3%, whichever is larger. If the file names another album, only its genre is filled. | One match, or none |
+| Match | `CoverArtFetcher` loads the front cover from the Cover Art Archive when the file has none. | 256x256 JPEG |
+| Details and cover | `ILibraryRoot.rewriteAudio` edits a private copy with `AudioMetadata.fillMissing` and swaps it in under the library lock. | Updated audio file |
+
+A host that passes `addCovers=false` gets the text details only. Lookups happen outside the library lock. `SourceUnavailableException` ends the run and its reason is kept in
+`EnrichmentReport.stopped()`; files filled before it stay filled. Requests identify themselves as `Audiopile/0.1.0`.
 
 ### Cancellation and cleanup
 
@@ -157,7 +181,7 @@ even though the code says Track and CoverArt. Do not rename them without a data 
 
 | Kind | Names |
 |---|---|
-| CSV headers | `song_id`, `song_title`, `song_url`, `song_key`, `artwork_url`, `playlist_artwork_url` |
+| CSV headers | `song_id`, `song_title`, `song_url`, `song_key`, `artwork_url`, `playlist_artwork_url`, `album_artist`, `genre` |
 | Developer databases | `import-staging.sqlite` (tables `staged_job`, `staged_playlist`, `staged_track`) and `performance-stats.sqlite` (tables `job_performance`, `download_timing`); both are disposable and recreated when their schema version (`PRAGMA user_version`) changes |
 | Files | `all_songs.partial.csv`, `amazonmusic.playlists.csv` |
 | Audio tags | `song_id` (custom tag in MP3 and M4A files), `SONG_ID` (WebM) |

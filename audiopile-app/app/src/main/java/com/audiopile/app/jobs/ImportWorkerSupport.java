@@ -25,10 +25,10 @@ import java.io.IOException;
 import java.util.UUID;
 
 /**
- * Android pieces that {@link PlaylistImportWorker} and {@link MultiPlaylistImportWorker} share: the foreground data-sync
+ * Android pieces that {@link PlaylistImportWorker}, {@link MultiPlaylistImportWorker} and {@link AudioImportWorker} share: the foreground data-sync
  * notification, the cancellation check that maps WorkManager's stop signal to core, and the diagnostics report.
  *
- * <p>Stateless; each method takes what it needs from the calling worker so the two workers differ only in what they run.
+ * <p>Stateless; each method takes what it needs from the calling worker so the workers differ only in what they run.
  */
 final class ImportWorkerSupport {
     private static final String CHANNEL = "playlist-downloads";

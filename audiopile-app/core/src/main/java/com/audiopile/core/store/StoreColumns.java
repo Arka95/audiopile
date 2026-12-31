@@ -24,7 +24,8 @@ public final class StoreColumns {
             "song_id", "song_title", "artist_name", "album_name", "playlist_name",
             "playlist_position", "duration", "song_url", "playlist_url", "source_profile",
             "youtube_url", "song_key", "local_path", "status", "error_code", "return_code",
-            "attempt_run_id", "attempts", "published", "artwork_url", "playlist_artwork_url");
+            "attempt_run_id", "attempts", "published", "artwork_url", "playlist_artwork_url",
+            "album_artist", "genre");
 
     private StoreColumns() {}
 
@@ -43,7 +44,7 @@ public final class StoreColumns {
                 track.trackUrl(), stored.playlistUrl(), stored.sourceProfile(), stored.youtubeUrl(), stored.key(),
                 stored.localPath(), stored.status(), stored.errorCode(), Integer.toString(stored.returnCode()),
                 stored.attemptRunId(), Integer.toString(stored.attempts()), Boolean.toString(stored.published()),
-                track.coverArtUrl(), track.playlistCoverArtUrl()));
+                track.coverArtUrl(), track.playlistCoverArtUrl(), track.albumArtist(), track.genre()));
     }
 
     /** Parses a playlist row tolerantly: missing columns become empty text, unparsable numbers fall back (expected count -1, times 0), and the type is resolved by {@code playlistType}. */
@@ -74,7 +75,8 @@ public final class StoreColumns {
         ProviderTrack track = new ProviderTrack(value(row, "song_id"), value(row, "song_title"),
                 value(row, "artist_name"), value(row, "album_name"),
                 (int) number(row, "playlist_position", 0), duration(value(row, "duration")),
-                value(row, "song_url"), value(row, "artwork_url"), value(row, "playlist_artwork_url"));
+                value(row, "song_url"), value(row, "artwork_url"), value(row, "playlist_artwork_url"),
+                value(row, "album_artist"), value(row, "genre"));
         String key = value(row, "song_key");
         String status = value(row, "status");
         return new StoredTrack(key.isBlank() ? defaultKey : key, value(row, "playlist_url"), track,

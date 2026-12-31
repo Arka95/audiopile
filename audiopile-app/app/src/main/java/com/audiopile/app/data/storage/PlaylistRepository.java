@@ -44,7 +44,7 @@ import java.util.concurrent.locks.ReentrantLock;
 public final class PlaylistRepository {
     static record FavouriteUpdate(List<PlaylistEntry> entries, boolean favourite) {}
 
-    public record AudioLocation(Uri audioUri, Uri folderUri, String mimeType) {}
+    public record AudioLocation(Uri audioUri, String mimeType) {}
     private final Context appContext;
     private final ContentResolver contentResolver;
     private final LibraryPreferences preferences;
@@ -319,8 +319,7 @@ public final class PlaylistRepository {
         recovery.recoverNamed(directory, playlistName);
         DocumentFile file = findPlaylistByName(directory, playlistName);
         if (file == null) return false;
-        String wanted = normalizePath(path);
-        return readPlaylist(file).getEntries().stream().anyMatch(entry -> normalizePath(entry.getPath()).equals(wanted));
+        return containsPath(readPlaylist(file).getEntries(), path);
     }
 
     /** Add or remove a track from the Favourites playlist, creating the playlist on first use.
@@ -338,6 +337,28 @@ public final class PlaylistRepository {
         FavouriteUpdate update = toggleFavouriteEntries(current.getEntries(), entryWithTags(path));
         writePlaylist(current.getDocumentUri(), current.getEntries(), update.entries());
         return update.favourite();
+    }
+
+    /** Add a track to the Favourites playlist, creating the playlist on first use; a track already there is kept as it is. */
+    public synchronized void addFavourite(String path) throws StorageException {
+        DocumentFile directory = requireChildDirectory("Playlists", true);
+        recovery.recoverAll(directory);
+        DocumentFile file = findPlaylistByName(directory, PlaylistNames.FAVOURITES);
+        if (file == null) {
+            writeNewPlaylist(PlaylistNames.FAVOURITES, List.of(entryWithTags(path)));
+            return;
+        }
+        PlaylistDocument current = readPlaylist(file);
+        if (containsPath(current.getEntries(), path)) return;
+        List<PlaylistEntry> updated = new ArrayList<>(current.getEntries());
+        updated.add(entryWithTags(path));
+        writePlaylist(current.getDocumentUri(), current.getEntries(), updated);
+    }
+
+    /** Whether an entry points to the same file, ignoring letter case and the kind of slash. */
+    static boolean containsPath(List<PlaylistEntry> entries, String path) {
+        String wanted = normalizePath(path);
+        return entries.stream().anyMatch(entry -> normalizePath(entry.getPath()).equals(wanted));
     }
 
     static FavouriteUpdate toggleFavouriteEntries(List<PlaylistEntry> current, PlaylistEntry candidate) {
@@ -428,8 +449,8 @@ public final class PlaylistRepository {
         }
     }
 
-    /** Resolve an audio file and its actual containing SAF directory inside the granted Music tree.
-     * Share and folder intents use these content URIs rather than exposing filesystem paths.
+    /** Resolve an audio file inside the granted Music tree.
+     * Share and player intents use its content URI rather than exposing filesystem paths.
      */
     public AudioLocation resolveAudio(String path) throws StorageException {
         return resolveAudio(preferences.getLibraryRoot(), path);
@@ -441,7 +462,7 @@ public final class PlaylistRepository {
     public AudioLocation resolveAudio(Uri root, String path) throws StorageException {
         try {
             MusicFolders.Audio audio = musicFolders.find(root, musicSegments(path));
-            return new AudioLocation(audio.uri(), audio.folder(),
+            return new AudioLocation(audio.uri(),
                     audio.mime().startsWith("audio/") ? audio.mime() : "audio/*");
         } catch (SecurityException exception) {
             throw new StorageException("Audiopile no longer has access to this audio file.", exception);

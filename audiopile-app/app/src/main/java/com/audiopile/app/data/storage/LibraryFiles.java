@@ -8,10 +8,10 @@ import android.provider.DocumentsContract;
 
 import androidx.documentfile.provider.DocumentFile;
 
+import com.audiopile.core.interfaces.IAudioEdit;
 import com.audiopile.core.interfaces.ICancellation;
 import com.audiopile.core.interfaces.ITextFiles;
 import com.audiopile.core.library.SafeTextReplacement;
-import com.audiopile.core.metadata.AudioMetadata;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -376,15 +376,13 @@ public final class LibraryFiles {
         return input;
     }
 
-    /** Stage a cover-only edit, keeping the prior Audio until the same-name publish succeeds.
-     * Encoded audio, source tags, filename and relative playlist path remain unchanged.
+    /** Stage a tag edit, keeping the prior Audio until the same-name publish succeeds.
+     * The filename and relative playlist path remain unchanged. Returns false, publishing nothing, when the edit
+     * reports no change.
      */
-    public void addMissingCoverArt(String path, byte[] coverArt, ICancellation stop)
+    public boolean rewriteAudio(String path, IAudioEdit edit, ICancellation stop)
             throws IOException, InterruptedException {
         DocumentFile prior = audioDocument(path);
-        try (InputStream input = openAudioDocument(prior)) {
-            if (AudioMetadata.readCoverArt(input, path).length > 0) return;
-        }
         DocumentFile parent = prior.getParentFile();
         String name = prior.getName();
         if (parent == null || name == null) throw new IOException("The audio folder is unavailable.");
@@ -404,13 +402,13 @@ public final class LibraryFiles {
                 output.getFD().sync();
             }
             stop.check();
-            AudioMetadata.addMissingCoverArt(staged, coverArt);
+            if (!edit.apply(staged)) return false;
             pending = parent.createFile("application/octet-stream", ".artwork-" + UUID.randomUUID() + ".part");
-            if (pending == null) throw new IOException("Unable to stage the cover art.");
+            if (pending == null) throw new IOException("Unable to stage the edited audio.");
             try (InputStream input = new FileInputStream(staged);
                  OutputStream output = resolver.openOutputStream(pending.getUri(), "wt")) {
                 if (output == null || copy(input, output, stop) != staged.length()) {
-                    throw new IOException("Unable to copy the complete cover art.");
+                    throw new IOException("Unable to copy the complete edited audio.");
                 }
                 output.flush();
             }
@@ -423,10 +421,11 @@ public final class LibraryFiles {
             }
             renamed = prior.renameTo(".audiopile-previous-" + name);
             if (!renamed || !pending.renameTo(name)) {
-                throw new IOException("The provider could not safely publish the cover art.");
+                throw new IOException("The provider could not safely publish the edited audio.");
             }
             committed = true;
             prior.delete();
+            return true;
         } finally {
             invalidateMusicListing();
             if (!committed) {

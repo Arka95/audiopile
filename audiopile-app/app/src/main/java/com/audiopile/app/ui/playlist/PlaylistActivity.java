@@ -320,10 +320,14 @@ public final class PlaylistActivity extends NavigationActivity implements TrackA
             var menu = UiPrompts.popup(this, view);
             menu.inflate(R.menu.playlist_delete_actions);
             menu.getMenu().findItem(R.id.action_rename_playlist).setVisible(remotePlaylistUrl == null);
+            menu.getMenu().findItem(R.id.action_fill_details).setVisible(remotePlaylistUrl == null);
             menu.setOnMenuItemClickListener(item -> {
                 TapFeedback.click(view);
                 if (item.getItemId() == R.id.action_delete_playlist) confirmDelete();
                 else if (item.getItemId() == R.id.action_rename_playlist) promptRename();
+                else if (item.getItemId() == R.id.action_fill_details) {
+                    AudioFileActions.fillPlaylist(this, binding.getRoot(), playlistUri);
+                }
                 else return false;
                 return true;
             });
@@ -562,8 +566,8 @@ public final class PlaylistActivity extends NavigationActivity implements TrackA
                 LocalAudioMenu.Action.DELETE, entry.getPath(), entry.getTitle());
     }
 
-    @Override public void onOpenFolderRequested(PlaylistEntry entry) {
-        localFiles.performFileAction(entry.getPath(), LocalAudioMenu.Action.OPEN_FOLDER);
+    @Override public void onFillDetailsRequested(PlaylistEntry entry) {
+        localFiles.performFileAction(entry.getPath(), LocalAudioMenu.Action.FILL_DETAILS);
     }
 
     @Override public void onRefreshRecommendations() {

@@ -120,6 +120,7 @@ public abstract class ImportStagingContractTest {
     }
 
     private static ProviderTrack track(String id) {
-        return new ProviderTrack(id, "Song " + id, "Artist", "Album", 1, 120, "https://t/" + id);
+        return new ProviderTrack(id, "Song " + id, "Artist", "Album", 1, 120, "https://t/" + id)
+                .withDetails("Album", "Various Artists", "Rock");
     }
 }

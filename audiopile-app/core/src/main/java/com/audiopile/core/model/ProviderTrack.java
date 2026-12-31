@@ -15,12 +15,21 @@ package com.audiopile.core.model;
  * @param trackUrl provider page of the track, empty when unknown
  * @param coverArtUrl track picture address, empty when none
  * @param playlistCoverArtUrl playlist picture address used when the track has none of its own
+ * @param albumArtist artist of the whole album, empty when the provider gave none
+ * @param genre genre name, empty when the provider gave none
  */
 public record ProviderTrack(
         String trackId, String title, String artist, String album,
         int position, long durationSeconds, String trackUrl,
-        String coverArtUrl, String playlistCoverArtUrl) {
-    /** Creates a track with no cover art references. */
+        String coverArtUrl, String playlistCoverArtUrl, String albumArtist, String genre) {
+    /** Creates a track with no album artist or genre. */
+    public ProviderTrack(String trackId, String title, String artist, String album,
+            int position, long durationSeconds, String trackUrl, String coverArtUrl, String playlistCoverArtUrl) {
+        this(trackId, title, artist, album, position, durationSeconds, trackUrl, coverArtUrl, playlistCoverArtUrl,
+                "", "");
+    }
+
+    /** Creates a track with no cover art references, album artist or genre. */
     public ProviderTrack(String trackId, String title, String artist, String album,
             int position, long durationSeconds, String trackUrl) {
         this(trackId, title, artist, album, position, durationSeconds, trackUrl, "", "");
@@ -35,6 +44,8 @@ public record ProviderTrack(
         trackUrl = trackUrl == null ? "" : trackUrl;
         coverArtUrl = coverArtUrl == null ? "" : coverArtUrl;
         playlistCoverArtUrl = playlistCoverArtUrl == null ? "" : playlistCoverArtUrl;
+        albumArtist = albumArtist == null ? "" : albumArtist;
+        genre = genre == null ? "" : genre;
     }
 
     /**
@@ -43,7 +54,27 @@ public record ProviderTrack(
      */
     public ProviderTrack withCoverArt(String coverArt, String fallback) {
         return new ProviderTrack(trackId, title, artist, album, position, durationSeconds,
-                trackUrl, coverArt, fallback);
+                trackUrl, coverArt, fallback, albumArtist, genre);
+    }
+
+    /** Returns a copy with the given album, album artist and genre; everything else stays the same. */
+    public ProviderTrack withDetails(String newAlbum, String newAlbumArtist, String newGenre) {
+        return new ProviderTrack(trackId, title, artist, newAlbum, position, durationSeconds,
+                trackUrl, coverArtUrl, playlistCoverArtUrl, newAlbumArtist, newGenre);
+    }
+
+    /** Returns a copy with another position in the playlist; everything else stays the same. */
+    public ProviderTrack withPosition(int newPosition) {
+        return new ProviderTrack(trackId, title, artist, album, newPosition, durationSeconds,
+                trackUrl, coverArtUrl, playlistCoverArtUrl, albumArtist, genre);
+    }
+
+    /** Returns a copy whose blank cover art references, album artist and genre are taken from {@code known}. */
+    public ProviderTrack withMissingFrom(ProviderTrack known) {
+        return withCoverArt(coverArtUrl.isBlank() ? known.coverArtUrl : coverArtUrl,
+                playlistCoverArtUrl.isBlank() ? known.playlistCoverArtUrl : playlistCoverArtUrl)
+                .withDetails(album, albumArtist.isBlank() ? known.albumArtist : albumArtist,
+                        genre.isBlank() ? known.genre : genre);
     }
 
     /**

@@ -10,7 +10,7 @@ import java.util.function.Consumer;
 
 /** Provides identical file actions with optional playlist-membership removal. */
 public final class LocalAudioMenu {
-    public enum Action { PLAY, OPEN_PLAYER, ADD_TO_QUEUE, ADD_TO_PLAYLIST, SHARE, DELETE, OPEN_FOLDER,
+    public enum Action { PLAY, OPEN_PLAYER, ADD_TO_QUEUE, ADD_TO_PLAYLIST, SHARE, DELETE, FILL_DETAILS,
         REMOVE_FROM_PLAYLIST }
     public enum Scope { PICKER, LIBRARY, PLAYLIST }
     private LocalAudioMenu() {}
@@ -29,7 +29,7 @@ public final class LocalAudioMenu {
             else if (id == R.id.action_add_to_playlist) callback.accept(Action.ADD_TO_PLAYLIST);
             else if (id == R.id.action_share_audio) callback.accept(Action.SHARE);
             else if (id == R.id.action_delete_audio) callback.accept(Action.DELETE);
-            else if (id == R.id.action_open_audio_folder) callback.accept(Action.OPEN_FOLDER);
+            else if (id == R.id.action_fill_details) callback.accept(Action.FILL_DETAILS);
             else if (id == R.id.action_remove_track) callback.accept(Action.REMOVE_FROM_PLAYLIST);
             else return false;
             return true;

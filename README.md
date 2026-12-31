@@ -27,7 +27,8 @@ library between devices. Local playlist edits stay independent of the remote
 catalog.
 
 Browse songs by folder, artist, album or genre using embedded file metadata and
-artwork. Local playlists also offer saved recommendations with previews and
+artwork. **Fill missing details** adds a song's or local playlist's missing covers,
+genres and albums from MusicBrainz; recommended songs and single shared links get this automatically. Local playlists also offer saved recommendations with previews and
 actions to add a song to the current or another playlist.
 
 | Edit local playlists | Browse your music library | Discover related songs |

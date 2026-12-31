@@ -130,7 +130,8 @@ public final class NowPlayingActivity extends AppCompatActivity {
             });
             menu.getMenu().add(0, R.string.add_to_queue, 0, R.string.add_to_queue);
             menu.getMenu().add(0, R.string.add_to_playlist, 1, R.string.add_to_playlist);
-            menu.getMenu().add(0, R.string.delete, 2, R.string.delete);
+            menu.getMenu().add(0, R.string.fill_details, 2, R.string.fill_details);
+            menu.getMenu().add(0, R.string.delete, 3, R.string.delete);
             menu.setOnMenuItemClickListener(item -> {
                 if (currentLibraryTrack()) {
                     var track = player.getCurrentMediaItem();
@@ -138,6 +139,9 @@ public final class NowPlayingActivity extends AppCompatActivity {
                         CharSequence title = track.mediaMetadata.title;
                         AudioFileActions.request(this, files, LocalAudioMenu.Action.DELETE,
                                 PlaybackConnection.path(track), title == null ? "" : title.toString(),
+                                PlaybackConnection.root(track));
+                    } else if (item.getItemId() == R.string.fill_details) {
+                        files.performFileAction(PlaybackConnection.path(track), LocalAudioMenu.Action.FILL_DETAILS,
                                 PlaybackConnection.root(track));
                     } else if (item.getItemId() == R.string.add_to_queue) {
                         var metadata = track.mediaMetadata;

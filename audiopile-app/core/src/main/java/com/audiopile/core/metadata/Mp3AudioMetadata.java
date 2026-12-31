@@ -21,8 +21,9 @@ import java.util.Map;
  */
 public final class Mp3AudioMetadata {
     /** The attribution found in an MP3's ID3 tag; missing values are empty strings. */
-    public record Tags(String title, String artist, String album, String trackId, String youtubeUrl) {}
-    private static final Tags EMPTY = new Tags("", "", "", "", "");
+    public record Tags(String title, String artist, String album, String trackId, String youtubeUrl,
+            String albumArtist, String genre) {}
+    private static final Tags EMPTY = new Tags("", "", "", "", "", "", "");
     /** Upper bound on the tag size loaded into memory when handling cover art (32 MiB). */
     private static final int MAX_COVER_ART_TAG_BYTES = 32 * 1024 * 1024;
     /** A parsed ID3 tag for cover art work: its 10-byte header, the tag body, where the frames end and padding
@@ -68,7 +69,7 @@ public final class Mp3AudioMetadata {
         }
     }
 
-    /** Reads only the bounded text frames (TIT2, TPE1, TALB, TXXX up to 1 MiB) from an ID3v2.3 or v2.4 tag; a file
+    /** Reads only the bounded text frames (TIT2, TPE1, TALB, TPE2 album artist, TCON genre, TXXX up to 1 MiB) from an ID3v2.3 or v2.4 tag; a file
      * without such a tag yields empty Tags. It skips the optional extended header (v2.4 sizes include their own
      * 4 bytes, v2.3 do not), then walks 10-byte frame headers (name, size, flags) until padding or the tag end,
      * validating every size against the remaining tag bytes. Cover art and other frames are streamed past unread.
@@ -110,7 +111,8 @@ public final class Mp3AudioMetadata {
                 throw new IOException("Invalid ID3 frame length.");
             }
             if (size <= 1048576 && (name.equals("TIT2") || name.equals("TPE1")
-                    || name.equals("TALB") || name.equals("TXXX"))) {
+                    || name.equals("TALB") || name.equals("TPE2") || name.equals("TCON")
+                    || name.equals("TXXX"))) {
                 byte[] data = new byte[size];
                 input.readFully(data);
                 decodeFrame(values, name, data);
@@ -121,7 +123,8 @@ public final class Mp3AudioMetadata {
         }
         return new Tags(values.getOrDefault("TIT2", ""), values.getOrDefault("TPE1", ""),
                 values.getOrDefault("TALB", ""), values.getOrDefault("song_id", ""),
-                values.getOrDefault("youtube_url", ""));
+                values.getOrDefault("youtube_url", ""), values.getOrDefault("TPE2", ""),
+                values.getOrDefault("TCON", ""));
     }
 
     /** Returns the embedded APIC picture bytes of an ID3v2.3/v2.4 tag, or an empty array if there is none.
@@ -132,24 +135,75 @@ public final class Mp3AudioMetadata {
         return coverArtTag(source).picture();
     }
 
-    /** Adds a JPEG front-cover APIC frame to a staging copy when the file has no picture yet (does nothing if it
-     * already has one or no cover art is given). The new frame is appended after the existing frames and uses up
-     * existing padding if it fits, otherwise the tag grows; the header size is rewritten, then the tag and the
-     * untouched audio bytes are written to a temporary file, synced and moved over the original.
+    /** Adds the album (TALB), album artist (TPE2), genre (TCON) and JPEG front cover (APIC) a staging copy does not
+     * have yet; returns false when there is nothing to add. New frames are appended after the existing frames, minus
+     * the blank ones they replace, and use up existing padding if they fit, otherwise the tag grows; the header size is
+     * rewritten, then the tag and the untouched audio bytes are written to a temporary file, synced and moved over
+     * the original.
      */
-    public static void addMissingCoverArt(File file, byte[] coverArt) throws IOException {
+    static boolean fillMissing(File file, AudioDetails details, byte[] coverArt) throws IOException {
         CoverArtTag tag;
         try (InputStream input = new FileInputStream(file)) { tag = coverArtTag(input); }
-        if (tag.picture().length > 0 || coverArt == null || coverArt.length == 0) return;
+        Map<String, String> texts = new LinkedHashMap<>();
+        texts.put("TALB", details.album());
+        texts.put("TPE2", details.albumArtist());
+        texts.put("TCON", details.genre());
+        texts.values().removeIf(String::isEmpty);
+        byte[] kept = withoutBlankFrames(tag, texts);
+        ByteArrayOutputStream added = new ByteArrayOutputStream();
+        for (var text : texts.entrySet()) {
+            ByteArrayOutputStream payload = new ByteArrayOutputStream();
+            payload.write(1);
+            payload.write(text.getValue().getBytes(StandardCharsets.UTF_16));
+            frame(added, text.getKey(), payload.toByteArray(), tag.header()[3]);
+        }
+        if (coverArt != null && tag.picture().length == 0) {
+            frame(added, "APIC", coverFrame(coverArt), tag.header()[3]);
+        }
+        if (added.size() == 0) return false;
+        replaceTag(file, tag, kept, added.toByteArray());
+        return true;
+    }
+
+    /**
+     * Returns the tag's frames without the blank text frames that {@code texts} will replace. A frame that has a value,
+     * or whose format flags keep it from being read, stays, and its entry is removed from {@code texts}.
+     */
+    private static byte[] withoutBlankFrames(CoverArtTag tag, Map<String, String> texts) throws IOException {
+        byte[] body = tag.body();
+        Map<String, byte[]> blank = new LinkedHashMap<>();
+        ByteArrayOutputStream frames = new ByteArrayOutputStream();
+        java.util.List<Map.Entry<String, byte[]>> all = new java.util.ArrayList<>();
+        for (int position = 0; position < tag.framesEnd();) {
+            String name = new String(body, position, 4, StandardCharsets.ISO_8859_1);
+            int bytes = tag.header()[3] == 4 ? unsynchsafe(body, position + 4) : integer(body, position + 4);
+            byte[] frame = java.util.Arrays.copyOfRange(body, position, position + 10 + bytes);
+            all.add(Map.entry(name, frame));
+            if (texts.containsKey(name)) {
+                Map<String, String> values = new LinkedHashMap<>();
+                decodeFrame(values, name, java.util.Arrays.copyOfRange(frame, 10, frame.length));
+                if (frame[9] != 0 || !values.getOrDefault(name, "").isBlank()) texts.remove(name);
+            }
+            position += 10 + bytes;
+        }
+        for (var frame : all) if (!texts.containsKey(frame.getKey())) frames.write(frame.getValue());
+        return frames.toByteArray();
+    }
+
+    /** Builds the payload of an APIC front-cover frame for a JPEG. */
+    private static byte[] coverFrame(byte[] coverArt) throws IOException {
         ByteArrayOutputStream picture = new ByteArrayOutputStream();
         picture.write(0); // text encoding 0 = ISO-8859-1 for the MIME type and description
         picture.write("image/jpeg".getBytes(StandardCharsets.ISO_8859_1));
         picture.write(new byte[]{0, 3, 0}); // MIME terminator, picture type 3 (front cover), empty description terminator
         picture.write(coverArt);
-        ByteArrayOutputStream added = new ByteArrayOutputStream();
-        frame(added, "APIC", picture.toByteArray(), tag.header()[3]);
-        int size = Math.max(tag.body().length, tag.framesEnd() + added.size());
-        if (size > MAX_COVER_ART_TAG_BYTES) throw new IOException("The ID3 cover art tag is too large.");
+        return picture.toByteArray();
+    }
+
+    /** Writes a tag made of the kept and added frames, then the untouched audio, and moves the result over the file. */
+    private static void replaceTag(File file, CoverArtTag tag, byte[] kept, byte[] added) throws IOException {
+        int size = Math.max(tag.body().length, kept.length + added.length);
+        if (size > MAX_COVER_ART_TAG_BYTES) throw new AudioMetadata.InvalidAudioException("The ID3 cover art tag is too large.");
         byte[] header = tag.header().clone();
         System.arraycopy(synchsafe(size), 0, header, 6, 4);
         File temporary = File.createTempFile("mp3-cover-art-", ".mp3", file.getParentFile());
@@ -158,9 +212,9 @@ public final class Mp3AudioMetadata {
                  FileOutputStream output = new FileOutputStream(temporary)) {
                 skip(input, tag.originalBytes());
                 output.write(header);
-                output.write(tag.body(), 0, tag.framesEnd());
-                added.writeTo(output);
-                output.write(new byte[size - tag.framesEnd() - added.size()]); // zero padding up to the declared tag size
+                output.write(kept);
+                output.write(added);
+                output.write(new byte[size - kept.length - added.length]); // zero padding up to the declared tag size
                 byte[] buffer = new byte[32768];
                 int count;
                 while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
@@ -187,10 +241,10 @@ public final class Mp3AudioMetadata {
                     new byte[0], 0, new byte[0], 0);
         }
         if (length != 10 || (header[3] != 3 && header[3] != 4) || (header[5] & 0xdf) != 0) {
-            throw new IOException("The ID3 layout cannot be safely enriched.");
+            throw new AudioMetadata.InvalidAudioException("The ID3 layout cannot be safely enriched.");
         }
         int size = unsynchsafe(header, 6);
-        if (size > MAX_COVER_ART_TAG_BYTES) throw new IOException("The ID3 cover art tag is too large.");
+        if (size > MAX_COVER_ART_TAG_BYTES) throw new AudioMetadata.InvalidAudioException("The ID3 cover art tag is too large.");
         byte[] body = new byte[size];
         new DataInputStream(source).readFully(body);
         int position = 0;
@@ -199,18 +253,18 @@ public final class Mp3AudioMetadata {
             String name = new String(body, position, 4, StandardCharsets.ISO_8859_1);
             int bytes = header[3] == 4 ? unsynchsafe(body, position + 4) : integer(body, position + 4);
             if (!name.matches("[A-Z0-9]{4}") || bytes < 0 || bytes > body.length - position - 10) {
-                throw new IOException("Invalid ID3 cover art frame length.");
+                throw new AudioMetadata.InvalidAudioException("Invalid ID3 cover art frame length.");
             }
             if (name.equals("APIC")) {
                 if (body[position + 8] != 0 || body[position + 9] != 0) {
-                    throw new IOException("The existing ID3 picture uses unsupported frame flags.");
+                    throw new AudioMetadata.InvalidAudioException("The existing ID3 picture uses unsupported frame flags.");
                 }
                 picture = picture(body, position + 10, position + 10 + bytes);
             }
             position += 10 + bytes;
         }
         for (int index = position; index < body.length; index++) {
-            if (body[index] != 0) throw new IOException("Invalid ID3 cover art padding.");
+            if (body[index] != 0) throw new AudioMetadata.InvalidAudioException("Invalid ID3 cover art padding.");
         }
         return new CoverArtTag(header, body, position, picture, 10 + size);
     }

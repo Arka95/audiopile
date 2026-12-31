@@ -99,6 +99,13 @@ public final class YouTubeAudioDownloaderFactory implements IAudioDownloaderFact
         }
     }
 
+    /** Read one video's Track data with a short-lived child, stopping and closing like {@link #readPlaylist}. */
+    public ProviderTrack readAudio(String url, ICancellation cancellation) throws Exception {
+        try (YouTubeAudioDownloader child = child(() -> { stop.check(); cancellation.check(); }, ignored -> {})) {
+            return child.readAudio(url);
+        }
+    }
+
     /** Flag the factory cancelled and cancel every live child; only this job's connections and threads are affected. */
     @Override public void cancel() {
         cancelled.set(true);

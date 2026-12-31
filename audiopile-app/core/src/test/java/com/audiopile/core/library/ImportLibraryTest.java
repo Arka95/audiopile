@@ -5,6 +5,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import com.audiopile.core.importing.ImportMetrics;
+import com.audiopile.core.interfaces.IAudioEdit;
 import com.audiopile.core.interfaces.ICancellation;
 import com.audiopile.core.interfaces.ILibraryRoot;
 import com.audiopile.core.interfaces.ITextFiles;
@@ -60,7 +61,7 @@ public class ImportLibraryTest {
         @Override public String copyAudio(File source) { throw new UnsupportedOperationException(); }
         @Override public InputStream openAudio(String audioPath) { throw new UnsupportedOperationException(); }
         @Override public List<String> audioPaths() { return List.of(); }
-        @Override public void addMissingCoverArt(String audioPath, byte[] coverArt, ICancellation cancellation) {
+        @Override public boolean rewriteAudio(String audioPath, IAudioEdit edit, ICancellation cancellation) {
             throw new UnsupportedOperationException();
         }
         @Override public String existingPlaylist(String documentId, String filename) { return ""; }

@@ -24,7 +24,7 @@ public final class SqlImportStaging implements IImportStaging {
     /** Saved database name (a file name for hosts that keep one file per database). */
     public static final String DATABASE_NAME = "import-staging.sqlite";
 
-    private static final int SCHEMA_VERSION = 1;
+    private static final int SCHEMA_VERSION = 2;
     private static final List<String> TABLES = List.of("staged_track", "staged_playlist", "staged_job");
 
     private final ISqlDatabase database;
@@ -59,7 +59,8 @@ public final class SqlImportStaging implements IImportStaging {
                     + "position INTEGER NOT NULL, identity TEXT NOT NULL, track_id TEXT NOT NULL, title TEXT NOT NULL, "
                     + "artist TEXT NOT NULL, album TEXT NOT NULL, track_position INTEGER NOT NULL, "
                     + "duration_seconds INTEGER NOT NULL, track_url TEXT NOT NULL, cover_art_url TEXT NOT NULL, "
-                    + "playlist_cover_art_url TEXT NOT NULL, PRIMARY KEY (job_id, playlist_ordinal, position), "
+                    + "playlist_cover_art_url TEXT NOT NULL, album_artist TEXT NOT NULL, genre TEXT NOT NULL, "
+                    + "PRIMARY KEY (job_id, playlist_ordinal, position), "
                     + "FOREIGN KEY (job_id, playlist_ordinal) REFERENCES staged_playlist(job_id, ordinal))");
             database.update("CREATE INDEX staged_track_identity ON staged_track(job_id, identity)");
             database.update("PRAGMA user_version=" + SCHEMA_VERSION);
@@ -90,11 +91,13 @@ public final class SqlImportStaging implements IImportStaging {
             for (ProviderTrack track : playlist.tracks()) {
                 database.update("INSERT INTO staged_track (job_id, playlist_ordinal, position, identity, track_id, "
                                 + "title, artist, album, track_position, duration_seconds, track_url, cover_art_url, "
-                                + "playlist_cover_art_url) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                + "playlist_cover_art_url, album_artist, genre) "
+                                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         jobId, Integer.toString(ordinal), Integer.toString(position++), track.identity(),
                         track.trackId(), track.title(), track.artist(), track.album(),
                         Integer.toString(track.position()), Long.toString(track.durationSeconds()),
-                        track.trackUrl(), track.coverArtUrl(), track.playlistCoverArtUrl());
+                        track.trackUrl(), track.coverArtUrl(), track.playlistCoverArtUrl(),
+                        track.albumArtist(), track.genre());
             }
             return null;
         });
@@ -134,12 +137,13 @@ public final class SqlImportStaging implements IImportStaging {
         Map<String, String> row = rows.get(0);
         List<ProviderTrack> tracks = new ArrayList<>();
         for (Map<String, String> track : database.query("SELECT track_id, title, artist, album, track_position, "
-                + "duration_seconds, track_url, cover_art_url, playlist_cover_art_url FROM staged_track "
+                + "duration_seconds, track_url, cover_art_url, playlist_cover_art_url, album_artist, genre FROM staged_track "
                 + "WHERE job_id=? AND playlist_ordinal=? ORDER BY position", jobId, Integer.toString(ordinal))) {
             tracks.add(new ProviderTrack(track.get("track_id"), track.get("title"), track.get("artist"),
                     track.get("album"), Integer.parseInt(track.get("track_position")),
                     Long.parseLong(track.get("duration_seconds")), track.get("track_url"),
-                    track.get("cover_art_url"), track.get("playlist_cover_art_url")));
+                    track.get("cover_art_url"), track.get("playlist_cover_art_url"),
+                    track.get("album_artist"), track.get("genre")));
         }
         return new ProviderPlaylist(new PlaylistLink(row.get("url")), row.get("name"), tracks,
                 "1".equals(row.get("count_verified")), Integer.parseInt(row.get("expected_count")),

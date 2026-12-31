@@ -78,13 +78,13 @@ public record StoredTrack(
     }
 
     /**
-     * Returns a copy whose track has the source's cover art references, keeping the audio and recovery
-     * checkpoint untouched. A blank reference in {@code source} keeps the one already known for this occurrence.
+     * Returns a copy whose track has the source's cover art references, album artist and genre, keeping the audio
+     * and recovery checkpoint untouched. A blank value in {@code source} keeps the one already known here.
      */
-    public StoredTrack withCoverArt(ProviderTrack source) {
-        ProviderTrack updated = track.withCoverArt(
-                source.coverArtUrl().isBlank() ? track.coverArtUrl() : source.coverArtUrl(),
-                source.playlistCoverArtUrl().isBlank() ? track.playlistCoverArtUrl() : source.playlistCoverArtUrl());
+    public StoredTrack withProviderDetails(ProviderTrack source) {
+        ProviderTrack known = source.withMissingFrom(track);
+        ProviderTrack updated = track.withCoverArt(known.coverArtUrl(), known.playlistCoverArtUrl())
+                .withDetails(track.album(), known.albumArtist(), known.genre());
         return new StoredTrack(key, playlistUrl, updated, youtubeUrl, localPath, status, errorCode,
                 returnCode, attemptRunId, attempts, published, sourceProfile);
     }
