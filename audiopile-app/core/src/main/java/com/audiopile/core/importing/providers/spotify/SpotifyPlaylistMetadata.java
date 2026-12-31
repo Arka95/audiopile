@@ -34,9 +34,7 @@ public final class SpotifyPlaylistMetadata {
     public static ProviderPlaylist parse(String url, String html) throws ImportFailure {
         String normalized = SpotifyLinks.canonical(url);
         try {
-            JSONObject state = new JSONObject(new String(Base64.getDecoder().decode(
-                    script(html, "initialState").strip()), StandardCharsets.UTF_8));
-            JSONObject entities = state.getJSONObject("entities").getJSONObject("items");
+            JSONObject entities = pageEntities(html);
             // Entities are keyed by Spotify URI; the requested playlist must be present and self-identify.
             JSONObject playlist = entities.optJSONObject(SpotifyLinks.playlistUri(normalized));
             if (playlist == null) {
@@ -63,6 +61,39 @@ public final class SpotifyPlaylistMetadata {
         } catch (JSONException | IllegalArgumentException exception) {
             throw ImportFailure.sourceFormatChanged("The public Spotify playlist data could not be parsed.");
         }
+    }
+
+    /**
+     * Reads the Track shown on a public {@code /track/<id>} page from the same Base64 page state as a playlist. The
+     * page must contain the requested Track, otherwise it is SOURCE_UNAVAILABLE; missing fields are SOURCE_FORMAT_CHANGED.
+     */
+    static ProviderTrack parseAudio(String url, String html) throws ImportFailure {
+        String uri = SpotifyLinks.audioUri(url);
+        try {
+            JSONObject track = pageEntities(html).optJSONObject(uri);
+            if (track == null || !uri.equals(track.optString("uri"))) {
+                throw ImportFailure.sourceUnavailable("The Spotify audio data is unavailable.");
+            }
+            JSONArray artists = new JSONArray(track.getJSONObject("firstArtist").getJSONArray("items").toString());
+            JSONObject others = track.optJSONObject("otherArtists");
+            JSONArray more = others == null ? null : others.optJSONArray("items");
+            for (int index = 0; more != null && index < more.length(); index++) artists.put(more.getJSONObject(index));
+            JSONObject duration = track.optJSONObject("duration");
+            JSONObject album = track.optJSONObject("albumOfTrack");
+            return adapt(uri, track.getString("name"), artists(artists, true),
+                    album == null ? "" : album.optString("name"), 1,
+                    duration == null ? -1 : seconds(duration.optLong("totalMilliseconds", -1)))
+                    .withCoverArt(album == null ? "" : coverArt(album), "");
+        } catch (JSONException | IllegalArgumentException exception) {
+            throw ImportFailure.sourceFormatChanged("The public Spotify audio data could not be parsed.");
+        }
+    }
+
+    /** Decodes the page's Base64 {@code initialState} and returns its entities, keyed by Spotify URI. */
+    private static JSONObject pageEntities(String html) throws ImportFailure, JSONException {
+        return new JSONObject(new String(Base64.getDecoder().decode(
+                script(html, "initialState").strip()), StandardCharsets.UTF_8))
+                .getJSONObject("entities").getJSONObject("items");
     }
 
     /** Expand a public preview using the same playlist's embed data, retaining richer tags.

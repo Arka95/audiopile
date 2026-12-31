@@ -28,7 +28,7 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 
 1. Open **Settings > Library location**, tap **Choose**, and select
    or create `Internal storage/Audiopile`.
-2. Open **Downloads**, tap **+**, and paste a public playlist link. You can also
+2. Open **Downloads**, tap **+**, and paste a public playlist or audio link. You can also
    share a link to Audiopile from a supported music app.
 3. Follow the import in **Downloads**. Open **Playlists** to browse the result;
    tap a local song to play it in Audiopile. The mini-player stays above bottom
@@ -82,7 +82,7 @@ Source page changes and Android background restrictions can also affect imports.
 flowchart TB
     subgraph MAIN[" "]
         direction LR
-        Link["Shared or pasted<br/>playlist link"]:::ext --> Jobs["WorkManager<br/>import job"]:::msg
+        Link["Shared or pasted<br/>playlist or audio link"]:::ext --> Jobs["WorkManager<br/>import job"]:::msg
         Jobs --> Flow["Import workflow"]:::svc
         Flow --> Providers["Playlist adapters"]:::svc
         Providers --> Sources["Public playlist<br/>providers"]:::ext

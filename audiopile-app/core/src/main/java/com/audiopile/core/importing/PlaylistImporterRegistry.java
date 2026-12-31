@@ -2,9 +2,12 @@ package com.audiopile.core.importing;
 
 import com.audiopile.core.interfaces.ICancellation;
 
+import com.audiopile.core.model.LinkType;
 import com.audiopile.core.model.PlaylistLink;
 import com.audiopile.core.model.Provider;
 import com.audiopile.core.model.ProviderPlaylist;
+import com.audiopile.core.model.ProviderTrack;
+import com.audiopile.core.model.SharedLink;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.LinkedHashSet;
@@ -37,20 +40,34 @@ public final class PlaylistImporterRegistry implements IPlaylistImporter {
         return importer(playlist.type()).canonical(playlist);
     }
 
+    @Override public SharedLink classify(String url) {
+        return importer(Provider.detect(url)).classify(url);
+    }
+
+    @Override public ProviderTrack importAudio(SharedLink audio, ICancellation cancellation) throws Exception {
+        return importer(audio.provider()).importAudio(audio, cancellation);
+    }
+
+    /** Returns only the playlists among the links that {@link #sharedLinks} finds, in the same order. */
+    public List<PlaylistLink> fromText(Iterable<? extends CharSequence> texts) {
+        return sharedLinks(texts).stream().filter(link -> link.type() == LinkType.PLAYLIST)
+                .map(SharedLink::playlist).toList();
+    }
+
     /**
-     * Parse and normalize supported playlists in encounter order without performing extraction.
+     * Parse and normalize supported playlist and audio links in encounter order without performing extraction.
      * Finds each https URL in the texts, trims trailing punctuation, canonicalizes it through its
      * provider's importer, drops duplicates and silently skips links that are unrelated or whose
      * provider has no registered importer.
      */
-    public List<PlaylistLink> fromText(Iterable<? extends CharSequence> texts) {
-        Set<PlaylistLink> result = new LinkedHashSet<>();
+    public List<SharedLink> sharedLinks(Iterable<? extends CharSequence> texts) {
+        Set<SharedLink> result = new LinkedHashSet<>();
         for (CharSequence text : texts) {
             if (text == null) continue;
             Matcher urls = URL.matcher(text);
             while (urls.find()) {
                 try {
-                    result.add(canonical(new PlaylistLink(urls.group().replaceAll("[).,;!]+$", ""))));
+                    result.add(classify(urls.group().replaceAll("[).,;!]+$", "")));
                 } catch (IllegalArgumentException ignored) {
                     // Explanatory share text can contain unrelated or unsupported links.
                 }

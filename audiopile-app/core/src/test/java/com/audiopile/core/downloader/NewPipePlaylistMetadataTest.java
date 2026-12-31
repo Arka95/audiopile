@@ -32,6 +32,7 @@ public class NewPipePlaylistMetadataTest {
         assertNotEquals(first.identity(), result.tracks().get(1).identity());
         assertEquals(first.identity(), result.tracks().get(2).identity());
         assertEquals("https://www.youtube.com/watch?v=Abcdefghijk", result.tracks().get(1).trackUrl());
+        assertEquals("https://i.ytimg.com/vi/abcdefghijk/mqdefault.jpg", first.coverArtUrl());
         assertEquals("Song", first.title());
         assertEquals("Artist", first.artist());
         assertEquals("", first.album());
@@ -68,6 +69,13 @@ public class NewPipePlaylistMetadataTest {
 
     public static ProviderPlaylist page(PlaylistLink playlist, int count, StreamInfoItem... entries) throws ImportFailure {
         return NewPipePlaylistMetadata.adapt(playlist, "Test playlist", count, Arrays.asList(entries), true);
+    }
+
+    /** YouTube's automatic artist channels end in " - Topic", which is no part of the artist's name. */
+    @Test public void artistLeavesOutTheTopicEndingOfAutomaticChannels() {
+        assertEquals("Breaking Benjamin",
+                NewPipePlaylistMetadata.track(FIRST, "Water", "Breaking Benjamin - Topic", 1, 253).artist());
+        assertEquals("Hot Topic", NewPipePlaylistMetadata.track(FIRST, "Song", "Hot Topic", 1, 253).artist());
     }
 
     public static StreamInfoItem video(String id) {

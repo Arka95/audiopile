@@ -14,7 +14,7 @@ import org.schabi.newpipe.extractor.stream.StreamInfoItem;
 /**
  * Converts NewPipe playlist occurrences to stable Audiopile Track metadata without media execution.
  * Responsible for filtering private, deleted and non-video entries, canonicalizing video URLs, validating the
- * reported count, and choosing a thumbnail to use as CoverArt when no album picture exists.
+ * reported count, and choosing the thumbnails used as CoverArt.
  */
 final class NewPipePlaylistMetadata {
     /** Static-only utility; never instantiated. */
@@ -36,10 +36,8 @@ final class NewPipePlaylistMetadata {
                 continue;
             }
             try {
-                String url = YouTubeLinks.canonicalVideo(item.getUrl());
-                String id = url.substring(url.lastIndexOf('=') + 1);
-                tracks.add(new ProviderTrack(YouTubeLinks.trackId(id), item.getName(), item.getUploaderName(), "",
-                        index + 1, item.getDuration(), url, thumbnail(item.getThumbnails()), ""));
+                tracks.add(track(item.getUrl(), item.getName(), item.getUploaderName(),
+                        index + 1, item.getDuration()));
             } catch (IllegalArgumentException unavailable) {
                 // Unsupported/non-video entries never reach the shared download action.
             }
@@ -51,7 +49,20 @@ final class NewPipePlaylistMetadata {
         return new ProviderPlaylist(source, title, tracks, allPages && count >= 0 && count == tracks.size(), (int) count);
     }
 
-    /** Choose a mobile-sized native video thumbnail when no album cover art is exposed.
+    /** Build one Track with its video ID and canonical URL; a URL that is not one video raises IllegalArgumentException. */
+    static ProviderTrack track(String videoUrl, String title, String uploader, int position, long duration) {
+        String url = YouTubeLinks.canonicalVideo(videoUrl);
+        String id = url.substring(url.lastIndexOf('=') + 1);
+        return new ProviderTrack(YouTubeLinks.trackId(id), title, artist(uploader), "", position, duration, url,
+                YouTubeLinks.coverArt(id), "");
+    }
+
+    /** Return the channel name as the artist, without the " - Topic" ending of YouTube's automatic artist channels. */
+    private static String artist(String uploader) {
+        return uploader == null ? "" : uploader.replaceFirst("\\s+- Topic$", "");
+    }
+
+    /** Choose a mobile-sized playlist thumbnail.
      * Prefer the smallest source meeting the output width, with larger-than-source upscaling last.
      */
     static String thumbnail(List<Image> images) {

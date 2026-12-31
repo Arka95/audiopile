@@ -5,6 +5,7 @@ import com.audiopile.core.model.AudioFormat;
 import com.audiopile.core.model.ProviderTrack;
 import java.io.EOFException;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Locale;
@@ -19,13 +20,20 @@ public final class AudioMetadata {
     public static final class InvalidAudioException extends IOException {
         public InvalidAudioException(String message) { super(message); }
     }
-    /** The attribution stored in an Audio file: title, artist, album, the provider Track id and the source URL; missing values are empty strings. */
-    public record Tags(String title, String artist, String album, String trackId, String youtubeUrl) {
-        /** Builds Tags from a map keyed by the portable upper-case tag names (TITLE, ARTIST, ALBUM, SONG_ID, YOUTUBE_URL), defaulting absent keys to "". */
+    /** The attribution stored in an Audio file: title, artist, album, the provider Track id, the source URL, album artist and genre; missing values are empty strings. */
+    public record Tags(String title, String artist, String album, String trackId, String youtubeUrl,
+            String albumArtist, String genre) {
+        /** Creates Tags without an album artist or genre. */
+        public Tags(String title, String artist, String album, String trackId, String youtubeUrl) {
+            this(title, artist, album, trackId, youtubeUrl, "", "");
+        }
+
+        /** Builds Tags from a map keyed by the portable upper-case tag names (TITLE, ARTIST, ALBUM, SONG_ID, YOUTUBE_URL, ALBUM_ARTIST, GENRE), defaulting absent keys to "". */
         static Tags from(Map<String, String> values) {
             return new Tags(values.getOrDefault("TITLE", ""), values.getOrDefault("ARTIST", ""),
                     values.getOrDefault("ALBUM", ""), values.getOrDefault("SONG_ID", ""),
-                    values.getOrDefault("YOUTUBE_URL", ""));
+                    values.getOrDefault("YOUTUBE_URL", ""), values.getOrDefault("ALBUM_ARTIST", ""),
+                    values.getOrDefault("GENRE", ""));
         }
     }
 
@@ -43,7 +51,8 @@ public final class AudioMetadata {
      * file extension via {@link AudioFormat}. WebM retains text tags only because its standard excludes cover art attachments.
      */
     public static void write(File file, ProviderTrack track, String url, byte[] coverArt) throws IOException {
-        Tags tags = new Tags(track.title(), track.artist(), track.album(), track.trackId(), url);
+        Tags tags = new Tags(track.title(), track.artist(), track.album(), track.trackId(), url,
+                track.albumArtist(), track.genre());
         switch (AudioFormat.fromFilename(file.getName())) {
             case M4A -> Mp4AudioMetadata.write(file, tags, coverArt);
             case WEBM -> WebmAudioMetadata.write(file, tags);
@@ -66,14 +75,38 @@ public final class AudioMetadata {
         return lower.endsWith(".m4a") || lower.endsWith(".mp3");
     }
 
+    /** True for extensions whose missing tags can be filled here (.m4a, .mp3 and .webm, case-insensitive). */
+    public static boolean supportsDetails(String path) {
+        return supportsCoverArt(path) || path.toLowerCase(Locale.ROOT).endsWith(".webm");
+    }
+
     /** Fill missing cover art on a private staging copy without rewriting the existing text tags.
-     * Existing embedded cover art and all encoded media bytes are preserved.
+     * Existing embedded cover art and all encoded media bytes are preserved. Returns whether the file changed.
      */
-    public static void addMissingCoverArt(File file, byte[] coverArt) throws IOException {
+    public static boolean addMissingCoverArt(File file, byte[] coverArt) throws IOException {
+        if (!supportsCoverArt(file.getName())) {
+            throw new IOException("The audio format does not support cover art enrichment.");
+        }
+        return fillMissing(file, AudioDetails.NONE, coverArt);
+    }
+
+    /**
+     * Adds the given details and cover art to a private staging copy where its own tags are blank, dispatching on the
+     * file extension. Existing values, all other tags and the encoded sound are preserved; a WebM file ignores the
+     * cover art because the format cannot hold one. {@code coverArt} is a JPEG and may be null.
+     *
+     * @return whether the file changed
+     * @throws InvalidAudioException if the file's layout cannot be changed safely
+     */
+    public static boolean fillMissing(File file, AudioDetails details, byte[] coverArt) throws IOException {
         String lower = file.getName().toLowerCase(Locale.ROOT);
-        if (lower.endsWith(".mp3")) Mp3AudioMetadata.addMissingCoverArt(file, coverArt);
-        else if (lower.endsWith(".m4a")) Mp4AudioMetadata.write(file, null, coverArt);
-        else throw new IOException("The audio format does not support cover art enrichment.");
+        if (!supportsDetails(lower)) throw new InvalidAudioException("The audio format cannot be enriched.");
+        AudioDetails missing;
+        try (InputStream input = new FileInputStream(file)) { missing = details.missingFrom(read(input, lower)); }
+        byte[] picture = coverArt != null && coverArt.length > 0 ? coverArt : null;
+        if (lower.endsWith(".mp3")) return Mp3AudioMetadata.fillMissing(file, missing, picture);
+        if (lower.endsWith(".m4a")) return Mp4AudioMetadata.fillMissing(file, missing, picture);
+        return WebmAudioMetadata.fillMissing(file, missing);
     }
 
     /** Select a bounded container reader by extension, keeping legacy ID3 attribution discoverable.
@@ -85,7 +118,8 @@ public final class AudioMetadata {
         if (lower.endsWith(".webm")) return WebmAudioMetadata.read(input);
         if (lower.endsWith(".mp3")) {
             Mp3AudioMetadata.Tags tags = Mp3AudioMetadata.read(input);
-            return new Tags(tags.title(), tags.artist(), tags.album(), tags.trackId(), tags.youtubeUrl());
+            return new Tags(tags.title(), tags.artist(), tags.album(), tags.trackId(), tags.youtubeUrl(),
+                    tags.albumArtist(), tags.genre());
         }
         return EMPTY;
     }

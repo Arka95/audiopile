@@ -83,7 +83,7 @@ public final class RecommendedAudio {
         ProviderTrack providerTrack = track(track);
         String identity = StableIds.hash(track.url() + "\n" + StableIds.metadataSignature(providerTrack)
                 + "\n" + settings.format().extension() + "\n" + settings.bitrateKbps()
-                + "\n" + settings.downloadCoverArt());
+                + "\n" + (settings.downloadCoverArt() ? providerTrack.coverArtUrl() : ""));
         stop.check();
         protect.accept(() -> temporary.hasOtherConsumers(identity));
         return temporary.acquire(identity, (directory, sharedProgress) -> {
@@ -105,10 +105,11 @@ public final class RecommendedAudio {
         }, progress, stop);
     }
 
-    /** Preserve the same provider identity and metadata contract used by permanent recommendation jobs. */
+    /** Build the Track used by previews and permanent recommendation jobs, with the video's thumbnail as its CoverArt. */
     public static ProviderTrack track(OnlineTrack track) {
         String url = YouTubeLinks.canonicalVideo(track.url());
-        return new ProviderTrack(YouTubeLinks.trackId(url.substring(url.length() - 11)),
-                track.title(), track.artist(), "", 0, track.durationSeconds(), url);
+        String id = url.substring(url.length() - 11);
+        return new ProviderTrack(YouTubeLinks.trackId(id), track.title(), track.artist(), "", 0,
+                track.durationSeconds(), url, YouTubeLinks.coverArt(id), "");
     }
 }

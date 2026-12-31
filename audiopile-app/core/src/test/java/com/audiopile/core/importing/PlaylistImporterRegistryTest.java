@@ -9,9 +9,11 @@ import com.audiopile.core.importing.providers.apple.AppleMusicPlaylistImporterTe
 import com.audiopile.core.importing.providers.spotify.SpotifyPlaylistImporter;
 import com.audiopile.core.importing.providers.youtube.YouTubePlaylistImporter;
 import com.audiopile.core.importing.providers.youtube.YouTubePlaylistImporterTest;
+import com.audiopile.core.model.LinkType;
 import com.audiopile.core.model.PlaylistLink;
 import com.audiopile.core.model.Provider;
 import com.audiopile.core.model.ProviderPlaylist;
+import com.audiopile.core.model.SharedLink;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.Test;
@@ -75,6 +77,49 @@ public class PlaylistImporterRegistryTest {
                 YouTubePlaylistImporterTest.MUSIC_URL, YouTubePlaylistImporterTest.URL));
         assertEquals(List.of(Provider.SPOTIFY, Provider.APPLE, Provider.YOUTUBE),
                 parsed.stream().map(PlaylistLink::type).toList());
+    }
+
+    @Test public void eachProviderDecidesWhetherALinkIsAPlaylistOrOneAudio() {
+        String spotify = "https://open.spotify.com/track/0ofHAoxe9vBkTCp2UQIavz";
+        String apple = "https://music.apple.com/us/song/1440857781";
+        String amazon = "https://music.amazon.in/tracks/B0FSRPD7RN";
+        String youtube = "https://www.youtube.com/watch?v=abcdefghijk";
+        assertAudio(spotify, spotify + "?si=share", "https://open.spotify.com/intl-de/track/0ofHAoxe9vBkTCp2UQIavz");
+        assertAudio(apple, "https://music.apple.com/us/album/some-album/1440857000?i=1440857781&uo=4",
+                "https://music.apple.com/US/song/some-title/1440857781", apple);
+        assertAudio(amazon, amazon + "?ref=share", "https://music.amazon.in/albums/B0ALBUM000?trackAsin=B0FSRPD7RN");
+        assertAudio(youtube, youtube, "https://youtu.be/abcdefghijk?si=share",
+                "https://music.youtube.com/watch?v=abcdefghijk&si=share",
+                youtube + "&list=RDabcdefghijk&start_radio=1", youtube + "&list=LL");
+        for (String playlist : List.of(youtube + "&list=PL5dCVHASbhlwRX3zJdl20Q5MHEpnfayEO",
+                youtube + "&list=RDCLAK5uy_kmPRjHDECIcuVwnKsx", "https://music.amazon.in/playlists/ONE")) {
+            assertEquals(playlist, List.of(LinkType.PLAYLIST),
+                    links(playlist).stream().map(SharedLink::type).toList());
+        }
+        for (String unsupported : List.of("https://music.amazon.in/albums/B0ALBUM000",
+                "https://music.apple.com/us/album/some-album/1440857000", "https://open.spotify.com/album/0ofHAoxe9vBkTCp2UQIavz",
+                "https://example.com/tracks/B0FSRPD7RN", youtube + "&list=ONE&list=TWO")) {
+            assertEquals(unsupported, List.of(), links(unsupported));
+        }
+    }
+
+    @Test public void aTextWithBothKindsKeepsTheirOrderAndSyncSeesOnlyThePlaylists() {
+        String text = "https://youtu.be/abcdefghijk and https://music.amazon.in/playlists/ONE, "
+                + "https://www.youtube.com/watch?v=abcdefghijk";
+        assertEquals(List.of(LinkType.AUDIO, LinkType.PLAYLIST), links(text).stream().map(SharedLink::type).toList());
+        assertEquals(List.of(new PlaylistLink("https://music.amazon.in/playlists/ONE")),
+                com.audiopile.core.PlaylistImportJob.linkRegistry().fromText(List.of(text)));
+    }
+
+    private static List<SharedLink> links(String text) {
+        return com.audiopile.core.PlaylistImportJob.linkRegistry().sharedLinks(List.of(text));
+    }
+
+    /** Checks that every given form of a link becomes the same canonical audio link. */
+    private static void assertAudio(String canonical, String... forms) {
+        for (String form : forms) {
+            assertEquals(form, List.of(new SharedLink(canonical, Provider.detect(canonical), LinkType.AUDIO)), links(form));
+        }
     }
 
     @Test public void mixedAmazonAndAppleSharesRouteAndExtract() throws Exception {

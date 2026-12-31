@@ -144,8 +144,8 @@ public final class PlaylistImportJob {
     }
 
     /**
-     * Builds a registry that only recognizes and normalizes playlist links in shared text; it holds no browser or
-     * downloader, so asking it to read a playlist fails. For UI validation before anything is queued.
+     * Builds a registry that only recognizes and normalizes playlist and audio links in shared text; it holds no browser
+     * or downloader, so asking it to read one fails. For UI validation before anything is queued.
      */
     public static PlaylistImporterRegistry linkRegistry() {
         IPlaylistImporter unavailable = (playlist, cancellation) -> {
@@ -171,6 +171,6 @@ public final class PlaylistImportJob {
                 new AmazonPlaylistImporter(host.browsers()),
                 new AppleMusicPlaylistImporter(new HttpPlaylistPageReader(AppleMusicLinks::redirect)),
                 new SpotifyPlaylistImporter(new HttpPlaylistPageReader(SpotifyLinks::redirect)),
-                new YouTubePlaylistImporter(downloaders::readPlaylist)));
+                new YouTubePlaylistImporter(downloaders::readPlaylist, downloaders::readAudio)));
     }
 }

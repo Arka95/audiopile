@@ -577,7 +577,7 @@ public class ImportWorkflowTest {
             StoredTrack updated = store.tracks(URL).get(0);
             assertEquals(1, report.reused());
             assertEquals(1, downloader.downloads);
-            assertEquals(previous.withCoverArt(refreshed), updated);
+            assertEquals(previous.withProviderDetails(refreshed), updated);
             assertEquals(List.of(refreshed), library.enrichments);
             assertEquals(List.of(previous.localPath()), library.enrichedPaths);
         }

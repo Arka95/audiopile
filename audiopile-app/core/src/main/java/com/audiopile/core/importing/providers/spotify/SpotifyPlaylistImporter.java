@@ -5,9 +5,11 @@ import com.audiopile.core.importing.DownloadRetryHandler;
 import com.audiopile.core.importing.ImportFailure;
 import com.audiopile.core.importing.IPlaylistPageReader;
 import com.audiopile.core.importing.ProviderPlaylistImporter;
+import com.audiopile.core.model.LinkType;
 import com.audiopile.core.model.PlaylistLink;
 import com.audiopile.core.model.Provider;
 import com.audiopile.core.model.ProviderPlaylist;
+import com.audiopile.core.model.ProviderTrack;
 import java.io.IOException;
 import java.util.Objects;
 /**
@@ -31,6 +33,19 @@ public final class SpotifyPlaylistImporter extends ProviderPlaylistImporter {
 
     @Override protected String canonicalUrl(String url) {
         return SpotifyLinks.canonical(url);
+    }
+
+    @Override protected LinkType linkType(String url) {
+        return SpotifyLinks.audio(url).isEmpty() ? LinkType.PLAYLIST : LinkType.AUDIO;
+    }
+
+    @Override protected String canonicalAudioUrl(String url) {
+        return SpotifyLinks.audio(url);
+    }
+
+    /** Reads the track's public page, which holds the same kind of data as a playlist page. */
+    @Override protected ProviderTrack extractAudio(String url, ICancellation cancellation) throws Exception {
+        return SpotifyPlaylistMetadata.parseAudio(url, pages.read(url, cancellation));
     }
 
     /** Read public metadata and expand it with a consistent same-playlist embed when available.

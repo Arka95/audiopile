@@ -10,7 +10,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 /** Reads and writes iTunes-style M4A (MP4) tags and cover art in the {@code moov/udta/meta/ilst} atom tree.
  * Writing never moves media: the updated movie atom is appended at the end of the file and the original is turned
@@ -23,13 +25,71 @@ final class Mp4AudioMetadata {
     private record Atom(String type, long size, int header) {}
     private Mp4AudioMetadata() {}
 
-    /** Appends a tagged copy of the movie atom and turns the original moov into equal-sized free space.
-     * First it scans top-level atoms, rewriting an open-ended (size 0) atom to an explicit size so the appended
-     * moov is not swallowed, and requires ftyp, a non-empty mdat and exactly one moov (fragmented files are rejected).
-     * Keeping every earlier byte position avoids corrupting stco/co64 chunk offsets. With null {@code tags} only
-     * cover art is added, and nothing changes if a picture already exists.
+    /** Turns the payload of a movie atom into its replacement, or returns null to leave the file alone. */
+    private interface IMovieEdit { byte[] apply(byte[] movie) throws IOException; }
+    /** Decides whether an existing ilst item is left out of the rewritten tags. */
+    private interface IItemFilter { boolean drops(Map.Entry<String, byte[]> item) throws IOException; }
+
+    /**
+     * Writes the tags, replacing the items this app owns. The album artist, genre and picture are replaced only when
+     * a new one is given.
      */
     static void write(File file, AudioMetadata.Tags tags, byte[] coverArt) throws IOException {
+        List<byte[]> added = new ArrayList<>();
+        added.add(box("\u00a9nam", data(tags.title()))); // (c)nam = title, (c)ART = artist, (c)alb = album
+        added.add(box("\u00a9ART", data(tags.artist())));
+        added.add(box("\u00a9alb", data(tags.album())));
+        added.add(custom("song_id", tags.trackId()));
+        added.add(custom("youtube_url", tags.youtubeUrl()));
+        if (!tags.albumArtist().isBlank()) added.add(box("aART", data(tags.albumArtist())));
+        if (!tags.genre().isBlank()) added.add(box("\u00a9gen", data(tags.genre())));
+        if (coverArt != null) added.add(cover(coverArt));
+        rewrite(file, movie -> updateMovie(movie, item -> owned(item) || switch (item.getKey().split(":", 2)[0]) {
+            case "aART" -> !tags.albumArtist().isBlank();
+            case "\u00a9gen", "gnre" -> !tags.genre().isBlank();
+            case "covr" -> coverArt != null;
+            default -> false;
+        }, added));
+    }
+
+    /**
+     * Adds the details and picture the file does not have yet, keeping every existing item that has a value. A genre
+     * stored as an ID3 number ({@code gnre}) counts as present. Returns false when nothing was added.
+     */
+    static boolean fillMissing(File file, AudioDetails details, byte[] coverArt) throws IOException {
+        return rewrite(file, movie -> {
+            Map<String, String> wanted = new LinkedHashMap<>();
+            wanted.put("\u00a9alb", details.album());
+            wanted.put("aART", details.albumArtist());
+            wanted.put("\u00a9gen", hasItem(movie, "gnre") ? "" : details.genre());
+            wanted.values().removeIf(String::isEmpty);
+            List<byte[]> added = new ArrayList<>();
+            for (var entry : wanted.entrySet()) added.add(box(entry.getKey(), data(entry.getValue())));
+            if (coverArt != null && embeddedCoverArt(movie).length == 0) added.add(cover(coverArt));
+            return added.isEmpty() ? null
+                    : updateMovie(movie, item -> wanted.containsKey(item.getKey().split(":", 2)[0]), added);
+        });
+    }
+
+    /** Whether any ilst in the movie payload holds an item of the given type. */
+    private static boolean hasItem(byte[] containers, String wanted) throws IOException {
+        for (var entry : children(containers).entrySet()) {
+            String type = entry.getKey().split(":", 2)[0];
+            if (type.equals(wanted)) return true;
+            if (type.equals("udta") || type.equals("ilst")) {
+                if (hasItem(payload(entry.getValue()), wanted)) return true;
+            } else if (type.equals("meta") && hasItem(metaChildren(payload(entry.getValue())), wanted)) return true;
+        }
+        return false;
+    }
+
+    /** Appends an edited copy of the movie atom and turns the original moov into equal-sized free space.
+     * First it scans top-level atoms, rewriting an open-ended (size 0) atom to an explicit size so the appended
+     * moov is not swallowed, and requires ftyp, a non-empty mdat and exactly one moov (fragmented files are rejected).
+     * Keeping every earlier byte position avoids corrupting stco/co64 chunk offsets. Returns false, without adding
+     * anything, when the edit returns null.
+     */
+    private static boolean rewrite(File file, IMovieEdit edit) throws IOException {
         try (RandomAccessFile audio = new RandomAccessFile(file, "rw")) {
             long position = 0;
             long moovPosition = -1;
@@ -63,21 +123,23 @@ final class Mp4AudioMetadata {
                 position += atom.size();
             }
             if (!brand || !media || moov == null) throw new AudioMetadata.InvalidAudioException("Incomplete M4A audio container.");
-            if (tags == null && embeddedCoverArt(moov).length > 0) return;
-            byte[] updated = box("moov", updateMovie(moov, tags, coverArt));
+            byte[] movie = edit.apply(moov);
+            if (movie == null) return false;
+            byte[] updated = box("moov", movie);
             audio.seek(audio.length());
             audio.write(updated); // new moov goes after all existing data
             audio.seek(moovPosition);
             audio.writeInt((int) moovSize);
             audio.writeBytes("free"); // keep the old atom's size, only change its type so players skip it
             audio.getFD().sync();
+            return true;
         } catch (EOFException truncated) {
             throw new AudioMetadata.InvalidAudioException("Incomplete M4A audio container.");
         }
     }
 
     /** Streams top-level atoms, skipping everything except the movie atom (bounded to 32 MiB), then collects the
-     * title, artist, album and the song_id/youtube_url freeform items; returns empty Tags when there is no moov.
+     * title, artist, album, album artist, genre and the song_id/youtube_url freeform items; returns empty Tags when there is no moov.
      */
     static AudioMetadata.Tags read(InputStream source) throws IOException {
         DataInputStream input = new DataInputStream(source);
@@ -99,11 +161,10 @@ final class Mp4AudioMetadata {
     }
 
     /** Rebuilds the moov payload with a fresh {@code udta/meta/ilst}: other moov children are copied verbatim,
-     * existing udta/meta/ilst content is merged (items we own are dropped when tags are written, covr when new
-     * cover art is given), then the new tag items and the cover art item are added. A meta handler (hdlr, 'mdir')
-     * is created only if the file lacked one.
+     * existing udta/meta/ilst content is merged without the items {@code replaced} drops, then the {@code added}
+     * items follow. A meta handler (hdlr, 'mdir') is created only if the file lacked one.
      */
-    private static byte[] updateMovie(byte[] movie, AudioMetadata.Tags tags, byte[] coverArt) throws IOException {
+    private static byte[] updateMovie(byte[] movie, IItemFilter replaced, List<byte[]> added) throws IOException {
         ByteArrayOutputStream result = new ByteArrayOutputStream();
         ByteArrayOutputStream userData = new ByteArrayOutputStream();
         ByteArrayOutputStream otherMeta = new ByteArrayOutputStream();
@@ -119,9 +180,7 @@ final class Mp4AudioMetadata {
                         for (var entry : children(metaChildren(meta)).entrySet()) {
                             if (entry.getKey().startsWith("ilst:")) {
                                 for (var existing : children(payload(entry.getValue())).entrySet()) {
-                                    boolean replace = tags != null && owned(existing);
-                                    if (coverArt != null && existing.getKey().startsWith("covr:")) replace = true;
-                                    if (!replace) items.write(existing.getValue());
+                                    if (!replaced.drops(existing)) items.write(existing.getValue());
                                 }
                             } else {
                                 hasHandler |= entry.getKey().startsWith("hdlr:");
@@ -132,19 +191,7 @@ final class Mp4AudioMetadata {
                 }
             } else result.write(child.getValue());
         }
-        if (tags != null) {
-            items.write(box("\u00a9nam", data(tags.title()))); // (c)nam = title, (c)ART = artist, (c)alb = album
-            items.write(box("\u00a9ART", data(tags.artist())));
-            items.write(box("\u00a9alb", data(tags.album())));
-            items.write(custom("song_id", tags.trackId()));
-            items.write(custom("youtube_url", tags.youtubeUrl()));
-        }
-        if (coverArt != null) {
-            ByteArrayOutputStream image = new ByteArrayOutputStream();
-            image.write(new byte[]{0, 0, 0, 13, 0, 0, 0, 0}); // data type 13 = JPEG, then locale 0
-            image.write(coverArt);
-            items.write(box("covr", box("data", image.toByteArray())));
-        }
+        for (byte[] item : added) items.write(item);
         // hdlr payload: version/flags(4) predefined(4) handler type "mdir"(4) manufacturer "appl"(4) reserved(8) empty name(1).
         byte[] handler = new byte[25];
         System.arraycopy("mdir".getBytes(StandardCharsets.ISO_8859_1), 0, handler, 8, 4);
@@ -234,6 +281,14 @@ final class Mp4AudioMetadata {
         return output.toByteArray();
     }
 
+    /** Builds the {@code covr} item for a JPEG: its {@code data} atom has type 13 (JPEG) and locale 0 before the bytes. */
+    private static byte[] cover(byte[] jpeg) throws IOException {
+        ByteArrayOutputStream image = new ByteArrayOutputStream();
+        image.write(new byte[]{0, 0, 0, 13, 0, 0, 0, 0});
+        image.write(jpeg);
+        return box("covr", box("data", image.toByteArray()));
+    }
+
     /** Builds an iTunes {@code data} atom for text: type indicator 1 (UTF-8) plus locale 0 in the first 8 bytes, then the text. */
     private static byte[] data(String value) throws IOException {
         ByteArrayOutputStream output = new ByteArrayOutputStream();
@@ -266,14 +321,16 @@ final class Mp4AudioMetadata {
         return java.util.Arrays.copyOfRange(meta, offset, meta.length);
     }
 
-    /** Maps one ilst item to a portable key in {@code values}: (c)nam/(c)ART/(c)alb become TITLE/ARTIST/ALBUM, and a
+    /** Maps one ilst item to a portable key in {@code values}: (c)nam/(c)ART/(c)alb/aART/(c)gen become
+     * TITLE/ARTIST/ALBUM/ALBUM_ARTIST/GENRE, and a
      * freeform item counts only when its {@code mean} is com.apple.iTunes and its {@code name} is song_id or
      * youtube_url. Text is read from the {@code data} atom after its 8-byte prefix; mean/name skip 4 version/flags bytes.
      */
     private static void readItem(Map.Entry<String, byte[]> item, Map<String, String> values) throws IOException {
         String type = item.getKey().split(":", 2)[0];
         String key = switch (type) { case "\u00a9nam" -> "TITLE"; case "\u00a9ART" -> "ARTIST";
-            case "\u00a9alb" -> "ALBUM"; default -> ""; };
+            case "\u00a9alb" -> "ALBUM"; case "aART" -> "ALBUM_ARTIST"; case "\u00a9gen" -> "GENRE";
+            default -> ""; };
         if (key.isEmpty() && !type.equals("----")) return;
         String value = "";
         String namespace = "";

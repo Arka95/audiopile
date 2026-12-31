@@ -29,9 +29,33 @@ final class WebmAudioMetadata {
     /** Appends a Tags element to the end of the file and enlarges the Segment to include it.
      * It checks the EBML header and that the Segment is non-empty and (if sized) ends exactly at end of file.
      * The Segment size field keeps its width; if the new size no longer fits it, the field is set to the
-     * standard all-ones unknown-length value instead.
+     * standard all-ones unknown-length value instead. A blank album artist or genre is left out.
      */
     static void write(File file, AudioMetadata.Tags tags) throws IOException {
+        Map<String, String> values = new LinkedHashMap<>(Map.of("TITLE", tags.title(), "ARTIST", tags.artist(),
+                "ALBUM", tags.album(), "SONG_ID", tags.trackId(), "YOUTUBE_URL", tags.youtubeUrl()));
+        if (!tags.albumArtist().isBlank()) values.put("ALBUM_ARTIST", tags.albumArtist());
+        if (!tags.genre().isBlank()) values.put("GENRE", tags.genre());
+        append(file, values);
+    }
+
+    /**
+     * Appends a further Tags element holding only the given details, which the caller has checked are blank in the
+     * file; {@link #read} lets a later value replace an earlier blank one. Returns false when there is nothing to add.
+     */
+    static boolean fillMissing(File file, AudioDetails details) throws IOException {
+        if (details.isEmpty()) return false;
+        Map<String, String> values = new LinkedHashMap<>();
+        values.put("ALBUM", details.album());
+        values.put("ALBUM_ARTIST", details.albumArtist());
+        values.put("GENRE", details.genre());
+        values.values().removeIf(String::isEmpty);
+        append(file, values);
+        return true;
+    }
+
+    /** Appends one Tags element with the given name and value pairs; see {@link #write} for the layout rules. */
+    private static void append(File file, Map<String, String> tags) throws IOException {
         try (RandomAccessFile audio = new RandomAccessFile(file, "rw")) {
             Element header = element(audio);
             if (header.id() != EBML || header.size() < 0) throw new AudioMetadata.InvalidAudioException("Invalid WebM header.");
@@ -60,7 +84,7 @@ final class WebmAudioMetadata {
     }
 
     /** Streams the Segment's children, skipping everything except the Tags element (bounded to 2 MiB) and
-     * returning the TITLE/ARTIST/ALBUM/SONG_ID/YOUTUBE_URL entries found. Non-WebM data gives empty Tags. An unknown-length
+     * returning the entries named in {@link AudioMetadata.Tags#from}. Non-WebM data gives empty Tags. An unknown-length
      * Cluster is entered rather than skipped (its sized children are then read as if they were siblings);
      * the remaining Segment length is tracked so malformed sizes fail instead of reading past the Segment.
      */
@@ -100,13 +124,12 @@ final class WebmAudioMetadata {
         return AudioMetadata.Tags.from(values);
     }
 
-    /** Builds one Tags element holding a single Tag whose SimpleTag children are TagName/TagString pairs for
-     * TITLE, ARTIST, ALBUM, SONG_ID and YOUTUBE_URL (Matroska IDs 0x7373 Tag, 0x67C8 SimpleTag, 0x45A3 TagName, 0x4487 TagString).
+    /** Builds one Tags element holding a single Tag whose SimpleTag children are the TagName/TagString pairs of
+     * {@code tags} (Matroska IDs 0x7373 Tag, 0x67C8 SimpleTag, 0x45A3 TagName, 0x4487 TagString).
      */
-    private static byte[] tags(AudioMetadata.Tags tags) throws IOException {
+    private static byte[] tags(Map<String, String> tags) throws IOException {
         ByteArrayOutputStream values = new ByteArrayOutputStream();
-        for (Map.Entry<String, String> entry : Map.of("TITLE", tags.title(), "ARTIST", tags.artist(),
-                "ALBUM", tags.album(), "SONG_ID", tags.trackId(), "YOUTUBE_URL", tags.youtubeUrl()).entrySet()) {
+        for (Map.Entry<String, String> entry : tags.entrySet()) {
             ByteArrayOutputStream simple = new ByteArrayOutputStream();
             simple.write(text(0x45A3, entry.getKey()));
             simple.write(text(0x4487, entry.getValue()));

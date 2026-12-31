@@ -32,7 +32,7 @@ public final class TrackAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         void onShareRequested(PlaylistEntry entry);
         void onQueueRequested(PlaylistEntry entry);
         void onAddToPlaylistRequested(PlaylistEntry entry);
-        void onOpenFolderRequested(PlaylistEntry entry);
+        void onFillDetailsRequested(PlaylistEntry entry);
         void onPlayRequested(int position, PlaylistEntry entry);
         void onDeleteRequested(PlaylistEntry entry);
         void onRefreshRecommendations();
@@ -290,7 +290,7 @@ public final class TrackAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
                 if (action == LocalAudioMenu.Action.ADD_TO_QUEUE) listener.onQueueRequested(entry);
                 else if (action == LocalAudioMenu.Action.ADD_TO_PLAYLIST) listener.onAddToPlaylistRequested(entry);
                 else if (action == LocalAudioMenu.Action.SHARE) listener.onShareRequested(entry);
-                else if (action == LocalAudioMenu.Action.OPEN_FOLDER) listener.onOpenFolderRequested(entry);
+                else if (action == LocalAudioMenu.Action.FILL_DETAILS) listener.onFillDetailsRequested(entry);
                 else if (action == LocalAudioMenu.Action.DELETE) listener.onDeleteRequested(entry);
                 else if (action == LocalAudioMenu.Action.REMOVE_FROM_PLAYLIST) listener.onRemoveRequested(position, entry);
             });

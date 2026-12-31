@@ -18,8 +18,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * Safe to call from several threads.
  */
 final class MusicFolders {
-    /** One audio file with the folder that holds it, as the provider named them. */
-    record Audio(Uri uri, Uri folder, String name, String mime) {}
+    /** One audio file as the provider named it. */
+    record Audio(Uri uri, String name, String mime) {}
 
     /** Opens the Music folder of a library, or explains why it is unavailable. */
     interface IMusicRoot {
@@ -28,7 +28,7 @@ final class MusicFolders {
 
     private record FolderKey(Uri libraryRoot, String path) {}
 
-    private record Folder(Uri uri, Map<String, FolderListing.Item> children) {}
+    private record Folder(Map<String, FolderListing.Item> children) {}
 
     private final ContentResolver resolver;
     private final IMusicRoot music;
@@ -67,7 +67,7 @@ final class MusicFolders {
         }
         FolderListing.Item file = folder.children().get(key(segments.get(segments.size() - 1)));
         return file == null || !file.isFile() ? null
-                : new Audio(file.uri(), folder.uri(), file.name(), file.mime());
+                : new Audio(file.uri(), file.name(), file.mime());
     }
 
     /** Returns the remembered folder or lists it; a null URI means the Music folder itself. */
@@ -83,7 +83,7 @@ final class MusicFolders {
         } catch (IOException failure) {
             throw new StorageException("The music folder cannot be read.", failure);
         }
-        Folder listed = new Folder(location, children);
+        Folder listed = new Folder(children);
         folders.put(key, listed);
         return listed;
     }

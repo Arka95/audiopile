@@ -98,7 +98,7 @@ public final class ImportLibrary implements IImportLibrary {
         if (coverArt == null) return;
         stop.check();
         synchronized (playlistLock) {
-            root.addMissingCoverArt(audio.path(), coverArt, stop);
+            root.rewriteAudio(audio.path(), copy -> AudioMetadata.addMissingCoverArt(copy, coverArt), stop);
         }
     }
 

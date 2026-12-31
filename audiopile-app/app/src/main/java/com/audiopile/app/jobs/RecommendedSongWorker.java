@@ -44,7 +44,8 @@ import java.io.File;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
-/** Downloads one recommended online track into the library, then appends it to the target playlist.
+/** Downloads one recommended online track into the library, appends it to the target playlist and queues
+ * {@link FillDetailsJobs} for a new file.
  * Holds the library configuration lock like playlist imports, so edits and imports never interleave.
  */
 public final class RecommendedSongWorker extends Worker {
@@ -165,6 +166,7 @@ public final class RecommendedSongWorker extends Worker {
                     cached.publish(audio -> {
                         cancellation.check();
                         String path = library.save(audio, providerTrack, sourceUrl);
+                        FillDetailsJobs.downloaded(context, capturedRoot, path);
                         cancellation.check();
                         repository.addTracks(target.getDocumentUri(), List.of(path));
                     });

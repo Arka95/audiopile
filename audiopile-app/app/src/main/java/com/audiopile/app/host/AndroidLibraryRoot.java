@@ -2,6 +2,7 @@ package com.audiopile.app.host;
 
 import com.audiopile.app.data.storage.LibraryFiles;
 import com.audiopile.core.interfaces.AudioPaths;
+import com.audiopile.core.interfaces.IAudioEdit;
 import com.audiopile.core.interfaces.ICancellation;
 import com.audiopile.core.interfaces.ILibraryRoot;
 import com.audiopile.core.interfaces.ITextFiles;
@@ -87,13 +88,13 @@ public final class AndroidLibraryRoot implements ILibraryRoot {
     }
 
     /**
-     * Tags a staged copy in the app cache and publishes it over the original by renaming; the original is kept until
+     * Edits a staged copy in the app cache and publishes it over the original by renaming; the original is kept until
      * the publish succeeds and is restored on cancellation or failure. Cancellation is checked while copying.
      */
-    @Override public void addMissingCoverArt(String audioPath, byte[] coverArt, ICancellation cancellation)
+    @Override public boolean rewriteAudio(String audioPath, IAudioEdit edit, ICancellation cancellation)
             throws IOException, InterruptedException {
         synchronized (playlistLock) {
-            files.addMissingCoverArt(audioPath, coverArt, cancellation);
+            return files.rewriteAudio(audioPath, edit, cancellation);
         }
     }
 

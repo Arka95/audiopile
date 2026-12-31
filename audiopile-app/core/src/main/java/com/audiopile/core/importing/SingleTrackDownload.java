@@ -43,13 +43,22 @@ public final class SingleTrackDownload {
      * calling thread; {@code percent} (0-100) is reported from it.
      */
     public File download(ProviderTrack track, String sourceUrl, File directory, IntConsumer percent) throws Exception {
+        return downloadWithSource(track, sourceUrl, directory, percent).file();
+    }
+
+    /** A finished download and the address it came from, which can differ from the requested one after a retry. */
+    public record Download(File file, String sourceUrl) {}
+
+    /** Same as {@link #download} and also returns the source that was used, so a caller can record it in the library. */
+    public Download downloadWithSource(ProviderTrack track, String sourceUrl, File directory, IntConsumer percent)
+            throws Exception {
         AudioSourceRecovery source = new AudioSourceRecovery(sourceUrl);
         try (IAudioDownloader downloader = downloaders.open(track, percent)) {
             DownloadRetryHandler.Outcome<File> outcome = retry.run(0,
                     () -> fetch(downloader, track, source, directory), attempt -> {},
                     (strategy, failure) -> source.recover(strategy, failure, track, downloader), cancellation);
             if (outcome.failure() != null) throw outcome.failure();
-            return outcome.value();
+            return new Download(outcome.value(), source.url());
         }
     }
 

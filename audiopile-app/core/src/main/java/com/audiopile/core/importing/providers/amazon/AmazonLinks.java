@@ -4,6 +4,7 @@ import com.audiopile.core.model.Provider;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.Locale;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 /**
  * Link helper for Amazon Music. It accepts only HTTPS playlist URLs on an Amazon Music host
@@ -13,6 +14,8 @@ import java.util.regex.Pattern;
  */
 public final class AmazonLinks {
     private static final Pattern PLAYLIST = Pattern.compile("/(?:user-playlists|playlists)/[^/]+/?");
+    private static final Pattern AUDIO = Pattern.compile("/(?:tracks|songs)/([A-Z0-9]{10})/?");
+    private static final Pattern ALBUM_AUDIO = Pattern.compile("(?:^|&)trackAsin=([A-Z0-9]{10})(?:&|$)");
 
     private AmazonLinks() {}
 
@@ -34,6 +37,28 @@ public final class AmazonLinks {
         } catch (URISyntaxException exception) {
             throw new IllegalArgumentException("The shared playlist link is invalid.", exception);
         }
+    }
+
+    /**
+     * Returns the 10-character audio id (ASIN) of a track link or of an album link that names one track,
+     * or an empty string when the URL points to anything else.
+     */
+    static String audioId(String text) {
+        URI uri = URI.create(text.strip());
+        String path = uri.getPath() == null ? "" : uri.getPath();
+        Matcher track = AUDIO.matcher(path);
+        if (track.matches()) return track.group(1);
+        Matcher album = ALBUM_AUDIO.matcher(uri.getRawQuery() == null ? "" : uri.getRawQuery());
+        return path.startsWith("/albums/") && album.find() ? album.group(1) : "";
+    }
+
+    /** Rebuilds an audio link as {@code https://host/tracks/<id>} on its own regional host; other links are rejected. */
+    static String canonicalAudio(String text) {
+        String id = audioId(text);
+        if (id.isEmpty() || !isAmazonPage(text.strip())) {
+            throw new IllegalArgumentException("Share a direct public Amazon Music audio link.");
+        }
+        return "https://" + URI.create(text.strip()).getHost().toLowerCase(Locale.ROOT) + "/tracks/" + id;
     }
 
     /**

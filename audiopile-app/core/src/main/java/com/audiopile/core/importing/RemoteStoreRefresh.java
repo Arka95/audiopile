@@ -139,21 +139,16 @@ public final class RemoteStoreRefresh {
 
     /** Copies a Track with a new playlist position, leaving every other field unchanged. */
     private static ProviderTrack position(ProviderTrack track, int position) {
-        return new ProviderTrack(track.trackId(), track.title(), track.artist(), track.album(),
-                position, track.durationSeconds(), track.trackUrl(), track.coverArtUrl(), track.playlistCoverArtUrl());
+        return track.withPosition(position);
     }
 
     /**
      * Applies fresh provider Track data to a stored row while keeping its Audio, status, attempt and
-     * published state. Blank CoverArt URLs from the provider fall back to the stored ones.
+     * published state. Blank CoverArt URLs, album artist and genre from the provider fall back to the stored ones.
      */
     private static StoredTrack metadata(StoredTrack stored, ProviderTrack track) {
-        ProviderTrack coverArt = track.withCoverArt(
-                track.coverArtUrl().isBlank() ? stored.track().coverArtUrl() : track.coverArtUrl(),
-                track.playlistCoverArtUrl().isBlank()
-                        ? stored.track().playlistCoverArtUrl() : track.playlistCoverArtUrl());
-        return new StoredTrack(stored.key(), stored.playlistUrl(), coverArt, stored.youtubeUrl(), stored.localPath(),
-                stored.status(), stored.errorCode(), stored.returnCode(), stored.attemptRunId(), stored.attempts(),
-                stored.published(), stored.sourceProfile());
+        return new StoredTrack(stored.key(), stored.playlistUrl(), track.withMissingFrom(stored.track()),
+                stored.youtubeUrl(), stored.localPath(), stored.status(), stored.errorCode(), stored.returnCode(),
+                stored.attemptRunId(), stored.attempts(), stored.published(), stored.sourceProfile());
     }
 }

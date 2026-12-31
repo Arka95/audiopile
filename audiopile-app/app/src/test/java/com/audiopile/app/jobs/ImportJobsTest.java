@@ -101,6 +101,16 @@ public class ImportJobsTest {
         assertEquals(Set.of(), ImportJobs.activeSources(List.of(finishedClean, finishedWithFailures)));
     }
 
+    @Test public void anAudioJobIsRecognisedAndKeepsItsLinkForRetry() {
+        String link = "https://music.amazon.in/tracks/B0FSRPD7RN";
+        WorkInfo audio = new WorkInfo(UUID.randomUUID(), WorkInfo.State.FAILED,
+                Set.of(ImportJobs.TAG, ImportJobs.AUDIO_TAG, "playlist:" + link, "created:1"), new Data.Builder().build());
+        assertTrue(ImportJobs.isAudio(audio));
+        assertTrue(ImportJobs.canRetry(audio));
+        assertEquals(link, ImportJobs.source(audio));
+        assertFalse(ImportJobs.isAudio(job(UUID.randomUUID(), WorkInfo.State.FAILED, "", 1, 0)));
+    }
+
     private static WorkInfo multiple(WorkInfo.State state, Data output) {
         return new WorkInfo(UUID.randomUUID(), state,
                 Set.of(ImportJobs.TAG, ImportJobs.MULTIPLE_TAG, "job:" + UUID.randomUUID(), "created:1"), output);

@@ -8,6 +8,7 @@ import com.audiopile.core.model.AudioCandidate;
 import com.audiopile.core.model.AudioFormat;
 import com.audiopile.core.model.PlaylistLink;
 import com.audiopile.core.model.ProviderPlaylist;
+import com.audiopile.core.model.ProviderTrack;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -85,6 +86,16 @@ public final class NewPipeClient implements YouTubeAudioDownloader.IExtractor {
                 source, info.getName(), info.getStreamCount(), items, complete);
         return new ProviderPlaylist(result.source(), result.name(), result.tracks(), result.countVerified(),
                 result.expectedCount(), NewPipePlaylistMetadata.thumbnail(info.getThumbnails()));
+    }
+
+    /** Read one video's page and convert it to the same Track form as a playlist entry; no media is requested. */
+    @Override public ProviderTrack audio(String url, ICancellation stop) throws Exception {
+        stop.check();
+        initialize();
+        StreamInfo info = StreamInfo.getInfo(ServiceList.YouTube, url);
+        stop.check();
+        return NewPipePlaylistMetadata.track(info.getUrl(), info.getName(), info.getUploaderName(),
+                1, info.getDuration());
     }
 
     /** Identify structural parser failures while preserving access, transport and cancellation errors.
@@ -176,10 +187,10 @@ public final class NewPipeClient implements YouTubeAudioDownloader.IExtractor {
         return result;
     }
 
-    /** Return directly downloadable audio-only streams with their offered container and bitrate.
+    /** Return directly downloadable audio-only streams with their offered container and bitrate, and the video's album.
      * Manifest-only and segmented streams are excluded because they require a separate remux stage.
      */
-    @Override public List<AudioFormat.Stream> streams(String url, ICancellation stop) throws Exception {
+    @Override public YouTubeAudioDownloader.AudioSource source(String url, ICancellation stop) throws Exception {
         stop.check();
         initialize();
         StreamInfo info = StreamInfo.getInfo(ServiceList.YouTube, url);
@@ -195,6 +206,7 @@ public final class NewPipeClient implements YouTubeAudioDownloader.IExtractor {
             }
         }
         stop.check();
-        return result;
+        return new YouTubeAudioDownloader.AudioSource(result, info.getDescription() == null ? ""
+                : YouTubeDescription.album(info.getDescription().content()));
     }
 }

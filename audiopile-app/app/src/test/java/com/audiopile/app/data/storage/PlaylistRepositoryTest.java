@@ -39,6 +39,12 @@ public class PlaylistRepositoryTest {
         assertEquals(List.of(other), removed.entries());
     }
 
+    @Test public void anAudioAlreadyInAPlaylistIsFoundWhateverItsCaseAndSlashes() {
+        List<PlaylistEntry> entries = List.of(PlaylistEntry.fromPath("../Music/Artist/Track.mp3"));
+        assertTrue(PlaylistRepository.containsPath(entries, "..\\music\\artist\\TRACK.mp3"));
+        assertFalse(PlaylistRepository.containsPath(entries, "../Music/Artist/Track.m4a"));
+    }
+
     @Test public void reorderRejectsExternallyChangedOccurrenceMetadata() {
         PlaylistEntry first = new PlaylistEntry("../Music/Same.mp3", "One", "", 1, "",
                 List.of("#EXTINF:1,One", "#CUSTOM:first"));

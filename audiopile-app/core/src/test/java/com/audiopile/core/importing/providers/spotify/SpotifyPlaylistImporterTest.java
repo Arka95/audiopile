@@ -45,6 +45,34 @@ public class SpotifyPlaylistImporterTest {
         assertEquals(2, result.tracks().get(1).position());
     }
 
+    @Test public void anAudioLinkReadsItsOwnPageAndGetsTheSameIdAsInAPlaylist() throws Exception {
+        String url = "https://open.spotify.com/track/" + FIRST;
+        JSONObject artist = new JSONObject("{\"items\":[{\"profile\":{\"name\":\"Artist One\"}}]}");
+        JSONObject others = new JSONObject("{\"items\":[{\"profile\":{\"name\":\"Artist Two\"}}]}");
+        JSONObject audio = new JSONObject().put("uri", "spotify:track:" + FIRST).put("name", "First")
+                .put("firstArtist", artist).put("otherArtists", others)
+                .put("albumOfTrack", new JSONObject().put("name", "Album"))
+                .put("duration", new JSONObject().put("totalMilliseconds", 185_900));
+        String html = "<script id='initialState' type='text/plain'>" + Base64.getEncoder().encodeToString(
+                new JSONObject().put("entities", new JSONObject().put("items",
+                        new JSONObject().put("spotify:track:" + FIRST, audio))).toString()
+                        .getBytes(StandardCharsets.UTF_8)) + "</script>";
+        SpotifyPlaylistImporter importer = importer(html, "");
+        ProviderTrack track = importer.importAudio(importer.classify(url + "?si=share"), () -> {});
+        ProviderTrack listed = importer(page(1, item(FIRST)), "")
+                .importPlaylist(new PlaylistLink(URL), () -> {}).tracks().get(0);
+        assertEquals(listed.trackId(), track.trackId());
+        assertEquals(url, track.trackUrl());
+        assertEquals("Artist One, Artist Two", track.artist());
+        assertEquals("Album", track.album());
+        assertEquals(185, track.durationSeconds());
+        assertEquals(ImportFailure.Code.SOURCE_UNAVAILABLE, assertThrows(ImportFailure.class, () -> importer
+                .importAudio(importer.classify("https://open.spotify.com/track/" + SECOND), () -> {})).code());
+        assertEquals(url, SpotifyLinks.redirect(url, url + "?go=1"));
+        assertThrows(ImportFailure.class,
+                () -> SpotifyLinks.redirect(url, "https://open.spotify.com/track/" + SECOND));
+    }
+
     @Test public void adaptsV3TraitsAndConfirmedEmptyPlaylists() throws Exception {
         JSONObject identity = new JSONObject().put("name", "First")
                 .put("contributors", new JSONObject().put("items",

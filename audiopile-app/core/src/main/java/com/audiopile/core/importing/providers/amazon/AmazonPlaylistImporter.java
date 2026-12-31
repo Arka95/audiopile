@@ -4,6 +4,7 @@ import com.audiopile.core.interfaces.ICancellation;
 import com.audiopile.core.importing.ImportFailure;
 import com.audiopile.core.importing.ProviderPlaylistImporter;
 import com.audiopile.core.interfaces.IBrowserSession;
+import com.audiopile.core.model.LinkType;
 import com.audiopile.core.model.PlaylistLink;
 import com.audiopile.core.model.Provider;
 import com.audiopile.core.model.ProviderPlaylist;
@@ -135,6 +136,38 @@ public final class AmazonPlaylistImporter extends ProviderPlaylistImporter {
             })()
             """;
 
+    /**
+     * Page script that returns a JSON string describing the one audio a {@code /tracks/<id>} page shows.
+     * Fields: {@code id} (last path segment), {@code title}, {@code artist}, {@code album}, {@code coverArt} and
+     * {@code duration} in seconds (0 when unknown). Values come from the React {@code trackRef} with that id, found
+     * by walking up from the page's elements; the album name, and anything missing there, comes from the page header.
+     */
+    static final String AUDIO_SNAPSHOT = """
+            (() => {
+              const id = location.pathname.split('/').filter(Boolean).pop() || '';
+              const text = part => document.querySelector(
+                '[data-testid="PageHeaderMetadata_' + part + '"]')?.textContent.trim() || '';
+              let track = null;
+              for (const e of document.querySelectorAll('[data-testid]')) {
+                let fiber = e[Object.keys(e).find(k => k.startsWith('__reactFiber$'))];
+                for (let depth = 0; fiber && depth < 32; depth++, fiber = fiber.return) {
+                  const t = fiber.memoizedProps?.trackRef;
+                  if (t?.__typename === 'Track' && t.id === id && t.title) { track = t; break; }
+                }
+                if (track) break;
+              }
+              const images = (track?.images || []).filter(i => i.url && i.width > 0);
+              const rank = i => i.width >= 256 ? i.width : 1000000 - i.width;
+              images.sort((a, b) => rank(a) - rank(b));
+              return JSON.stringify({id, title: track?.title || text('Headline'),
+                artist: (track?.contributingArtists?.edges || []).map(a => a.node?.name)
+                  .filter(Boolean).join(', ') || text('Primary'),
+                album: track?.album?.title || text('Album'),
+                coverArt: images[0]?.url || '',
+                duration: Math.max(0, Math.floor(Number(track?.duration) || 0))});
+            })()
+            """;
+
     private static final long POLL_INTERVAL_MS = 750;
     private static final long SETTLE_DELAY_MS = 1500;
     private static final int STABLE_SCROLLS = 4;
@@ -152,6 +185,48 @@ public final class AmazonPlaylistImporter extends ProviderPlaylistImporter {
 
     @Override protected String canonicalUrl(String url) {
         return AmazonLinks.canonical(url);
+    }
+
+    @Override protected LinkType linkType(String url) {
+        return AmazonLinks.audioId(url).isEmpty() ? LinkType.PLAYLIST : LinkType.AUDIO;
+    }
+
+    @Override protected String canonicalAudioUrl(String url) {
+        return AmazonLinks.canonicalAudio(url);
+    }
+
+    /**
+     * Opens the track's page in an isolated browser and polls it until the title and artist are shown, then reads it
+     * once more after a short wait so late values are included. Without them in time it fails as SOURCE_UNAVAILABLE.
+     */
+    @Override protected ProviderTrack extractAudio(String url, ICancellation cancellation) throws Exception {
+        long started = System.nanoTime();
+        try (IBrowserSession browser = browsers.open(AmazonPlaylistImporter::allowedNavigation)) {
+            browser.load(url);
+            boolean settled = false;
+            while (TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started) < CONTENT_TIMEOUT_MS) {
+                cancellation.check();
+                ProviderTrack track = loadedAmazonPage(browser) ? audio(url, snapshot(browser, AUDIO_SNAPSHOT)) : null;
+                if (track != null && settled) return track;
+                settled = track != null;
+                Thread.sleep(settled ? SETTLE_DELAY_MS : POLL_INTERVAL_MS);
+            }
+            throw unavailable("The audio page did not become ready.");
+        } catch (ImportFailure | InterruptedException stopped) {
+            throw stopped;
+        } catch (IOException | JSONException broken) {
+            throw unavailable("The audio page could not be read from the browser.");
+        }
+    }
+
+    /** Converts an {@link #AUDIO_SNAPSHOT} result into the requested Track, or null while the page does not show it yet. */
+    static ProviderTrack audio(String url, JSONObject page) {
+        String id = AmazonLinks.audioId(url);
+        String title = page.optString("title").strip();
+        String artist = page.optString("artist").strip();
+        if (!id.equals(page.optString("id")) || title.isBlank() || artist.isBlank()) return null;
+        return new ProviderTrack(id, title, artist, page.optString("album").strip(), 1,
+                page.optLong("duration", 0), url, page.optString("coverArt"), "");
     }
 
     /** Loads the page in an isolated browser, then scrolls and snapshots it until the row list stops growing.
@@ -177,7 +252,7 @@ public final class AmazonPlaylistImporter extends ProviderPlaylistImporter {
                     Thread.sleep(POLL_INTERVAL_MS);
                     continue;
                 }
-                JSONObject snapshot = snapshot(browser);
+                JSONObject snapshot = snapshot(browser, SNAPSHOT);
                 collector.observe(snapshot);
                 if (!snapshot.optBoolean("ready")) {
                     Thread.sleep(POLL_INTERVAL_MS);
@@ -237,8 +312,8 @@ public final class AmazonPlaylistImporter extends ProviderPlaylistImporter {
      * The browser returns the script's string result possibly JSON-quoted, so it is unwrapped
      * with a tokener before parsing; malformed output raises {@link JSONException}.
      */
-    private static JSONObject snapshot(IBrowserSession browser) throws IOException, JSONException {
-        Object decoded = new JSONTokener(browser.evaluate(SNAPSHOT)).nextValue();
+    private static JSONObject snapshot(IBrowserSession browser, String script) throws IOException, JSONException {
+        Object decoded = new JSONTokener(browser.evaluate(script)).nextValue();
         return new JSONObject(String.valueOf(decoded));
     }
 

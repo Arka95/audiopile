@@ -2,6 +2,7 @@ package com.audiopile.core.importing.providers.amazon;
 
 import com.audiopile.core.importing.ImportFailure;
 import com.audiopile.core.model.ProviderPlaylist;
+import com.audiopile.core.model.ProviderTrack;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.Test;
@@ -103,6 +104,22 @@ public class AmazonPlaylistImporterTest {
         assertTrue(result.countVerified());
         assertEquals("LEGACY", result.tracks().get(0).trackId());
         assertEquals("NEW", result.tracks().get(1).trackId());
+    }
+
+    @Test public void anAudioPageBecomesATrackOnlyOnceItShowsTheRequestedAudio() throws Exception {
+        String url = "https://music.amazon.in/tracks/B0FSRPD7RN";
+        JSONObject page = new JSONObject().put("id", "B0FSRPD7RN").put("title", " Title ").put("artist", "One, Two")
+                .put("album", "Album").put("duration", 245).put("coverArt", "https://images.example/500.jpg");
+        ProviderTrack track = AmazonPlaylistImporter.audio(url, page);
+        assertEquals("B0FSRPD7RN", track.trackId());
+        assertEquals("Title", track.title());
+        assertEquals("One, Two", track.artist());
+        assertEquals("Album", track.album());
+        assertEquals(245, track.durationSeconds());
+        assertEquals(url, track.trackUrl());
+        assertEquals("https://images.example/500.jpg", track.coverArtUrl());
+        assertNull(AmazonPlaylistImporter.audio(url, new JSONObject(page.toString()).put("artist", "")));
+        assertNull(AmazonPlaylistImporter.audio(url, new JSONObject(page.toString()).put("id", "B0OTHER000")));
     }
 
     private static JSONObject snapshot(String total, JSONObject... rows) throws Exception {

@@ -62,12 +62,13 @@ public interface ILibraryRoot {
     List<String> audioPaths() throws IOException;
 
     /**
-     * Embeds cover art into an audio file that has none, replacing the file only if tagging succeeds.
+     * Applies a tag edit to a private copy of an audio file and replaces the file only if the edit changed it.
      *
-     * @param coverArt the picture bytes to embed
+     * @param edit changes the copy, which keeps the original's file extension
      * @param cancellation checked before the file is replaced; the original stays untouched on cancel or failure
+     * @return whether the file was replaced
      */
-    void addMissingCoverArt(String audioPath, byte[] coverArt, ICancellation cancellation) throws Exception;
+    boolean rewriteAudio(String audioPath, IAudioEdit edit, ICancellation cancellation) throws Exception;
 
     /**
      * Returns the {@code ../Playlists/} path of an existing playlist document, or an empty string.

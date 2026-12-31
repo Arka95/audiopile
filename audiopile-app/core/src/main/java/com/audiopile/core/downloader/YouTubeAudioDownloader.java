@@ -34,11 +34,15 @@ public final class YouTubeAudioDownloader implements IAudioDownloader {
     public interface IExtractor {
         /** Return a bounded list of candidate videos for a metadata query, each with a canonical watch URL. */
         List<AudioCandidate> search(String query, ICancellation stop) throws Exception;
-        /** Return the directly downloadable Audio-only streams offered for a canonical video URL. */
-        List<AudioFormat.Stream> streams(String url, ICancellation stop) throws Exception;
+        /** Return the directly downloadable Audio-only streams of a canonical video URL and the album it names. */
+        AudioSource source(String url, ICancellation stop) throws Exception;
         /** Read the playlist identity, name and Track entries (following continuation pages) for a validated playlist link. */
         ProviderPlaylist playlist(PlaylistLink playlist, ICancellation stop) throws Exception;
+        /** Read the Track data (name, uploader, duration, thumbnail) of one canonical video URL. */
+        ProviderTrack audio(String url, ICancellation stop) throws Exception;
     }
+    /** What one video offers: its Audio-only streams and the album of official audio, empty for other videos. */
+    public record AudioSource(List<AudioFormat.Stream> streams, String album) {}
     /** Post-transfer container step (for example repackaging fragmented M4A) applied to the downloaded file in place. */
     interface IContainerPreparer {
         void prepare(File file, AudioFormat format, ICancellation stop) throws Exception;
@@ -54,6 +58,8 @@ public final class YouTubeAudioDownloader implements IAudioDownloader {
     private Thread operation;
     private String sourceKey = "";
     private AudioFormat.Stream selected;
+    /** Album named by the video that {@link #selected} belongs to. */
+    private String sourceAlbum = "";
     private File output;
     private boolean completed;
     private File invalid;
@@ -75,12 +81,22 @@ public final class YouTubeAudioDownloader implements IAudioDownloader {
 
     /** Read a playlist through the shared extractor, mapping parser failures to a source-format failure. */
     ProviderPlaylist readPlaylist(PlaylistLink playlist) throws Exception {
+        return read(() -> factory.engines().extractor().playlist(playlist, this::check));
+    }
+
+    /** Read one video's Track data through the shared extractor, with the same failure mapping as a playlist. */
+    ProviderTrack readAudio(String url) throws Exception {
+        return read(() -> factory.engines().extractor().audio(url, this::check));
+    }
+
+    /** Run a metadata read in this downloader's scope and report data that could not be parsed as a source-format failure. */
+    private <T> T read(java.util.concurrent.Callable<T> metadata) throws Exception {
         return run(() -> {
             try {
-                return factory.engines().extractor().playlist(playlist, this::check);
+                return metadata.call();
             } catch (Exception error) {
                 if (NewPipeClient.isPlaylistParserFailure(error)) {
-                    throw ImportFailure.sourceFormatChanged("The YouTube playlist data could not be parsed.");
+                    throw ImportFailure.sourceFormatChanged("The YouTube data could not be parsed.");
                 }
                 throw error;
             }
@@ -133,9 +149,10 @@ public final class YouTubeAudioDownloader implements IAudioDownloader {
             completed = false;
             invalid = null;
             if (selected == null) {
-                List<AudioFormat.Stream> streams = factory.measure("source_streams",
-                        () -> factory.engines().extractor().streams(canonical, this::check));
-                try { selected = factory.settings().format().select(streams, factory.settings().bitrateKbps()); }
+                AudioSource source = factory.measure("source_streams",
+                        () -> factory.engines().extractor().source(canonical, this::check));
+                sourceAlbum = source.album();
+                try { selected = factory.settings().format().select(source.streams(), factory.settings().bitrateKbps()); }
                 catch (IllegalArgumentException missing) {
                     throw ImportFailure.sourceUnavailable("The selected source audio format is unavailable.");
                 }
@@ -179,12 +196,17 @@ public final class YouTubeAudioDownloader implements IAudioDownloader {
         });
     }
 
-    /** Embed the Track's tags (and normalized CoverArt, loaded only for M4A when enabled) into the downloaded file in place. */
+    /**
+     * Embed the Track's tags (and normalized CoverArt, loaded only for M4A when enabled) into the downloaded file in place.
+     * A Track without an album gets the one its video names.
+     */
     private void tagOutput(ProviderTrack track, String canonical) throws Exception {
         byte[] coverArtBytes = coverArtEnabled() && selected.format() == AudioFormat.M4A
                 ? factory.measure("cover_art_load", () -> coverArt.load(track)) : null;
+        ProviderTrack tagged = track.album().isBlank()
+                ? track.withDetails(sourceAlbum, track.albumArtist(), track.genre()) : track;
         factory.measure("audio_tag", () -> {
-            AudioMetadata.write(output, track, canonical, coverArtBytes);
+            AudioMetadata.write(output, tagged, canonical, coverArtBytes);
             return null;
         });
     }

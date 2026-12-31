@@ -94,14 +94,14 @@ public class CsvPlaylistStoreTest {
         }
     }
 
-    @Test public void coverArtReferencesRoundTripWithoutChangingIdentityOrDownloadCheckpoints() throws Exception {
+    @Test public void providerDetailsRoundTripWithoutChangingIdentityOrDownloadCheckpoints() throws Exception {
         Map<String, String> disk = new HashMap<>();
         String url = "https://music.amazon.in/playlists/X";
         ProviderTrack original = new ProviderTrack("ID", "Title", "Artist", "Album", 2, 200, "");
         ProviderTrack decorated = original.withCoverArt("https://images.example/track.jpg",
-                "https://images.example/playlist.jpg");
+                "https://images.example/playlist.jpg").withDetails("Album", "Various Artists", "Rock");
         StoredTrack saved = StoredTrack.pending("key", url, original).beginAttempt("run")
-                .completed("video", "../Music/original.m4a").markPublished().withCoverArt(decorated);
+                .completed("video", "../Music/original.m4a").markPublished().withProviderDetails(decorated);
         try (CsvPlaylistStore store = new CsvPlaylistStore(files(disk, false))) {
             store.putPlaylist(new StoredPlaylist(url, "Playlist", "", true, 1, 0));
             store.putTrack(saved);

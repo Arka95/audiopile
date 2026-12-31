@@ -3,7 +3,6 @@ package com.audiopile.app.ui.common;
 import android.app.Application;
 import android.content.ClipData;
 import android.content.Intent;
-import android.provider.DocumentsContract;
 import android.net.Uri;
 
 import androidx.annotation.NonNull;
@@ -21,6 +20,7 @@ import com.audiopile.app.data.storage.LibraryPreferences;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -35,7 +35,8 @@ public final class LibraryTracksViewModel extends AndroidViewModel {
     private final MutableLiveData<UiState<List<LibraryTrack>>> tracks =
             new MutableLiveData<>(UiState.idle());
     private final MutableLiveData<ArrayList<String>> selectedPaths;
-    public record FileActionResult(LocalAudioMenu.Action action, Intent intent) {}
+    /** A finished file action: the intent to open, if any, and the ID of the background job it queued, if any. */
+    public record FileActionResult(LocalAudioMenu.Action action, Intent intent, UUID job) {}
     private final MutableLiveData<Event<UiState<FileActionResult>>> fileActions = new MutableLiveData<>();
     private boolean loading;
     private boolean reloadRequested;
@@ -235,32 +236,31 @@ public final class LibraryTracksViewModel extends AndroidViewModel {
             UiState<FileActionResult> result;
             try {
                 Intent intent = null;
+                UUID job = null;
                 if (expectedRoot != null && !expectedRoot.equals(String.valueOf(
                         new LibraryPreferences(getApplication()).getLibraryRoot()))) {
                     throw new StorageException(getApplication().getString(com.audiopile.app.R.string.playback_library_changed));
                 }
                 if (action == LocalAudioMenu.Action.DELETE) {
                     repository.deleteAudio(path, blacklist);
+                } else if (action == LocalAudioMenu.Action.FILL_DETAILS) {
+                    job = com.audiopile.app.jobs.FillDetailsJobs.audio(getApplication(), expectedRoot != null
+                            ? expectedRoot
+                            : String.valueOf(new LibraryPreferences(getApplication()).getLibraryRoot()), path);
                 } else {
                     var location = expectedRoot == null ? repository.resolveAudio(path)
                             : repository.resolveAudio(Uri.parse(expectedRoot), path);
-                    if (action == LocalAudioMenu.Action.OPEN_FOLDER) {
-                        intent = new Intent(Intent.ACTION_VIEW)
-                                .setDataAndType(location.folderUri(), DocumentsContract.Document.MIME_TYPE_DIR)
-                                .putExtra(DocumentsContract.EXTRA_INITIAL_URI, location.folderUri());
-                    } else {
-                        intent = action == LocalAudioMenu.Action.OPEN_PLAYER
-                                ? new Intent(Intent.ACTION_VIEW).setDataAndType(location.audioUri(), location.mimeType())
-                                : new Intent(Intent.ACTION_SEND).setType(location.mimeType())
-                                        .putExtra(Intent.EXTRA_STREAM, location.audioUri());
-                        intent.setClipData(ClipData.newRawUri("Audio", location.audioUri()));
-                    }
+                    intent = action == LocalAudioMenu.Action.OPEN_PLAYER
+                            ? new Intent(Intent.ACTION_VIEW).setDataAndType(location.audioUri(), location.mimeType())
+                            : new Intent(Intent.ACTION_SEND).setType(location.mimeType())
+                                    .putExtra(Intent.EXTRA_STREAM, location.audioUri());
+                    intent.setClipData(ClipData.newRawUri("Audio", location.audioUri()));
                     intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                     if (action == LocalAudioMenu.Action.SHARE) {
                         intent = Intent.createChooser(intent, getApplication().getString(com.audiopile.app.R.string.share_audio));
                     }
                 }
-                result = UiState.success(new FileActionResult(action, intent));
+                result = UiState.success(new FileActionResult(action, intent, job));
             } catch (StorageException exception) {
                 result = UiState.error(null, exception.getMessage());
             }

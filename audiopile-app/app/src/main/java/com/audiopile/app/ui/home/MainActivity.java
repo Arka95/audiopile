@@ -27,7 +27,9 @@ import com.audiopile.app.data.storage.LibraryPreferences;
 import com.audiopile.app.data.storage.PlaylistActions;
 import com.audiopile.app.databinding.ActivityMainBinding;
 import com.audiopile.app.databinding.ActivityLibraryFoldersBinding;
+import com.audiopile.core.model.LinkType;
 import com.audiopile.core.model.PlaylistLink;
+import com.audiopile.core.model.SharedLink;
 import com.audiopile.app.jobs.ImportJobs;
 import com.audiopile.app.ui.common.AddDownloadDialog;
 import com.audiopile.app.ui.common.PlaylistActionsViewModel;
@@ -227,10 +229,7 @@ public final class MainActivity extends NavigationActivity {
         binding.newPlaylistButton.setOnClickListener(view -> {
             if (viewModel.isShowingRemotePlaylists()) {
                 com.audiopile.app.ui.common.TapFeedback.click(view);
-                showAddDownloadDialog(playlists -> {
-                    if (viewModel.isConfigured()) playlistActions.addOrSync(playlists);
-                    else queueDownloads(playlists);
-                });
+                showAddDownloadDialog(this::addRemoteLinks);
             } else if (viewModel.isConfigured()) {
                 AddToPlaylistSheet.promptName(this, name -> addToPlaylist.createPlaylist(name, null));
             }
@@ -553,8 +552,20 @@ public final class MainActivity extends NavigationActivity {
                 }).show();
     }
 
-    /** Use the same playlist URL prompt from either tab, keeping each queue action at its caller. */
-    private void showAddDownloadDialog(java.util.function.Consumer<List<PlaylistLink>> submit) {
+    /** Handle links added from remote playlists: playlists are added or synced there, audio goes to Downloads. */
+    private void addRemoteLinks(List<SharedLink> links) {
+        List<SharedLink> audio = links.stream().filter(link -> link.type() == LinkType.AUDIO).toList();
+        if (!viewModel.isConfigured() || audio.size() == links.size()) {
+            queueDownloads(links);
+            return;
+        }
+        playlistActions.addOrSync(links.stream().filter(link -> link.type() == LinkType.PLAYLIST)
+                .map(SharedLink::playlist).toList());
+        if (!audio.isEmpty()) queueDownloads(audio);
+    }
+
+    /** Use the same link prompt from either tab, keeping each queue action at its caller. */
+    private void showAddDownloadDialog(java.util.function.Consumer<List<SharedLink>> submit) {
         AddDownloadDialog.show(this, ((AudiopileApplication) getApplication()).getPlaylistImporters(), submit);
     }
 
@@ -576,7 +587,7 @@ public final class MainActivity extends NavigationActivity {
                 if (item.getUri() != null) texts.add(item.getUri().toString());
             }
         }
-        List<PlaylistLink> urls = ((AudiopileApplication) getApplication()).getPlaylistImporters().fromText(texts);
+        List<SharedLink> urls = ((AudiopileApplication) getApplication()).getPlaylistImporters().sharedLinks(texts);
         if (urls.isEmpty()) {
             Snackbar.make(binding.getRoot(), R.string.invalid_share, Snackbar.LENGTH_LONG).show();
             return;
@@ -584,18 +595,18 @@ public final class MainActivity extends NavigationActivity {
         queueDownloads(urls);
     }
 
-    /** Queue validated playlists once a library is available.
+    /** Queue validated playlist and audio links once a library is available.
      * First-time shares and pasted links use the existing picker before WorkManager starts.
      */
-    private void queueDownloads(List<PlaylistLink> playlists) {
+    private void queueDownloads(List<SharedLink> links) {
         if (!viewModel.isConfigured()) {
-            for (PlaylistLink playlist : playlists) pendingDownloadUrls.add(playlist.url());
+            for (SharedLink link : links) pendingDownloadUrls.add(link.url());
             showDownloads(true);
             launchDirectoryPicker();
             return;
         }
-        ImportJobs.enqueue(this, playlists, false);
-        showQueuedDownloads(getString(R.string.jobs_queued, playlists.size()));
+        ImportJobs.enqueue(this, links);
+        showQueuedDownloads(getResources().getQuantityString(R.plurals.downloads_queued, links.size(), links.size()));
     }
 
     /** Submit the deferred links once the selected folder is accessible.
@@ -603,9 +614,10 @@ public final class MainActivity extends NavigationActivity {
      */
     private void queuePendingDownloads() {
         if (pendingDownloadUrls.isEmpty()) return;
-        List<PlaylistLink> playlists = pendingDownloadUrls.stream().map(PlaylistLink::new).toList();
+        List<SharedLink> links = ((AudiopileApplication) getApplication()).getPlaylistImporters()
+                .sharedLinks(pendingDownloadUrls);
         pendingDownloadUrls.clear();
-        queueDownloads(playlists);
+        queueDownloads(links);
     }
 
     /** Report a folder setup error and offer another attempt when downloads are waiting. */

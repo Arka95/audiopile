@@ -1,10 +1,10 @@
 package com.audiopile.cli;
 
 import com.audiopile.core.interfaces.AudioPaths;
+import com.audiopile.core.interfaces.IAudioEdit;
 import com.audiopile.core.interfaces.ICancellation;
 import com.audiopile.core.interfaces.ILibraryRoot;
 import com.audiopile.core.interfaces.ITextFiles;
-import com.audiopile.core.metadata.AudioMetadata;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -124,18 +124,22 @@ final class DirectoryLibraryRoot implements ILibraryRoot {
     }
 
     /**
-     * Tags a staged copy and swaps it in, so the original stays intact if tagging fails.
-     * Cancellation is checked after the copy and before tagging; any failure leaves the original untouched.
+     * Edits a staged copy and swaps it in, so the original stays intact if the edit fails. The copy keeps the file
+     * extension, which selects the tag format; its leading dot keeps it out of {@link #audioPaths}.
+     * Cancellation is checked before the edit and before the swap; any failure leaves the original untouched.
      */
-    @Override public void addMissingCoverArt(String audioPath, byte[] coverArt, ICancellation cancellation)
+    @Override public boolean rewriteAudio(String audioPath, IAudioEdit edit, ICancellation cancellation)
             throws Exception {
         Path audio = audioFile(audioPath);
-        Path staged = Files.createTempFile(audio.getParent(), ".cover-art-", ".part");
+        String name = audio.getFileName().toString();
+        Path staged = Files.createTempFile(audio.getParent(), ".tags-", name.substring(name.lastIndexOf('.')));
         try {
             Files.copy(audio, staged, StandardCopyOption.REPLACE_EXISTING);
             cancellation.check();
-            AudioMetadata.addMissingCoverArt(staged.toFile(), coverArt);
+            if (!edit.apply(staged.toFile())) return false;
+            cancellation.check();
             replace(staged, audio);
+            return true;
         } finally {
             Files.deleteIfExists(staged);
         }
