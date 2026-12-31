@@ -75,7 +75,8 @@ public class YouTubeAudioDownloaderTest {
 
     @Test public void invalidAudioIsQuarantinedAndMissingPreferredContainerFailsExplicitly() throws Exception {
         FakeExtractor extractor = new FakeExtractor();
-        try (var group = group(extractor, new byte[]{1, 2, 3});
+        File parent = temp.newFolder();
+        try (var group = group(parent, extractor, new byte[]{1, 2, 3});
              var child = group.open(TRACK, ignored -> {})) {
             assertEquals(ImportFailure.Code.INVALID_SOURCE,
                     assertThrows(ImportFailure.class, () -> child.download(TRACK, VIDEO, false)).code());
@@ -85,6 +86,7 @@ public class YouTubeAudioDownloaderTest {
             assertEquals(ImportFailure.Code.SOURCE_UNAVAILABLE,
                     assertThrows(ImportFailure.class, () -> child.download(TRACK, VIDEO, true)).code());
         }
+        assertEquals("Closing removes the quarantined file with its work folder", 0, parent.list().length);
     }
 
     @Test public void cancellingMetadataJoinsOnlyItsOwnerAndLeavesOtherGroupsUsable() throws Exception {
@@ -139,7 +141,11 @@ public class YouTubeAudioDownloaderTest {
     }
 
     private YouTubeAudioDownloaderFactory group(FakeExtractor extractor, byte[] source) throws Exception {
-        return new YouTubeAudioDownloaderFactory(temp.newFolder(), "test", SETTINGS, () -> {},
+        return group(temp.newFolder(), extractor, source);
+    }
+
+    private static YouTubeAudioDownloaderFactory group(File parent, FakeExtractor extractor, byte[] source) {
+        return new YouTubeAudioDownloaderFactory(parent, "test", SETTINGS, () -> {},
                 new DownloaderEngines(extractor,
                         url -> new HttpAudioDownloaderTest.FakeConnection(200, source, source.length, null),
                         (file, format, stop) -> {}), null);

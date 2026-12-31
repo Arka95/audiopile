@@ -17,7 +17,6 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
-import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -71,7 +70,7 @@ public final class YouTubeAudioDownloader implements IAudioDownloader {
                 "audiopile-" + StableIds.hash(factory.runId()).substring(0, 16) + "-" + UUID.randomUUID());
         transfer = new HttpAudioDownloader(factory.engines().connections(), this::check);
         coverArt = new CoverArtLoader(factory.engines().connections(), factory.engines().images(),
-                factory.coverArtCache(), this::check);
+                factory.coverArtCache(), this::check, factory::measure);
     }
 
     /** Read a playlist through the shared extractor, mapping parser failures to a source-format failure. */
@@ -290,23 +289,15 @@ public final class YouTubeAudioDownloader implements IAudioDownloader {
     }
 
     /**
-     * Cancel, delete the output, keep only the 10 newest quarantined files for diagnosis, remove the work directory if it
-     * is empty, and always unregister from the factory even when cleanup throws.
+     * Cancel, delete the whole work directory with its partial output and quarantined files, and always unregister from
+     * the factory even when cleanup throws. A finished download has already been copied to the library by then.
      */
     @Override public void close() throws IOException {
         cancel();
         synchronized (this) {
             try {
-                clearOutput();
-                File directory = new File(root, ".quarantine");
-                File[] retained = directory.listFiles(file -> file.getName().endsWith(".invalid")
-                        && Files.isRegularFile(file.toPath(), LinkOption.NOFOLLOW_LINKS));
-                if (retained != null) {
-                    java.util.Arrays.sort(retained, Comparator.comparingLong(File::lastModified).reversed());
-                    for (int index = 10; index < retained.length; index++) Files.deleteIfExists(retained[index].toPath());
-                }
-                String[] children = root.list();
-                if (children != null && children.length == 0) Files.deleteIfExists(root.toPath());
+                output = null;
+                WorkFolders.delete(root);
             } finally {
                 factory.release(this);
             }

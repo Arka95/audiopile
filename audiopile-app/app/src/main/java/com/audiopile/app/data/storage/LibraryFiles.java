@@ -32,6 +32,8 @@ import java.util.UUID;
 /** SAF access to the selected Audiopile root: Music, Playlists and data, without broad storage access. */
 public final class LibraryFiles {
     public record AudioFile(String path, DocumentFile document) {}
+    /** Staged files older than this belong to a job whose process died; no running job keeps one this long. */
+    private static final long ABANDONED_MILLIS = java.util.concurrent.TimeUnit.DAYS.toMillis(1);
     private final ContentResolver resolver;
     private final DocumentFile root;
     private final File cacheDirectory;
@@ -99,21 +101,18 @@ public final class LibraryFiles {
         return child(directory, name) == null ? Optional.empty() : Optional.of(readText(directory, name));
     }
 
-    public int removeImportDiagnostics() throws IOException {
+    /** Deletes the per-import metric files that earlier versions left in {@code data}, and returns how many. */
+    int removeImportDiagnostics() throws IOException {
         DocumentFile data = child(root, "data");
         if (data == null || !data.isDirectory()) return 0;
         int removed = 0;
-        try {
-            for (DocumentFile file : data.listFiles()) {
-                String name = file.getName();
-                if (name != null && name.matches(
-                        "import-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.metrics\\.json")) {
-                    if (!file.delete()) throw new IOException("Unable to remove an old import diagnostic file.");
-                    removed++;
-                }
+        for (FolderListing.Item file : FolderListing.read(resolver, data.getUri())) {
+            if (!file.name().matches(
+                    "import-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.metrics\\.json")) continue;
+            if (!DocumentsContract.deleteDocument(resolver, file.uri())) {
+                throw new IOException("Unable to remove an old import diagnostic file.");
             }
-        } catch (SecurityException exception) {
-            throw new IOException("Unable to clean old import diagnostic files.", exception);
+            removed++;
         }
         return removed;
     }
@@ -323,25 +322,47 @@ public final class LibraryFiles {
         return DocumentsContract.buildDocumentUriUsingTree(music.getUri(), id);
     }
 
-    /** Returns the lower-cased file name to document id map of Music, listing the folder once until it is invalidated. */
+    /**
+     * Returns the lower-cased file name to document id map of Music, listing the folder once until it is
+     * invalidated. Staged files that an interrupted job left behind more than a day ago are deleted on the way.
+     */
     private Map<String, String> musicListing(DocumentFile music) throws IOException {
         synchronized (listingLock) {
             if (musicListing != null) return musicListing;
             Map<String, String> ids = new HashMap<>();
-            Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(
-                    music.getUri(), DocumentsContract.getDocumentId(music.getUri()));
-            try (Cursor cursor = resolver.query(children, new String[]{
-                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-                    DocumentsContract.Document.COLUMN_DISPLAY_NAME}, null, null, null)) {
-                if (cursor == null) throw new IOException("Unable to list library documents.");
-                while (cursor.moveToNext()) {
-                    String name = cursor.getString(1);
-                    if (name != null) ids.putIfAbsent(name.toLowerCase(Locale.ROOT), cursor.getString(0));
-                }
+            for (FolderListing.Item item : FolderListing.read(resolver, music.getUri())) {
+                if (isAbandonedStaging(item)) deleteAbandoned(item);
+                else ids.putIfAbsent(item.name().toLowerCase(Locale.ROOT),
+                        DocumentsContract.getDocumentId(item.uri()));
             }
             musicListing = ids;
             return ids;
         }
+    }
+
+    /** Tells whether a Music file is a partial copy this app started over a day ago, judged by its name and modified time. */
+    private static boolean isAbandonedStaging(FolderListing.Item item) {
+        return item.isFile() && item.name().endsWith(".part")
+                && (item.name().startsWith(".download-") || item.name().startsWith(".artwork-"))
+                && item.modified() > 0 && System.currentTimeMillis() - item.modified() > ABANDONED_MILLIS;
+    }
+
+    /** Deletes one abandoned partial copy; a failure is logged by type and the file is tried again on a later listing. */
+    private void deleteAbandoned(FolderListing.Item item) {
+        try {
+            DocumentsContract.deleteDocument(resolver, item.uri());
+        } catch (IOException | RuntimeException failure) {
+            android.util.Log.w("AudiopileStorage",
+                    "Abandoned staging file kept: " + failure.getClass().getSimpleName());
+        }
+    }
+
+    /** Deletes cover art working copies in the app cache that are over a day old, left when the app process ended mid-edit. */
+    private void deleteAbandonedCovers() {
+        long oldest = System.currentTimeMillis() - ABANDONED_MILLIS;
+        File[] abandoned = cacheDirectory.listFiles(file -> file.getName().startsWith("audiopile-artwork-")
+                && file.lastModified() > 0 && file.lastModified() < oldest);
+        if (abandoned != null) for (File file : abandoned) file.delete();
     }
 
     /** Drops the cached Music listing after this class changes or loses track of a file in that folder. */
@@ -367,6 +388,7 @@ public final class LibraryFiles {
         DocumentFile parent = prior.getParentFile();
         String name = prior.getName();
         if (parent == null || name == null) throw new IOException("The audio folder is unavailable.");
+        deleteAbandonedCovers();
         File staged = File.createTempFile("audiopile-artwork-",
                 name.substring(name.lastIndexOf('.')), cacheDirectory);
         DocumentFile pending = null;

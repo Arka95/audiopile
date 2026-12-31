@@ -1,5 +1,6 @@
 package com.audiopile.core;
 
+import com.audiopile.core.downloader.WorkFolders;
 import com.audiopile.core.downloader.YouTubeAudioDownloaderFactory;
 import com.audiopile.core.interfaces.ICancellation;
 import com.audiopile.core.importing.DownloadRetryHandler;
@@ -102,11 +103,12 @@ public final class PlaylistImportJob {
     }
 
     /**
-     * Opens everything a run needs, in order: opens the CSV Store, then creates the downloader factory, the library
-     * and the provider registry. If a later step fails, the Store is closed again. The caller closes the result; it
-     * may throw {@link InvalidStoreException} when the Store's CSV files are invalid.
+     * Opens everything a run needs, in order: removes work folders an ended process left behind, opens the CSV Store,
+     * then creates the downloader factory, the library and the provider registry. If a later step fails, the Store is
+     * closed again. The caller closes the result; it may throw {@link InvalidStoreException} when the Store's CSV files are invalid.
      */
     RunWiring open(ICancellation cancellation, ImportMetrics metrics) throws Exception {
+        WorkFolders.deleteAbandoned(host.workDirectory(), System.currentTimeMillis());
         IPlaylistStore store = metrics.measure("store_open", () -> new CsvPlaylistStore(host.root().csvFiles()));
         try {
             YouTubeAudioDownloaderFactory downloaders = new YouTubeAudioDownloaderFactory(

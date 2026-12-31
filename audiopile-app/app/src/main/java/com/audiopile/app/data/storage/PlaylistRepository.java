@@ -28,11 +28,13 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
@@ -49,6 +51,11 @@ public final class PlaylistRepository {
     private final M3uCodec codec;
     private final LibraryScanner libraryScanner;
     private final PlaylistRecovery recovery;
+    private final MusicFolders musicFolders;
+    /** Entries of unchanged playlist files; guarded by this repository's monitor. */
+    private final ParsedFileCache<List<PlaylistEntry>> parsedPlaylists =
+            new ParsedFileCache<>(System::currentTimeMillis);
+    private final AtomicBoolean diagnosticsRemoved = new AtomicBoolean();
     private final ReentrantLock configurationLock;
 
     public PlaylistRepository(Context context, LibraryPreferences preferences, ReentrantLock configurationLock) {
@@ -59,6 +66,8 @@ public final class PlaylistRepository {
         this.libraryScanner = new LibraryScanner(appContext);
         this.configurationLock = configurationLock;
         this.recovery = new PlaylistRecovery(appContext, preferences);
+        this.musicFolders = new MusicFolders(contentResolver,
+                root -> requireChildDirectory(root, "Music", false).getUri());
     }
 
     public void setLibraryRoot(Uri uri) {
@@ -78,59 +87,68 @@ public final class PlaylistRepository {
         return root != null && root.getName() != null ? root.getName() : "Audiopile directory";
     }
 
+    /** Lists the local playlists after recovering interrupted updates; only changed M3U files are read again. */
     public synchronized List<PlaylistSummary> loadPlaylistSummaries() throws StorageException {
-        try {
-            int removed = new LibraryFiles(appContext, preferences.getLibraryRoot()).removeImportDiagnostics();
-            if (removed > 0) android.util.Log.i(
-                    "AudiopileStorage", "Removed obsolete import metric files: " + removed);
-        } catch (IOException exception) {
-            throw new StorageException("Unable to remove old import diagnostic files.", exception);
-        }
-        DocumentFile playlistsDirectory = requireChildDirectory("Playlists", true);
-        recovery.recoverAll(playlistsDirectory);
+        return readSummaries(recovery.recoverAll(requireChildDirectory("Playlists", true)), false);
+    }
+
+    /** Reads the listed playlists, taking unchanged files from memory, and sorts them by file name. */
+    private List<PlaylistSummary> readSummaries(PlaylistRecovery.Recovered folder, boolean writableOnly)
+            throws StorageException {
         List<PlaylistSummary> playlists = new ArrayList<>();
-        for (DocumentFile file : safeListFiles(playlistsDirectory)) {
-            if (!file.isFile() || !isPlaylistFile(file.getName())) {
-                continue;
-            }
-            PlaylistDocument playlist = readPlaylist(file);
+        Set<String> present = new HashSet<>();
+        for (FolderListing.Item file : folder.playlists()) {
+            present.add(file.uri().toString());
+            if (writableOnly && !file.writable()) continue;
             playlists.add(new PlaylistSummary(
-                    playlist.getName(),
-                    safeName(file),
-                    playlist.getDocumentUri(),
-                    playlist.getEntries().size(),
-                    file.lastModified()));
+                    removePlaylistExtension(file.name()),
+                    file.name(),
+                    file.uri().toString(),
+                    readEntries(file).size(),
+                    file.modified()));
         }
+        parsedPlaylists.keepOnly(present);
         playlists.sort(Comparator.comparing(PlaylistSummary::getFileName, String.CASE_INSENSITIVE_ORDER));
         return playlists;
     }
 
+    /** Loads one local playlist from its M3U file, following a replaced document to its new URI. */
     public synchronized PlaylistDocument loadPlaylist(String documentUri) throws StorageException {
-        DocumentFile directory = requireChildDirectory("Playlists", false);
-        documentUri = PlaylistRecovery.resolveAlias(documentUri, recovery.recoverAll(directory));
-        DocumentFile file = playlistChild(directory, documentUri);
-        if (file == null || !file.canRead()) {
-            throw new StorageException("The playlist file is unavailable or cannot be read.");
+        PlaylistRecovery.Recovered folder = recovery.recoverAll(requireChildDirectory("Playlists", false));
+        FolderListing.Item file = folder.playlist(PlaylistRecovery.resolveAlias(documentUri, folder.aliases()));
+        if (file == null) throw new StorageException("The playlist file is unavailable or cannot be read.");
+        return new PlaylistDocument(removePlaylistExtension(file.name()), file.uri().toString(),
+                withMissingMetadata(readEntries(file)));
+    }
+
+    /**
+     * Fills in titles and artists for entries whose playlist file has none.
+     * The library index answers for scanned songs; only songs missing from it are opened to read their tags.
+     */
+    private List<PlaylistEntry> withMissingMetadata(List<PlaylistEntry> entries) throws StorageException {
+        if (entries.stream().allMatch(PlaylistEntry::hasMetadata)) return entries;
+        Map<String, LibraryTrack> indexed = new HashMap<>();
+        for (LibraryTrack track : getCachedLibraryTracks()) {
+            indexed.put(normalizePath(track.getRelativePlaylistPath()), track);
         }
-        PlaylistDocument playlist = readPlaylist(file);
-        List<PlaylistEntry> entries = new ArrayList<>();
-        for (PlaylistEntry entry : playlist.getEntries()) {
-            PlaylistEntry metadata = entry.hasMetadata() ? entry : entryWithTags(entry.getPath());
-            entries.add(entry.withDisplayMetadata(metadata.getTitle(), metadata.getArtist()));
+        List<PlaylistEntry> complete = new ArrayList<>(entries.size());
+        for (PlaylistEntry entry : entries) {
+            LibraryTrack track = entry.hasMetadata() ? null : indexed.get(normalizePath(entry.getPath()));
+            if (track != null) {
+                complete.add(entry.withDisplayMetadata(track.getTitle(), track.getArtist()));
+            } else {
+                PlaylistEntry metadata = entry.hasMetadata() ? entry : entryWithTags(entry.getPath());
+                complete.add(entry.withDisplayMetadata(metadata.getTitle(), metadata.getArtist()));
+            }
         }
-        return new PlaylistDocument(playlist.getName(), playlist.getDocumentUri(), entries);
+        return complete;
     }
 
     /** Return writable local documents for destination pickers, requiring writable replacement storage too. */
     public synchronized List<PlaylistSummary> loadWritablePlaylistSummaries() throws StorageException {
         DocumentFile directory = requireChildDirectory("Playlists", false);
         if (!directory.canWrite()) return List.of();
-        List<PlaylistSummary> writable = new ArrayList<>();
-        for (PlaylistSummary playlist : loadPlaylistSummaries()) {
-            DocumentFile file = playlistChild(directory, playlist.getDocumentUri());
-            if (file != null && file.canWrite()) writable.add(playlist);
-        }
-        return List.copyOf(writable);
+        return List.copyOf(readSummaries(recovery.recoverAll(directory), true));
     }
 
     /** Delete only a selected M3U document inside the configured Playlists directory.
@@ -139,7 +157,7 @@ public final class PlaylistRepository {
     public synchronized void deletePlaylist(String documentUri) throws StorageException {
         try {
             DocumentFile directory = requireChildDirectory("Playlists", false);
-            documentUri = recovery.recoverAll(directory).getOrDefault(documentUri, documentUri);
+            documentUri = recovery.recoverAll(directory).aliases().getOrDefault(documentUri, documentUri);
             for (DocumentFile file : safeListFiles(directory)) {
                 if (file.getUri().toString().equals(documentUri)
                         && file.isFile() && isPlaylistFile(file.getName())) {
@@ -162,7 +180,7 @@ public final class PlaylistRepository {
         String name = PlaylistNameChecks.validate(requestedName);
         try {
             DocumentFile directory = requireChildDirectory("Playlists", false);
-            documentUri = recovery.recoverAll(directory).getOrDefault(documentUri, documentUri);
+            documentUri = recovery.recoverAll(directory).aliases().getOrDefault(documentUri, documentUri);
             DocumentFile file = playlistChild(directory, documentUri);
             if (file == null) throw new StorageException("The playlist file is no longer available.");
             String filename = safeName(file);
@@ -178,7 +196,7 @@ public final class PlaylistRepository {
             PlaylistDocument current = readPlaylist(file);
             LibraryFiles files = new LibraryFiles(appContext, preferences.getLibraryRoot());
             String updated = files.renamePlaylist(file, renamed);
-            recovery.afterWrite(files, documentUri);
+            recovery.afterWrite(documentUri);
             return new PlaylistDocument(removePlaylistExtension(safeName(file)), updated, current.getEntries());
         } catch (IOException | SecurityException exception) {
             throw new StorageException("Unable to rename the playlist. Check folder access and try again.", exception);
@@ -199,16 +217,51 @@ public final class PlaylistRepository {
         return libraryScanner.cachedTracks(Uri.parse(root));
     }
 
+    /**
+     * Return the songs of a captured root from its index, scanning only when nothing is indexed yet.
+     * Takes no configuration lock, so it also works while a Sync is running. Throws when the root changed.
+     */
+    public List<LibraryTrack> getLibraryTracks(String root) throws StorageException {
+        List<LibraryTrack> indexed = getCachedLibraryTracks(root);
+        if (!indexed.isEmpty()) return indexed;
+        if (!root.equals(String.valueOf(preferences.getLibraryRoot()))) {
+            throw new StorageException("The selected library changed.");
+        }
+        return loadLibraryTracks();
+    }
+
+    /** Returns the indexed cover art version of a playlist entry's song, or "" when the song is not indexed. */
+    public String getCoverArtVersion(String root, String playlistPath) throws StorageException {
+        return libraryScanner.coverArtVersion(root, playlistPath);
+    }
+
     public long getLibraryIndexGeneration() throws StorageException {
         return libraryScanner.generation(preferences.getLibraryRoot());
     }
 
-    /** Reconcile SAF files into the persistent index, re-reading tags only for changed files. */
-    public synchronized List<LibraryTrack> loadLibraryTracks() throws StorageException {
+    /**
+     * Reconcile SAF files into the persistent index, re-reading tags only for changed files.
+     * Runs outside this repository's monitor, so opening or editing a playlist never waits for a scan.
+     */
+    public List<LibraryTrack> loadLibraryTracks() throws StorageException {
         Uri root = preferences.getLibraryRoot();
         if (root == null) throw new StorageException("Choose an Audiopile directory first.");
         DocumentFile musicDirectory = requireChildDirectory(root, "Music", false);
-        return libraryScanner.scan(root, musicDirectory);
+        List<LibraryTrack> tracks = libraryScanner.scan(root, musicDirectory);
+        if (diagnosticsRemoved.compareAndSet(false, true)) removeImportDiagnostics(root);
+        return tracks;
+    }
+
+    /** Delete obsolete metric files of earlier versions; a failure is only logged and never affects the scan. */
+    private void removeImportDiagnostics(Uri root) {
+        try {
+            int removed = new LibraryFiles(appContext, root).removeImportDiagnostics();
+            if (removed > 0) android.util.Log.i(
+                    "AudiopileStorage", "Removed obsolete import metric files: " + removed);
+        } catch (IOException | RuntimeException failure) {
+            android.util.Log.w("AudiopileStorage",
+                    "Obsolete import metric files kept: " + failure.getClass().getSimpleName());
+        }
     }
 
     public synchronized PlaylistDocument addTracks(String documentUri, List<String> paths) throws StorageException {
@@ -349,22 +402,29 @@ public final class PlaylistRepository {
         return loadPlaylist(uri);
     }
 
+    /** Returns the entries of a listed playlist, reading the file only when it changed since the last read. */
+    private List<PlaylistEntry> readEntries(FolderListing.Item file) throws StorageException {
+        return parsedPlaylists.get(file.uri().toString(), file.size(), file.modified(),
+                () -> readPlaylistDocument(file.uri(), file.name()).entries());
+    }
+
     private PlaylistDocument readPlaylist(DocumentFile file) throws StorageException {
-        M3uCodec.Document content = readPlaylistDocument(file);
+        M3uCodec.Document content = readPlaylistDocument(file.getUri(), safeName(file));
         return new PlaylistDocument(
                 removePlaylistExtension(file.getName()),
                 file.getUri().toString(),
                 content.entries());
     }
 
-    private M3uCodec.Document readPlaylistDocument(DocumentFile file) throws StorageException {
-        try (InputStream input = contentResolver.openInputStream(file.getUri())) {
+    /** Reads and parses one M3U file; the name is only used in the error message. */
+    private M3uCodec.Document readPlaylistDocument(Uri file, String name) throws StorageException {
+        try (InputStream input = contentResolver.openInputStream(file)) {
             if (input == null) {
                 throw new StorageException("The playlist provider did not return readable content.");
             }
             return codec.readDocument(new InputStreamReader(input, StandardCharsets.UTF_8));
         } catch (IOException | SecurityException exception) {
-            throw new StorageException("Unable to read playlist " + safeName(file) + '.', exception);
+            throw new StorageException("Unable to read playlist " + name + '.', exception);
         }
     }
 
@@ -380,12 +440,9 @@ public final class PlaylistRepository {
      */
     public AudioLocation resolveAudio(Uri root, String path) throws StorageException {
         try {
-            DocumentFile file = musicFile(root, path);
-            DocumentFile parent = file.getParentFile();
-            if (parent == null) throw new StorageException("The containing music folder is unavailable.");
-            String mime = file.getType();
-            return new AudioLocation(file.getUri(), parent.getUri(),
-                    mime != null && mime.startsWith("audio/") ? mime : "audio/*");
+            MusicFolders.Audio audio = musicFolders.find(root, musicSegments(path));
+            return new AudioLocation(audio.uri(), audio.folder(),
+                    audio.mime().startsWith("audio/") ? audio.mime() : "audio/*");
         } catch (SecurityException exception) {
             throw new StorageException("Audiopile no longer has access to this audio file.", exception);
         }
@@ -431,7 +488,8 @@ public final class PlaylistRepository {
                     return result;
                 }
                 public String writePlaylist(String uri, List<PlaylistEntry> entries) throws StorageException {
-                    uri = recovery.recoverAll(requireChildDirectory("Playlists", false)).getOrDefault(uri, uri);
+                    uri = recovery.recoverAll(requireChildDirectory("Playlists", false))
+                            .aliases().getOrDefault(uri, uri);
                     return PlaylistRepository.this.writePlaylist(uri, entries);
                 }
                 public void clearCheckpoints() throws StorageException { checkpoints.clear(); }
@@ -471,10 +529,11 @@ public final class PlaylistRepository {
         return file;
     }
 
+    /** Build an entry titled from the audio file's own tags, or from its filename when the file cannot be read. */
     private PlaylistEntry entryWithTags(String path) {
         try {
-            DocumentFile file = musicFile(path);
-            AudioMetadata.Tags tags = libraryScanner.readTags(file);
+            MusicFolders.Audio audio = musicFolders.find(preferences.getLibraryRoot(), musicSegments(path));
+            AudioMetadata.Tags tags = libraryScanner.readTags(audio.uri(), audio.name());
             return new PlaylistEntry(path, tags.title(), tags.artist(), -1);
         } catch (StorageException | SecurityException exception) {
             return PlaylistEntry.fromPath(path);
@@ -493,14 +552,14 @@ public final class PlaylistRepository {
             if (current == null || current.getName() == null) {
                 throw new StorageException("The playlist file is no longer available.");
             }
-            M3uCodec.Document document = readPlaylistDocument(current);
+            M3uCodec.Document document = readPlaylistDocument(current.getUri(), safeName(current));
             if (expected != null && !sameSnapshot(document.entries(), expected)) {
                 throw new StorageException("The playlist changed outside Audiopile. Refresh and try again.");
             }
             byte[] bytes = serialize(document.withEntries(entries));
             LibraryFiles files = new LibraryFiles(appContext, preferences.getLibraryRoot());
             String updated = files.writePlaylist(current.getName(), new String(bytes, StandardCharsets.UTF_8));
-            recovery.afterWrite(files, documentUri);
+            recovery.afterWrite(documentUri);
             return updated;
         } catch (IOException | SecurityException exception) {
             throw new StorageException("Unable to update the playlist file.", exception);

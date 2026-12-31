@@ -7,6 +7,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorCompletionService;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 /**
  * Runs download tasks on a bounded thread pool with a rolling window: as soon as one task finishes
@@ -16,6 +17,7 @@ import java.util.concurrent.TimeUnit;
 public final class DownloadBatches {
     public static final int HARD_MAX = 10;
     public static final int DEFAULT_PARALLEL = 3;
+    private static final long CANCELLATION_POLL_MILLIS = 250;
     public interface IOperation<T> { void run(T item) throws Exception; }
     private DownloadBatches() {}
 
@@ -26,13 +28,14 @@ public final class DownloadBatches {
 
     /**
      * Runs every item with at most {@code limit(requested)} concurrent tasks, submitting a new item
-     * each time one completes. The first task failure is rethrown; on any failure the {@code cancel}
-     * hook stops owned native processes, the pool is shut down now, and all threads are joined
-     * (uninterruptibly, restoring the interrupt flag) before this method returns, so store and
+     * each time one completes. The first task failure is rethrown. {@code cancellation} is checked several
+     * times a second while tasks run, so a stop request is noticed even when every task is blocked. On any
+     * failure or stop the {@code cancel} hook ends blocked work, the pool is shut down now, and all threads
+     * are joined (uninterruptibly, restoring the interrupt flag) before this method returns, so store and
      * playlist finalization never races a running task.
      */
-    public static <T> void run(List<T> items, int requested, IOperation<T> operation, Runnable cancel)
-            throws Exception {
+    public static <T> void run(List<T> items, int requested, IOperation<T> operation,
+            ICancellation cancellation, Runnable cancel) throws Exception {
         if (items.isEmpty()) return;
         int parallel = Math.min(limit(requested), items.size());
         ExecutorService executor = Executors.newFixedThreadPool(parallel);
@@ -48,7 +51,7 @@ public final class DownloadBatches {
             }
             while (finished < items.size()) {
                 try {
-                    completed.take().get();
+                    awaitNext(completed, cancellation).get();
                 } catch (ExecutionException exception) {
                     if (exception.getCause() instanceof Exception cause) throw cause;
                     if (exception.getCause() instanceof Error cause) throw cause;
@@ -87,6 +90,16 @@ public final class DownloadBatches {
                 }
                 if (interrupted) Thread.currentThread().interrupt();
             }
+        }
+    }
+
+    /** Waits for the next finished task, checking {@code cancellation} between short waits; it throws once a stop was requested. */
+    private static Future<Void> awaitNext(ExecutorCompletionService<Void> completed, ICancellation cancellation)
+            throws InterruptedException {
+        while (true) {
+            Future<Void> next = completed.poll(CANCELLATION_POLL_MILLIS, TimeUnit.MILLISECONDS);
+            if (next != null) return next;
+            cancellation.check();
         }
     }
 }

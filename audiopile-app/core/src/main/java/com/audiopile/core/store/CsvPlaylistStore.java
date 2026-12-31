@@ -108,6 +108,18 @@ public final class CsvPlaylistStore implements IPlaylistStore {
         return result;
     }
 
+    /** Groups all in-memory tracks in one pass, then sorts each playlist's tracks by provider position. */
+    @Override public synchronized Map<String, List<StoredTrack>> tracksByPlaylist() {
+        Map<String, List<StoredTrack>> result = new LinkedHashMap<>();
+        for (StoredTrack track : tracks.values()) {
+            result.computeIfAbsent(track.playlistUrl(), url -> new ArrayList<>()).add(track);
+        }
+        for (List<StoredTrack> playlist : result.values()) {
+            playlist.sort(Comparator.comparingInt(track -> track.track().position()));
+        }
+        return result;
+    }
+
     /**
      * Removes one playlist and all its track occurrences while preserving other playlists. Writes the tracks file
      * first, then the playlists file; if the second write fails the previous track file is rewritten so the pair

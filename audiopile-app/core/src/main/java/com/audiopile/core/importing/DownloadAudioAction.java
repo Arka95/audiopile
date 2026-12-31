@@ -88,7 +88,8 @@ final class DownloadAudioAction implements IImportAction<ImportStages.Prepared, 
         Map<String, StoredTrack> changed = new java.util.concurrent.ConcurrentHashMap<>();
         Throwable failure = null;
         try {
-            DownloadBatches.run(groups, parallelism, group -> processGroup(group, scope, changed), downloaders::cancel);
+            DownloadBatches.run(groups, parallelism, group -> processGroup(group, scope, changed),
+                    run.cancellation, downloaders::cancel);
         } catch (Exception | Error error) {
             failure = error;
             throw error;

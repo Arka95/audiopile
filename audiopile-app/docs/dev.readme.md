@@ -35,7 +35,7 @@ metadata, identity, partial results and failure behavior. See
 | Module | Responsibility |
 |---|---|
 | `host` | Android adapters for core's host interfaces (SAF library root, SQL databases, preferences state, WebView browser sessions) and `AndroidImportHost` |
-| `importing/providers/youtube` | `YouTubeRelatedSongs`, the related-song lookup for recommendations on top of core's `NewPipeClient` |
+| `importing/providers/youtube` | `YouTubeRelatedTracks`, the related-song lookup for recommendations on top of core's `NewPipeClient` |
 | `core` (`audiopile-app/core`) | Playlist import, providers, downloading, retry, tagging, CoverArt images, the CSV Store and library files; see the [core developer guide](../core/docs/dev.readme.md) |
 | `data/storage` | SAF lifecycle, `LibraryScanner` indexing, `PlaylistRecovery` journal repair, M3U mutations, playlist actions and `RemotePlaylistRepository`, the app-side access to core's CSV Store |
 | `jobs` | Independent WorkManager requests, foreground lifecycle, cancellation and safe progress/metrics |
@@ -49,24 +49,24 @@ metadata, identity, partial results and failure behavior. See
 | Area | Responsibility and behavior |
 |---|---|
 | Navigation | `NavigationActivity` owns the pinned shell and IME insets. `MainActivity` switches Playlists, All Songs, Folders and Downloads within that same shell; reselecting a tab does not reopen it. The global header appears only on Playlists home; its drawer contains Settings and About. |
-| Song browsing | `LibrarySongsContent` and `LibrarySongsViewModel` share an SQLite-indexed SAF library and case-insensitive search. `LibraryScanner` reconciles the tree, reuses unchanged tags and prunes removed paths; cached rows display immediately. |
-| Folder browsing | `LibraryFoldersContent` scopes the same indexed snapshot to a saved Music path, embedded in Home or hosted by the legacy `LibraryFoldersActivity`. Its keyed models and separately saved widget hierarchy keep folder search independent of All Songs across tab switches and recreation. `LibrarySongList` derives immediate child directories and direct songs with exact path boundaries; folder counts include descendants. `LibraryFolderAdapter` prefixes shared song rows through `ConcatAdapter`, preserving song actions and playing-row offsets. Search applies to the current level and clears on directory changes. No extra storage scan or permission is introduced. Unit tests cover grouping, nested paths, search, refresh and confinement; synthetic layout checks cover row spacing and portrait/landscape docking. |
+| Song browsing | `LibraryTracksContent` and `LibraryTracksViewModel` share an SQLite-indexed SAF library and case-insensitive search. `LibraryScanner` reconciles the tree, reuses unchanged tags and prunes removed paths; cached rows display immediately. See [Playlist and library loading](#playlist-and-library-loading). |
+| Folder browsing | `LibraryFoldersContent` scopes the same indexed snapshot to a saved Music path, embedded in Home or hosted by the legacy `LibraryFoldersActivity`. Its keyed models and separately saved widget hierarchy keep folder search independent of All Songs across tab switches and recreation. `LibraryTrackList` derives immediate child directories and direct songs with exact path boundaries; folder counts include descendants. `LibraryFolderAdapter` prefixes shared song rows through `ConcatAdapter`, preserving song actions and playing-row offsets. Search applies to the current level and clears on directory changes. No extra storage scan or permission is introduced. Unit tests cover grouping, nested paths, search, refresh and confinement; synthetic layout checks cover row spacing and portrait/landscape docking. |
 | Artists, albums and genres | All Songs shortcuts open `LibraryBrowseActivity`. `LibraryGroups` derives case-insensitive identities and preserves song order; albums use album artist, falling back to track artist. Shared rows, song actions, scoped playback queues and landscape docking remain consistent. Search and selected group survive recreation. Index schema v2 adds album/album-artist/genre fields and a tag-version marker; the next background scan backfills older rows once, then reuses unchanged metadata. Android reads these tags alongside portable attribution, including supported local formats beyond the download containers. Pure tests cover grouping/search/restoration; an in-memory SQLite test covers migration and same-path backfill. |
-| Song rows and reordering | Both local adapters bind `item_song`; selection, numbering and membership controls vary by screen. A playlist-only `ItemTouchHelper` handles long-press dragging, animated elevation and `TapFeedback` vibration (heavy on pickup, tick per move); footer rows cannot drag. |
-| Artwork | `LocalArtworkLoader` uses an 8 MiB bitmap/miss LRU, a 32 MiB/512-file disk-thumbnail cache, two workers and a bounded queue. Thumbnails preserve the complete image and aspect ratio; their format identity prevents reuse of older cropped thumbnails. Cache keys follow the persistent library generation; recycled rows cancel obsolete requests. |
-| File actions | `SongFileActions` coordinates sharing, folder access and deletion. Song taps use native playback; external share intents grant temporary read access. |
+| Song rows and reordering | Both local adapters bind `item_track`; selection, numbering and membership controls vary by screen. A playlist-only `ItemTouchHelper` handles long-press dragging, animated elevation and `TapFeedback` vibration (heavy on pickup, tick per move); footer rows cannot drag. |
+| Artwork | `LocalCoverArtLoader` uses an 8 MiB bitmap/miss LRU, a 32 MiB/512-file disk-thumbnail cache, two workers and a queue that holds only covers on screen, because rows cancel their request when they leave. Thumbnails preserve the complete image and aspect ratio; their format identity prevents reuse of older cropped thumbnails. A disk thumbnail is keyed by the song's indexed size and modified time, so it survives syncs until that audio file changes and is shared by All Songs and playlists. Covers in memory are dropped when a job finishes, a song is deleted or the index changes, and every visible list then redraws. |
+| File actions | `AudioFileActions` coordinates sharing, folder access and deletion. Song taps use native playback; external share intents grant temporary read access. |
 | Playlist actions | `PlaylistActionsViewModel` and `PlaylistActions` coordinate remote-only sync and view-scoped deletion. Local M3U edits and URI recovery never mutate the remote Store; unfinished jobs prevent deletion. |
 | Playlist renaming | Local-only rename uses the same import/configuration guard, validates names and rejects sibling-name collisions. SAF renames retain file bytes and extension; the replacement journal follows changed URIs. The view model migrates artwork preferences and the detail screen reloads the returned identity. |
 | Playlist merging | Native local-row drag/drop confirms the drop target. `PlaylistActions` guards merges with the import/configuration lock and pending-job check; `PlaylistMerge` saves deduplicated membership through recoverable M3U writes before deleting the source. A failed deletion retains both playlists and permits an idempotent retry. |
-| Playlist choice rows | `PlaylistRows` binds `item_playlist` for Home and both `AddToPlaylistSheet` modes. It replaces artwork, labels and counts on every bind through `PlaylistArtwork`: saved local gallery cover/generated default or remote provider icon. Pickers use their captured library root, hide playlist menus and retain the same cover identity as Home without leaking recycled-row artwork. |
-| Playlist presentation | `PlaylistArtwork` assigns one of ten 256px lossless `<name>_art.webp` covers, saved by library root/name. Resource and label slots remain stable across replacements to preserve saved selections; see [artwork direction](default-album-art-prompt.md). Its black, green-outlined dialog uses a three-column, full-tile image gallery with accessible cover labels and a green selection border. Cover-prefixed preference keys migrate former icon assignments to actual artwork. Remote provider drawables are square tiles rendered directly. Shared headers stack title, count and right-aligned actions beside artwork, without a separate action row below it. Back is an unfilled arrow overlay that does not affect measurement. `Widget.Audiopile.IconButton.Compact` keeps 36dp faces inside 48dp touch targets. Local overflow offers Rename/Delete; remote playlist-screen overflow offers Delete. Portrait app-bar `scroll` without `enterAlways` restores the header after song scrolling reaches the top. |
+| Playlist choice rows | `PlaylistRows` binds `item_playlist` for Home and both `AddToPlaylistSheet` modes. It replaces artwork, labels and counts on every bind through `PlaylistCoverArt`: saved local gallery cover/generated default or remote provider icon. Pickers use their captured library root, hide playlist menus and retain the same cover identity as Home without leaking recycled-row artwork. |
+| Playlist presentation | `PlaylistCoverArt` assigns one of ten 256px lossless `<name>_art.webp` covers, saved by library root/name. Resource and label slots remain stable across replacements to preserve saved selections; see [artwork direction](default-album-art-prompt.md). Its black, green-outlined dialog uses a three-column, full-tile image gallery with accessible cover labels and a green selection border. Cover-prefixed preference keys migrate former icon assignments to actual artwork. Remote provider drawables are square tiles rendered directly. Shared headers stack title, count and right-aligned actions beside artwork, without a separate action row below it. Back is an unfilled arrow overlay that does not affect measurement. `Widget.Audiopile.IconButton.Compact` keeps 36dp faces inside 48dp touch targets. Local overflow offers Rename/Delete; remote playlist-screen overflow offers Delete. Portrait app-bar `scroll` without `enterAlways` restores the header after song scrolling reaches the top. |
 | Landscape navigation | `layout-land/activity_shell.xml` and `LandscapeNavigation` dock the existing playlist app bar, mini-player and bottom navigation left of the full-height song list. All Songs uses the same split with search/list on the right. Other destinations restore the original full-width shell. Header controls remain reachable on short screens through the left pane's overflow scrolling. `NavigationLayoutTest` checks independent list scrolling, larger text, portrait preservation and destination changes with synthetic rows. |
 | Overlay navigation | Activity content fills its frame beneath `Widget.Audiopile.BackOverlay`; 48dp unfilled controls keep shared press motion and haptics. Now Playing and Equalizer retain their menus in 48dp overflow overlays. Select Songs insets only its search field beside Back. Layout checks verify full-height content, unchanged geometry when overlays hide and unobstructed controls in portrait/landscape with larger text. |
 | Pull-to-refresh | `PlaylistRefreshControl` confirms each new user request before enqueueing work and restores the actual job indicator after cancellation. Playlist-screen pulls begin only when the header is expanded and the song list is at its start. Unique, root/mode-scoped requests survive navigation and remain separate from download jobs. All user-facing Sync entry points also confirm before preparing or queuing downloads. |
 | Transient UI | `UiPrompts` wraps dialog/menu/custom-content contexts with one black/green palette and reuses the gallery border. Bottom sheets, dropdowns and snackbars share the same tokens. Player and main themes inherit the same prompt/widget styles; domain colors, provider artwork and light/dark screen backgrounds remain intentional. Visible action names use sentence case; Refresh means metadata and Sync means downloads. |
-| Playing rows | `PlayingSongRows` shares primary-green outlines, title tint, library ownership checks and one-third-viewport scroll focus. `PlaylistSongList` retains the playing occurrence across moves/reloads. The playlist screen observes the session, follows new songs and defers playback rebinds while dragging. |
+| Playing rows | `PlayingTrackRows` shares primary-green outlines, title tint, library ownership checks and one-third-viewport scroll focus. `PlaylistTrackList` retains the playing occurrence across moves/reloads. The playlist screen observes the session, follows new songs and defers playback rebinds while dragging. |
 | Interaction feedback | Theme/widget styles share `interaction_press` scaling and themed ripples across buttons, cards, gallery tiles, mini-player and queue rows. `InteractionMotion` shares drag lift/settle timing and restores recycled playlist rows. Native press cancellation is preserved without consuming touch events. `TapFeedback` supplies click vibration, heavy pickup, and light drag-step/drop/refresh feedback through the vibrator service. |
-| Song deletion | `SongDeletion` stages removal from all local M3Us. `SongDownloadState` saves the optional blacklist exclusion, deletes Store rows and tracker records, then deletes the audio. Failure compensates the blacklist, Store, tracker and local playlists. |
+| Song deletion | `AudioDeletion` stages removal from all local M3Us. `AudioDownloadState` saves the optional blacklist exclusion, deletes Store rows and tracker records, then deletes the audio. Failure compensates the blacklist, Store, tracker and local playlists. |
 | Settings | `ui/settings` owns library, parallelism, audio, recommendation and Developer option preferences. Root changes use the import lock and active-job guards. The Developer options (`LibraryPreferences` keys `developer_database_staging` and `developer_record_performance`, both default off) become core's `DeveloperOptions` for the next Sync; `AndroidStoreDatabases` serves the `import-staging.sqlite` and `performance-stats.sqlite` databases from the app's private database folder. There is no statistics viewer; read the database directly. |
 
 `NavigationActivity` and the shared song rows keep their existing layout and
@@ -90,19 +90,21 @@ under [CC0](https://github.com/simple-icons/simple-icons/blob/14.0.0/LICENSE.md)
 | Input | Processing | Output |
 |---|---|---|
 | Current M3U entries and refresh round | `OnlineRecommender.seeds` picks up to six evenly spread "artist title" queries, rotating on each exhausted refresh. | Seed queries |
-| Seed queries | `YouTubeRelatedSongs` (NewPipe) uses the first search match, reads related videos and tries its `RD` mix when fewer than ten are returned or the related lookup fails. A failed mix preserves available related items. | Raw uploads per seed |
+| Seed queries | `YouTubeRelatedTracks` (NewPipe) uses the first search match, reads related videos and tries its `RD` mix when fewer than ten are returned or the related lookup fails. A failed mix preserves available related items. | Raw uploads per seed |
 | Raw uploads, playlist and library index | `OnlineRecommender.rank` cleans upload names, retains 60–900-second candidates, filters obvious non-songs and owned identities (filename video ID or title/artist), merges uploads and scores seed support, position and playlist/library artist affinity. | Ranked online songs; heuristic identity and relevance |
 | Ranked songs, refresh | `RecommendationBatches` shows the configured 3–8 recordings (default 5), preferring at most two per artist before filling remaining slots. Exhaustion rotates seeds; it does not clear seen identities. | Next batch, possibly short or empty |
-| Reopen/recreate | `RecommendationSnapshots` restores the exact root/document's ordered metadata and history; the ViewModel prunes against the existing local index without a provider request. | Restored batch; first-load failure markers require explicit Refresh |
+| Reopen/recreate | `RecommendationSnapshots` restores the exact root/document's ordered metadata and history; the ViewModel prunes against the existing local index without a provider request. While no fetch has succeeded for the playlist, opening it fetches the first list. | Restored batch, or a first list; a failed or cancelled first fetch saves nothing and is tried again on the next open |
 | Rendered list | `RecommendationPrefetch` warms only current displayed songs through the shared `RecommendedAudio` store, reusing cached or in-flight preparation. | Complete temporary recordings, without permanent publication |
 | Row tap | `RecommendedAudio` checks library audio, otherwise acquires prepared temporary audio or joins/starts its preparation. The ViewModel plays the local URI with `MediaPlayer` and transient audio focus, pausing main playback without automatic resume. | Up to 30 seconds from one-third of duration, capped at a 60-second start |
 | + | `RecommendedSongWorker` reuses library audio or acquires compatible temporary audio, downloading on a miss with current audio settings. It saves through core's `ImportLibrary`, then appends under the library configuration lock. | Library file and entry in the current captured playlist document |
 | Icon immediately after + | `RecommendationDestinations` captures the song, root, source screen and offered writable local documents. `AddToPlaylistSheet.chooseDestination` queues work only after selection; dismissal is a no-op. | The same worker targeting the selected different local playlist, never the source by fallback |
 
-`RelatedSongsSource` supplies related metadata; previews now use `RecommendedAudio`,
+`IRelatedTracksSource` supplies related metadata; previews now use `RecommendedAudio`,
 not its legacy `previewStream` method. `PlaylistRecommendationLoader` fetches at most six seeds
 using three network threads and caches successful results, including empty ones.
-Each provider load rereads the library before ranking; an unreadable library fails closed.
+Each provider load reads the song index before ranking, and scans the library only when the index is empty. It
+does not take the library configuration lock, so recommendations also load during a sync. An unreadable library
+fails the load. Failures log only the exception type under the `AudiopileRecommend` tag.
 Partial failures retain available results and retry missing seeds on Refresh;
 total failure without cached results surfaces an error. Removed playlist seeds
 stop influencing ranking. Seed-fetch caches remain in memory; reopening uses the
@@ -127,8 +129,8 @@ file before atomic replacement where supported. Each snapshot retains at most
 candidates and 2,048 identities in each seen/dismissed
 history; files are limited to 4 MiB. There is no global expiry policy.
 Only recommendation metadata, round and result flags persist—not transient
-preview/progress/job state or extracted stream URLs. A saved first-load marker
-prevents automatic provider retry after reopening an interrupted/failed load.
+preview/progress/job state or extracted stream URLs. A snapshot saved without a
+successful fetch, including one written by an earlier version, counts as missing.
 
 Left swipe and the accessibility dismiss action apply only to recommendation
 RecyclerView rows. Dismissal persists per playlist, merges removal history
@@ -186,11 +188,11 @@ without captured root/URI fail safely and must be requeued.
 Transport/rate-limit failures permit two WorkManager retries with
 linear backoff starting at ten seconds; storage and invalid destinations are
 terminal. These are separate from playlist-import retries.
-NewPipe percentage callbacks flow through `RecommendedSongProgress`, which bounds
+NewPipe percentage callbacks flow through `RecommendedTrackProgress`, which bounds
 values to -1–100 and coalesces unchanged values while allowing retry resets.
 `RecommendedSongWorker` publishes them to WorkManager and the cancellable
 data-sync notification. The ViewModel's per-URL progress map drives
-`SongAdapter`'s circular row indicator and accessible percentage description.
+`TrackAdapter`'s circular row indicator and accessible percentage description.
 Preparation uses indeterminate progress; known percentages use determinate
 progress. Transfer completion is not playlist-append confirmation: audio
 publication and append are separate, so append failure can leave saved audio.
@@ -209,10 +211,10 @@ remain unverified for this recommendation change.
 |---|---|---|
 | Shared or pasted links | The registry validates links and submits WorkManager requests. One worker runs at a time; failures do not block later jobs. | Independent Downloads tiles |
 | Remote sync request | `MultiPlaylistImportWorker` (one WorkManager job, tags `sync-all` and `job:`; unique work `audiopile-sync-all:<root hash>`, KEEP) reads every stored remote playlist link itself (only `library_root` travels in the input Data, which WorkManager limits to 10 KB), leaves links that have their own unfinished single-playlist job to that job (`MultiSyncPlan`), and runs core's `MultiPlaylistImportJob` under the configuration lock. Distinct Tracks are downloaded once across all playlists; the global parallel limit is the number of playlists processed at once, each fully (read, stored, downloaded, published) before the worker takes the next, and every imported playlist is published even when the job is cancelled or partly failed. `ImportJobs.pendingSources` reports an unfinished sync-all as the marker `*`, so a stored playlist's Sync is refused while it runs. | One Downloads tile ("Syncing N playlists") with aggregate progress; new or reused audio and the CSV Store; a PARTIAL result lists how many playlists failed |
-| Local refresh | `PlaylistRefreshWorker` checks the captured root under the shared lock, reloads local playlists, reconciles the Music index and invalidates outdated artwork generations. | Refreshed local metadata; no provider requests |
+| Local refresh | `PlaylistRefreshWorker` checks the captured root under the shared lock, reloads local playlists, and reconciles the Music index; covers in memory are dropped when it finishes. | Refreshed local metadata; no provider requests |
 | Remote refresh | The separate worker runs core's `RemoteStoreRefresh`, which reads provider snapshots without invoking download/publication actions. Complete snapshots replace membership; partial snapshots retain missing rows. | Persisted names/order/membership, blacklist filtering and retained occurrence/download checkpoints |
 | Unique songs in a job | core's `DownloadBatches` fills rolling slots, default 3 and maximum 10. Each song owns its downloader, staging, extraction thread and connection. | Serialized Store, tracker and audio checkpoints |
-| Cancellation | Owned tasks are stopped and joined before finalization. Local edits and configuration changes share the import lock. | Pending successes remain eligible for publication |
+| Cancellation | The job checks for a stop request four times a second, disconnects its running downloads and joins its tasks before finalization. Local edits and configuration changes share the import lock. | Pending successes remain eligible for publication |
 | Download-tile removal | Logical job IDs are hidden in private preferences; Undo restores visibility. | Audio and Store remain intact |
 
 The workflow receives its source, downloader, library, Store, cancellation,
@@ -253,7 +255,7 @@ handoff for formats the native backend cannot decode.
 Expanded playback has its own dark, green-accented activity theme and does not
 use the app's navigation shell; Android's system bars remain visible.
 Its `layout-land` variant splits fixed square artwork on the left from scrollable
-controls and shortcuts on the right. `SquareArtworkView` caps artwork to the
+controls and shortcuts on the right. `SquareCoverArtView` caps artwork to the
 available height; portrait retains its existing width-based sizing.
 Artwork and metadata retain stable geometry across song changes. Buffering
 and file errors overlay the cover instead of inserting rows;
@@ -323,7 +325,7 @@ See [Setup and contribution](#setup-and-contribution) to add a provider.
 | Public Amazon playlist | `AmazonPlaylistImporter` (core) collects rendered virtual rows in a browser session; the app supplies an owned WebView through `WebViewBrowserSession` and verifies the advertised count. | Audiopile playlist and ordered tracks, or an incomplete-source failure |
 | Public Apple Music playlist | `AppleMusicPlaylistImporter` receives an `IPlaylistPageReader`; `ApplePlaylistMetadata` selects the requested playlist's embedded server-data sections, excluding recommendations and rejecting known count mismatches. | The same Audiopile records |
 | Public Spotify playlist | `SpotifyPlaylistImporter` reads the requested entity's base64 `initialState`, adapting V2/V3 metadata. A same-playlist embed expands a preview when its ordered prefix and count are consistent. | The same records, retaining the reported total and marking capped lists as partial |
-| Public YouTube/Music playlist | `YouTubePlaylistImporter` receives a typed `PlaylistImport` backed by `NewPipeClient`. Available pages are followed; `NewPipePlaylistMetadata` preserves occurrences, uploader attribution and native ID case, skipping invalid/private/deleted entries. | The same records, retaining known source totals and marking incomplete or unknown totals unverified |
+| Public YouTube/Music playlist | `YouTubePlaylistImporter` receives a typed `IPlaylistImporter` backed by `NewPipeClient`. Available pages are followed; `NewPipePlaylistMetadata` preserves occurrences, uploader attribution and native ID case, skipping invalid/private/deleted entries. | The same records, retaining known source totals and marking incomplete or unknown totals unverified |
 | Canonical track | Existing Store/tracker lookup, direct source-video selection or YouTube matching, bounded retry/download, container tagging and SAF publication. | Original M4A/WebM, tracker/Store and M3U |
 
 | Metadata | Contract |
@@ -358,7 +360,8 @@ redirect rules. Spotify's authenticated API is not configured.
 | WebM | Text tags are retained without cover attachments under the [container guidelines](https://www.webmproject.org/docs/container/). |
 
 Artwork failures do not fail audio checkpoints; cancellation propagates.
-`cover_art_enrich` records the enrichment span.
+`cover_art_enrich` records the enrichment span. `cover_art_fetch` and `cover_art_resize` count covers
+that could not be downloaded or read, so a song left without a picture can be traced to a step.
 
 ## Typed workflow actions
 
@@ -379,7 +382,7 @@ the workflow run ID, `wall_ms`, and each stage's `calls`, `failures` and
 |---|---|---|
 | Library CSVs and tracker | `store_open`, `audio_index_reconcile` | Opened Store and loaded download tracker |
 | Remote playlist and source metadata | `playlist_extract`, `store_update`, `youtube_lookup`, `source_search`, `source_streams` | Checkpointed source songs and selected media stream |
-| Source audio stream | `audio_download`, `audio_transfer`, `container_prepare`, `cover_art_load`, `audio_tag` | Downloaded, prepared and tagged temporary audio |
+| Source audio stream | `audio_download`, `audio_transfer`, `container_prepare`, `cover_art_load` (`cover_art_fetch`, `cover_art_resize`), `audio_tag` | Downloaded, prepared and tagged temporary audio |
 | Song identity, tagged audio and attribution | `audio_lookup`, `audio_publish`, `music_publish`, `tracker_checkpoint`, `store_checkpoint` | Reused or published library audio and durable download records |
 | Completed or interrupted workflow | `playlist_publish`, `tracker_reconcile` | Initial local copy when applicable, portable metadata and timing report |
 
@@ -502,7 +505,33 @@ removes partial output. M4A parsing supports ISO and Android QuickTime `meta`.
 | Schema v4 | Adds `last_synced_at`, an epoch-millisecond timestamp for successful audio reuse/download and playlist publication. Metadata refreshes and failed, partially failed or cancelled jobs preserve it; failed export restores it. |
 | Song attempts | Saved before external work. A resumed request keeps its budget; explicit retries receive a new one. |
 | M3U | `#AUDIOPILE-KEY` identifies occurrences for idempotent publication. Playlist-level directives, occurrence directives and trailing comments survive edits and publication; directives before the first entry marker are playlist-level. |
-| Tracker | `data/downloaded.json` uses Music-relative paths. Existing entries are trusted; malformed JSON fails. Discovery runs only when both current and legacy trackers are absent. |
+| Tracker | `data/downloaded.json` uses Music-relative paths. Existing entries are trusted; malformed JSON fails. Each import also adds audio in `Music` that the tracker does not list, using the track ID in its tags, so copied-in files are reused instead of downloaded again. |
+
+### Playlist and library loading
+
+Local playlists are read directly from their M3U files and remote playlists from the CSV Store. SQLite holds only
+the index of songs found in Music. The caches below live in the app process and are never written to the library.
+
+| Input | Step and responsibility | Output |
+|---|---|---|
+| Playlists folder | `FolderListing` reads names, sizes and modified times in one query. `PlaylistRecovery` uses that listing to find interrupted updates and touches files only when there is one. | Current playlist files |
+| Playlist files | `ParsedFileCache` keeps each parsed M3U until its size or modified time changes. A file modified in the last three seconds, or without a modified time, is read again. | Playlist rows and counts |
+| Playlist entries without a title | `PlaylistRepository` takes the title from the song index and reads audio tags only for songs that are not indexed. | Titled song rows |
+| Remote playlists | `StoreFilesVersion` identifies both CSV files by document, size and modified time. `RemotePlaylistRepository` reuses the parsed Store while that version is unchanged. | Remote rows without reparsing |
+| Audio path | `MusicFolders` remembers folder listings, so playing songs or reading covers from one folder lists it once. | Audio document |
+| Music folder | `LibraryScanner` lists each folder once and reads tags only for new or changed files. An unreadable subfolder keeps its indexed songs; an unreadable Music folder fails the scan. | Updated song index |
+
+`LibraryScanner` has two locks. `scanLock` covers a whole scan, so two screens never scan the same library at once.
+`indexLock` covers only index updates, so deleting a song does not wait for a scan; the running scan leaves out
+songs deleted meanwhile. Loading playlists takes neither lock.
+
+### Cleanup after jobs
+
+| Leftover | Removed |
+|---|---|
+| Download work folders, including rejected audio | When the download closes; folders of an ended process are removed by the next import once they are a day old |
+| `.download-*.part` and `.artwork-*.part` in Music | On failure by the job itself; after a process death, by the next import that lists Music once they are a day old |
+| `audiopile-artwork-*` working copies in the app cache | After each cover edit; after a process death, by the next cover edit once they are a day old |
 
 `PortableAudioIndex` merges legacy `Music/downloaded.json` into the data-folder
 tracker, with current entries winning conflicts. It verifies the staged write
@@ -510,13 +539,14 @@ before removing the legacy file; failed migration preserves it.
 
 ## Background and storage boundaries
 
-Workers use foreground `dataSync` notifications and cancel their own
-connections and extraction threads. Amazon WebViews run on the main looper;
+Workers use foreground `dataSync` notifications. A stop closes their
+connections instead of interrupting the worker thread, so the write that restores
+a half-finished change can still complete. Amazon WebViews run on the main looper;
 the waiting worker stays off-thread. The library requires a SAF grant.
 
 Import timing remains in memory for the active job and is not exported into the
 user's library folder. Old app-generated `import-<UUID>.metrics.json` files are
-removed on the next local-playlist refresh.
+removed with the first library scan after the app starts.
 
 ## Validation
 
@@ -552,7 +582,7 @@ their own fixtures. Existing songs, playlists and the real Store remain intact.
 After obtaining fixture-cleanup approval, this runs only those artwork checks:
 
 ```powershell
-$artworkTests = 'com.audiopile.app.importing.audio.ArtworkFileIntegrityTest'
+$artworkTests = 'com.audiopile.app.importing.audio.CoverArtFileIntegrityTest'
 adb -s $serial shell am instrument -w -e allow_artwork_files true -e class $artworkTests com.audiopile.app.test/androidx.test.runner.AndroidJUnitRunner
 ```
 

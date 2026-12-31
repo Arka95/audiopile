@@ -11,6 +11,7 @@ import android.util.LruCache;
 import android.widget.ImageView;
 
 import androidx.lifecycle.LifecycleOwner;
+import androidx.lifecycle.MutableLiveData;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.work.WorkInfo;
 import androidx.work.WorkManager;
@@ -18,6 +19,7 @@ import androidx.work.WorkManager;
 import com.audiopile.app.R;
 import com.audiopile.app.data.storage.LibraryPreferences;
 import com.audiopile.app.data.storage.PlaylistRepository;
+import com.audiopile.app.data.storage.StorageException;
 import com.audiopile.app.jobs.ImportJobs;
 
 import java.io.File;
@@ -35,6 +37,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 /** Shares bounded, single-flight embedded thumbnails across local track screens. */
 public final class LocalCoverArtLoader {
@@ -45,12 +48,14 @@ public final class LocalCoverArtLoader {
     private static final int DISK_FILES = 512;
     private static final int MAX_EMBEDDED_BYTES = 4 * 1024 * 1024;
     private static final long TRANSIENT_RETRY_MILLIS = 30_000;
+    private static final long UNKNOWN_GENERATION = -1;
     private final Context context;
     private final PlaylistRepository repository;
     private final LibraryPreferences preferences;
     private final Handler main = new Handler(Looper.getMainLooper());
+    // Rows cancel their request when they leave the screen, so the queue only ever holds visible covers.
     private final ThreadPoolExecutor executor = new ThreadPoolExecutor(2, 2, 0,
-            TimeUnit.MILLISECONDS, new LinkedBlockingQueue<>(32));
+            TimeUnit.MILLISECONDS, new LinkedBlockingQueue<>());
     private final Map<Key, Request> pending = new HashMap<>();
     private final LruCache<Key, Cover> cache = new LruCache<>(MEMORY_KIB) {
         @Override protected int sizeOf(Key key, Cover coverArt) {
@@ -58,8 +63,9 @@ public final class LocalCoverArtLoader {
         }
     };
     private long revision;
-    private volatile long libraryGeneration;
-    private long workFingerprint = Long.MIN_VALUE;
+    private final MutableLiveData<Long> revisions = new MutableLiveData<>(0L);
+    private final AtomicLong libraryGeneration = new AtomicLong(UNKNOWN_GENERATION);
+    private Long finishedJobs;
 
     private static final class Request {
         final ArrayList<WeakReference<ImageView>> targets = new ArrayList<>();
@@ -130,45 +136,64 @@ public final class LocalCoverArtLoader {
         request.targets.add(new WeakReference<>(view));
         pending.put(key, request);
         Request owned = request;
+        request.future = executor.submit(() -> readCover(key, owned));
+    }
+
+    /** Reads one cover on a loader thread and posts the outcome: a cover or "no cover" to keep, a failure to retry later,
+     * or nothing to keep when the request was cancelled or the library folder changed.
+     */
+    private void readCover(Key key, Request request) {
+        Bitmap bitmap = null;
+        boolean definitive = false;
+        boolean transientFailure = false;
         try {
-            request.future = executor.submit(() -> {
-                Bitmap bitmap = null;
-                boolean definitive = false;
-                boolean transientFailure = false;
-                try {
-                    if (key.root.equals(String.valueOf(preferences.getLibraryRoot()))) {
-                        File disk = diskFile(key);
-                        if (disk.exists()) {
-                            bitmap = BitmapFactory.decodeFile(disk.getPath());
-                            if (bitmap == null) disk.delete();
-                            else disk.setLastModified(System.currentTimeMillis());
-                        }
-                        if (bitmap == null && !disk.exists() && !missingFile(key).exists()) {
-                            bitmap = decode(key);
-                            cacheOnDisk(key, bitmap);
-                        }
-                        definitive = true;
-                    }
-                } catch (java.io.InterruptedIOException cancelled) {
-                    // A cancelled decode must not create a negative cache entry.
-                } catch (IOException | com.audiopile.app.data.storage.StorageException | SecurityException unavailable) {
-                    transientFailure = !Thread.currentThread().isInterrupted();
-                } catch (RuntimeException invalidMedia) {
-                    definitive = !Thread.currentThread().isInterrupted();
-                }
-                if (Thread.currentThread().isInterrupted()) {
-                    definitive = false;
-                    transientFailure = false;
-                }
-                Bitmap result = bitmap;
-                boolean cacheable = definitive;
-                boolean retryable = transientFailure;
-                main.post(() -> complete(key, owned, result, cacheable, retryable));
-            });
-        } catch (java.util.concurrent.RejectedExecutionException busy) {
-            pending.remove(key);
-            view.setTag(null);
+            if (key.root.equals(String.valueOf(preferences.getLibraryRoot()))) {
+                bitmap = cachedOrDecoded(key);
+                definitive = true;
+            }
+        } catch (java.io.InterruptedIOException cancelled) {
+            // A cancelled decode must not create a negative cache entry.
+        } catch (IOException | StorageException | SecurityException unavailable) {
+            transientFailure = true;
+        } catch (RuntimeException invalidMedia) {
+            definitive = true;
         }
+        boolean stopped = Thread.currentThread().isInterrupted();
+        Bitmap result = bitmap;
+        boolean cacheable = definitive && !stopped;
+        boolean retryable = transientFailure && !stopped;
+        main.post(() -> complete(key, request, result, cacheable, retryable));
+    }
+
+    /** Returns the thumbnail saved on disk for this version of the song, or decodes it from the audio and saves it. */
+    private Bitmap cachedOrDecoded(Key key) throws IOException, StorageException {
+        String name = diskKey(key, version(key));
+        File disk = new File(diskDirectory, name + ".jpg");
+        File missing = new File(diskDirectory, name + ".missing");
+        if (disk.exists()) {
+            Bitmap saved = BitmapFactory.decodeFile(disk.getPath());
+            if (saved != null) {
+                disk.setLastModified(System.currentTimeMillis());
+                return saved;
+            }
+            if (!disk.delete()) return null;
+        }
+        if (missing.exists()) return null;
+        Bitmap decoded = decode(key);
+        cacheOnDisk(decoded == null ? missing : disk, decoded);
+        return decoded;
+    }
+
+    /** Names the song's current state: the version the row supplied, else the indexed one, else the index generation.
+     * The generation is remembered on the first lookup so a later change is noticed.
+     */
+    private String version(Key key) throws StorageException {
+        if (libraryGeneration.get() == UNKNOWN_GENERATION) {
+            libraryGeneration.compareAndSet(UNKNOWN_GENERATION, repository.getLibraryIndexGeneration());
+        }
+        if (!key.fileVersion.isBlank()) return key.fileVersion;
+        String indexed = repository.getCoverArtVersion(key.root, key.path);
+        return indexed.isBlank() ? Long.toString(libraryGeneration.get()) : indexed;
     }
 
     /** Stop obsolete queued work when a holder detaches or is rebound.
@@ -189,7 +214,7 @@ public final class LocalCoverArtLoader {
         }
     }
 
-    private Bitmap decode(Key key) throws IOException, com.audiopile.app.data.storage.StorageException {
+    private Bitmap decode(Key key) throws IOException, StorageException {
         var location = repository.resolveAudio(key.path);
         MediaMetadataRetriever reader = new MediaMetadataRetriever();
         byte[] bytes;
@@ -229,23 +254,14 @@ public final class LocalCoverArtLoader {
         return thumbnail;
     }
 
-    /** Adopt the library index generation so disk entries survive process restarts but expire on edits. */
+    /** Drop covers held in memory when the library index changed since covers were last looked up. */
     public void updateLibraryGeneration(long generation) {
-        if (libraryGeneration == generation) return;
-        libraryGeneration = generation;
-        invalidate();
+        long previous = libraryGeneration.getAndSet(generation);
+        if (previous != generation && previous != UNKNOWN_GENERATION) invalidate();
     }
 
-    private File diskFile(Key key) {
-        return new File(diskDirectory, diskKey(key) + ".jpg");
-    }
-
-    private File missingFile(Key key) {
-        return new File(diskDirectory, diskKey(key) + ".missing");
-    }
-
-    private String diskKey(Key key) {
-        String version = key.fileVersion.isBlank() ? Long.toString(libraryGeneration) : key.fileVersion;
+    /** Derives the cache file name of one cover from the library, song path, size and song version. */
+    private static String diskKey(Key key, String version) {
         String identity = "fit-v1\n" + key.root + "\n" + key.path + "\n" + key.pixels + "\n" + version;
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256")
@@ -258,9 +274,9 @@ public final class LocalCoverArtLoader {
         }
     }
 
-    private void cacheOnDisk(Key key, Bitmap bitmap) {
+    /** Saves a thumbnail, or an empty "no cover" marker for null, through a temporary file; failures only cost a later decode. */
+    private void cacheOnDisk(File target, Bitmap bitmap) {
         if (!diskDirectory.exists() && !diskDirectory.mkdirs()) return;
-        File target = bitmap == null ? missingFile(key) : diskFile(key);
         File temporary = new File(diskDirectory, target.getName() + ".tmp");
         try {
             if (bitmap == null) {
@@ -321,8 +337,8 @@ public final class LocalCoverArtLoader {
         else view.setImageBitmap(bitmap);
     }
 
-    /** Invalidate covers after local deletion or import state changes.
-     * Cache eviction never recycles bitmaps that may still be displayed by another row.
+    /** Forget covers held in memory after a deletion, a finished job or an index change, and redraw the observing lists.
+     * Runs on the main thread. Cache eviction never recycles bitmaps that may still be displayed by another row.
      */
     public void invalidate() {
         ++revision;
@@ -330,17 +346,25 @@ public final class LocalCoverArtLoader {
         for (Request request : pending.values()) if (request.future != null) request.future.cancel(true);
         pending.clear();
         executor.purge();
+        revisions.setValue(revision);
     }
 
+    /** Keeps a list's covers current while its screen is alive: covers are forgotten when a job finishes, and the list
+     * redraws after every invalidation, including one that happened while the screen was in the background.
+     */
     public void observe(LifecycleOwner owner, RecyclerView.Adapter<?> adapter) {
         WorkManager.getInstance(context).getWorkInfosByTagLiveData(ImportJobs.TAG).observe(owner, work -> {
-            long fingerprint = 0;
-            for (WorkInfo job : work) fingerprint += 31L * job.getId().hashCode() + job.getState().ordinal();
-            if (workFingerprint != fingerprint) {
-                workFingerprint = fingerprint;
-                invalidate();
-                adapter.notifyDataSetChanged();
-            }
+            long finished = 0;
+            for (WorkInfo job : work) if (job.getState().isFinished()) finished += 31L * job.getId().hashCode() + 1;
+            boolean changed = finishedJobs != null && finishedJobs != finished;
+            finishedJobs = finished;
+            if (changed) invalidate();
+        });
+        long[] drawn = {revision};
+        revisions.observe(owner, current -> {
+            if (drawn[0] == current) return;
+            drawn[0] = current;
+            adapter.notifyDataSetChanged();
         });
     }
 

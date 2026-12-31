@@ -110,7 +110,7 @@ whether they appear and how many songs are shown: **3–8, default 5**.
 
 | Input | Step and responsibility | Output |
 |---|---|---|
-| First open of a local playlist with titled songs | Search up to six playlist seeds; collect related videos, adding a radio mix when results are sparse. Rank using playlist and library artist signals. | Up to the configured count of saved suggestions |
+| Opening a local playlist with titled songs that has no saved list yet | Search up to six playlist seeds; collect related videos, adding a radio mix when results are sparse. Rank using playlist and library artist signals. | Up to the configured count of saved suggestions |
 | Reopen or recreate the screen | Restore this library and playlist's ordered list locally, pruning dismissed or newly library-owned songs. | Retained suggestions without an automatic provider refresh |
 | **Refresh** | Show unseen recordings; after exhaustion, rotate playlist seeds. A failed request keeps the prior list. | Another saved batch on success, possibly fewer than the selected count or empty |
 | Displayed suggestions | Prepare only this list's full recordings in the background, sharing retained or already-downloading audio. | Temporary audio for previews; no library publication |
@@ -145,7 +145,7 @@ readable library metadata; adding also needs writable folder access and is
 queued until connected, even when audio is cached. An empty playlist needs songs first.
 Partial results remain usable; **Refresh** retries failed seeds. If all seed
 requests fail or the library cannot be read, an unavailable message offers retry.
-Reopening does not retry an initial provider failure; use **Refresh** explicitly.
+If the first list could not be loaded, reopening the playlist or **Refresh** tries again.
 Search matches and duplicate filtering are heuristic, not verified recording identities.
 Lists, seen history and dismissals persist across navigation, rotation and app
 restart, isolated by library root and exact playlist document. Saved lists do not
@@ -384,8 +384,10 @@ permissions and scan exclusions.
 ### Desktop interchange and recovery
 
 The Android tracker is `data/downloaded.json`; its paths are relative to
-`Music`. Existing entries are trusted even if audio is missing. An absent
-tracker triggers tag discovery; malformed trackers fail instead of downloading.
+`Music`. Existing entries are trusted even if audio is missing. Each import also
+adds audio in `Music` that the tracker does not list, using the song ID in its
+tags, so files copied to the phone are reused instead of downloaded again.
+Malformed trackers fail instead of downloading.
 
 Legacy `Music/downloaded.json` is merged and migrated on import. Data-folder
 entries win path conflicts.

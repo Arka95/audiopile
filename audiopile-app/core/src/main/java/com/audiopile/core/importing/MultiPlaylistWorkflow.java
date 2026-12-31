@@ -161,13 +161,13 @@ public final class MultiPlaylistWorkflow {
     /**
      * Stages the links that cannot be canonicalized as failures, ignores links that canonicalize to an already
      * seen URL, and hands the others to up to {@code parallelism} workers, each processing one whole playlist at
-     * a time. Cancellation and unexpected failures abort the pool; the staged rows are loaded afterwards, also
-     * after a failure, so {@link #snapshot()} can describe what was done.
+     * a time. Cancellation and unexpected failures end the running downloads and the pool; the staged rows
+     * are loaded afterwards, also after a failure, so {@link #snapshot()} can describe what was done.
      */
     private void processPlaylists(List<String> urls) throws Exception {
         try {
             List<Item> items = distinctItems(urls);
-            DownloadBatches.run(items, parallelism, this::processPlaylist, () -> { });
+            DownloadBatches.run(items, parallelism, this::processPlaylist, cancellation, downloaders::cancel);
         } catch (Exception | Error failure) {
             try {
                 rows = staging.playlists(jobId);

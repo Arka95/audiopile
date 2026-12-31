@@ -69,6 +69,23 @@ public class CsvPlaylistStoreTest {
         }
     }
 
+    @Test public void tracksByPlaylistMatchesReadingEachPlaylist() throws Exception {
+        try (CsvPlaylistStore store = new CsvPlaylistStore(files(new HashMap<>(), false))) {
+            for (String url : List.of("https://open.spotify.com/playlist/ONE", "https://open.spotify.com/playlist/TWO")) {
+                store.putPlaylist(new StoredPlaylist(url, url.substring(url.length() - 3), "", true, 2, 0));
+                for (int position : new int[]{2, 1}) {
+                    store.putTrack(StoredTrack.pending(url + position, url, new ProviderTrack(
+                            "spotify:" + position, "Title " + position, "Artist", "", position, 100, "")));
+                }
+            }
+            Map<String, List<StoredTrack>> grouped = store.tracksByPlaylist();
+            assertEquals(2, grouped.size());
+            for (StoredPlaylist playlist : store.playlists()) {
+                assertEquals(store.tracks(playlist.url()), grouped.get(playlist.url()));
+            }
+        }
+    }
+
     @Test public void failedWriteDoesNotAdvanceInMemoryCheckpoint() throws Exception {
         try (CsvPlaylistStore store = new CsvPlaylistStore(files(new HashMap<>(), true))) {
             assertThrows(IOException.class, () -> store.putPlaylist(

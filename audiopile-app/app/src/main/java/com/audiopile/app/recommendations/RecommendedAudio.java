@@ -5,6 +5,7 @@ import android.net.Uri;
 
 import com.audiopile.app.data.storage.LibraryPreferences;
 import com.audiopile.app.data.storage.PlaylistRepository;
+import com.audiopile.app.data.storage.StorageException;
 import com.audiopile.core.downloader.YouTubeAudioDownloaderFactory;
 import com.audiopile.core.importing.SingleTrackDownload;
 import com.audiopile.core.importing.providers.youtube.YouTubeLinks;
@@ -34,15 +35,22 @@ public final class RecommendedAudio {
         temporary = new TemporaryRecommendationAudio(new File(context.getCacheDir(), "recommendation-audio"));
     }
 
-    /** Check actual library-owned tracks first; private temporary tracks never participate in ownership. */
+    /**
+     * Return the library's own Audio for this track, or null when the preview must be downloaded.
+     * Ownership comes from the song index; an indexed song whose file is gone counts as not owned.
+     */
     public String localAudio(OnlineTrack track, String root) throws Exception {
         var current = new LibraryPreferences(context).getLibraryRoot();
         if (current == null || !current.toString().equals(root)) {
             throw new java.io.IOException("The selected library changed.");
         }
-        var owned = OnlineRecommender.findOwned(track, repository.loadLibraryTracks());
-        return owned == null ? null : repository.resolveAudio(Uri.parse(root),
-                owned.getRelativePlaylistPath()).audioUri().toString();
+        var owned = OnlineRecommender.findOwned(track, repository.getLibraryTracks(root));
+        if (owned == null) return null;
+        try {
+            return repository.resolveAudio(Uri.parse(root), owned.getRelativePlaylistPath()).audioUri().toString();
+        } catch (StorageException missing) {
+            return null;
+        }
     }
 
     /** Acquire reusable complete audio with explicit-action transfer priority and shared progress. */

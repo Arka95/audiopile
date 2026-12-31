@@ -2,10 +2,11 @@ package com.audiopile.core.image;
 
 import java.io.IOException;
 import java.util.Arrays;
-/** Decodes baseline and extended-sequential Huffman JPEGs: 8-bit grayscale or YCbCr/RGB, any subsampling,
- * restart intervals, single interleaved scan. Progressive, arithmetic-coded and CMYK files are rejected.
+/** Decodes baseline, extended-sequential and progressive Huffman JPEGs: 8-bit grayscale or YCbCr/RGB, any subsampling,
+ * restart intervals. Arithmetic-coded, lossless and CMYK files are rejected, as are sequential files split into several scans.
  * It walks the marker segments, collects the frame, quantization and Huffman tables, then entropy-decodes the
- * scan block by block (Huffman, dequantize, inverse DCT) into per-component planes and converts them to RGB.
+ * image data block by block (Huffman, dequantize, inverse DCT) into per-component planes and converts them to RGB.
+ * A progressive file sends each block in pieces over several scans, so its coefficients are collected until the end of the file.
  * Every malformed or truncated input fails with an {@link IOException}; instances are single-use.
  */
 final class JpegDecoder {
@@ -17,8 +18,11 @@ final class JpegDecoder {
     private static final int DRI = 0xDD;
     private static final int SOF_BASELINE = 0xC0;
     private static final int SOF_EXTENDED = 0xC1;
+    private static final int SOF_PROGRESSIVE = 0xC2;
     private static final int APP_ADOBE = 0xEE;
     private static final int BLOCK = 8;
+    // Encoders use about ten scans; the limit stops a small hostile file from repeating full-image passes.
+    private static final int MAX_SCANS = 100;
 
     private final byte[] data;
     private int position;
@@ -29,6 +33,10 @@ final class JpegDecoder {
     private Frame frame;
     private int restartInterval;
     private boolean adobeRgb;
+    private boolean progressive;
+    private int scans;
+    // Progressive scans only: how many further blocks have no new coefficients in the current band.
+    private int emptyBlocks;
     // Entropy bit reader state: current byte and how many of its bits are still unread.
     private int bitBuffer;
     private int bitCount;
@@ -43,6 +51,9 @@ final class JpegDecoder {
         int acTable;
         int stride;
         byte[] plane;
+        // Progressive files only: 64 values per block in natural order, and the table in force at the first scan.
+        short[] coefficients;
+        int[] table;
 
         Component(int id, int horizontal, int vertical, int quantizationId) {
             this.id = id;
@@ -56,6 +67,9 @@ final class JpegDecoder {
     private record Frame(int width, int height, Component[] components, int maxHorizontal, int maxVertical,
             int mcusAcross, int mcusDown) {}
 
+    /** The slice of each block a progressive scan carries: zigzag range, bit position, and whether it refines earlier values. */
+    private record Band(int first, int last, int shift, boolean refines) {}
+
     private JpegDecoder(byte[] data) { this.data = data; }
 
     /** Decodes a complete JPEG file with a fresh single-use decoder; throws {@link IOException} if it is invalid or unsupported. */
@@ -63,9 +77,9 @@ final class JpegDecoder {
         return new JpegDecoder(data).run();
     }
 
-    /** Checks the SOI signature (FF D8), then dispatches marker segments in file order until the first SOS, whose
-     * scan is decoded. SOFn markers other than baseline/extended (progressive, lossless, arithmetic) are rejected;
-     * all other unknown segments (APPn, COM, ...) are skipped by their length.
+    /** Checks the SOI signature (FF D8), then dispatches marker segments in file order and returns the picture
+     * after the only scan of a sequential file or at the end marker of a progressive one. Other SOFn markers
+     * (lossless, arithmetic) are rejected; all other unknown segments (APPn, COM, ...) are skipped by their length.
      */
     private RasterImage run() throws IOException {
         if (data.length < 4 || u8(0) != 0xFF || u8(1) != 0xD8) throw new IOException("The image is not a JPEG.");
@@ -73,13 +87,23 @@ final class JpegDecoder {
         while (true) {
             int marker = nextMarker();
             switch (marker) {
-                case EOI -> throw new IOException("The JPEG has no image data.");
-                case SOF_BASELINE, SOF_EXTENDED -> readFrame();
+                case EOI -> {
+                    if (scans == 0) throw new IOException("The JPEG has no image data.");
+                    return finishProgressive();
+                }
+                case SOF_BASELINE, SOF_EXTENDED, SOF_PROGRESSIVE -> {
+                    if (frame != null) throw new IOException("The JPEG frame is invalid.");
+                    progressive = marker == SOF_PROGRESSIVE;
+                    readFrame();
+                }
                 case DQT -> readQuantization();
                 case DHT -> readHuffman();
                 case DRI -> readRestartInterval();
                 case APP_ADOBE -> readAdobe();
-                case SOS -> { return decodeScan(); }
+                case SOS -> {
+                    if (!progressive) return decodeScan();
+                    decodeProgressiveScan();
+                }
                 default -> {
                     // C0-CF are frame markers except C4 (DHT), C8 (reserved) and CC (arithmetic conditioning).
                     if (marker >= 0xC0 && marker <= 0xCF && marker != DHT && marker != 0xC8 && marker != 0xCC) {
@@ -92,8 +116,8 @@ final class JpegDecoder {
     }
 
     /** Parses a SOF payload: precision (must be 8), height, width, then per component id, sampling factors
-     * (high nibble horizontal, low vertical) and quantization table id. Allocates one plane per component sized to
-     * whole MCUs, after the dimensions pass the {@link RasterImage} size limits, so a hostile header cannot force a huge allocation.
+     * (high nibble horizontal, low vertical) and quantization table id. Allocates one plane per component (or, for a
+     * progressive file, its coefficients) sized to whole MCUs, after the dimensions pass the {@link RasterImage} size limits, so a hostile header cannot force a huge allocation.
      */
     private void readFrame() throws IOException {
         int end = segmentEnd();
@@ -123,7 +147,9 @@ final class JpegDecoder {
         int mcusDown = ceilDiv(height, BLOCK * maxVertical);
         for (Component component : components) {
             component.stride = mcusAcross * component.horizontal * BLOCK;
-            component.plane = new byte[component.stride * mcusDown * component.vertical * BLOCK];
+            int samples = component.stride * mcusDown * component.vertical * BLOCK;
+            if (progressive) component.coefficients = new short[samples];
+            else component.plane = new byte[samples];
         }
         frame = new Frame(width, height, components, maxHorizontal, maxVertical, mcusAcross, mcusDown);
         position = end;
@@ -193,7 +219,7 @@ final class JpegDecoder {
 
     /** Parses the SOS header (component count, then per component its id and DC/AC table nibbles), verifies the scan
      * covers all frame components and that every referenced table was defined, then decodes the entropy data
-     * that follows and converts it to RGB. Only a single interleaved scan is supported.
+     * that follows and converts it to RGB. A sequential file must hold everything in this one scan.
      */
     private RasterImage decodeScan() throws IOException {
         if (frame == null) throw new IOException("The JPEG scan has no frame.");
@@ -214,6 +240,185 @@ final class JpegDecoder {
         }
         position = end;
         decodeBlocks();
+        return toRaster();
+    }
+
+    /** Parses a progressive SOS header and adds the scan's values to the coefficients of the components it names.
+     * A scan carries either DC values (any components) or one AC range of a single component, and only the
+     * Huffman tables it uses have to exist.
+     */
+    private void decodeProgressiveScan() throws IOException {
+        if (frame == null) throw new IOException("The JPEG scan has no frame.");
+        if (++scans > MAX_SCANS) throw new IOException("The JPEG has too many scans.");
+        int end = segmentEnd();
+        int count = u8(position);
+        if (count < 1 || count > frame.components().length || position + 4 + count * 2 > end) {
+            throw new IOException("The JPEG scan is invalid.");
+        }
+        int at = position + 1 + count * 2;
+        Band band = new Band(u8(at), u8(at + 1), u8(at + 2) & 15, u8(at + 2) >> 4 != 0);
+        boolean dc = band.first() == 0;
+        if (band.last() > 63 || band.shift() > 13 || (dc ? band.last() != 0 : count != 1 || band.last() < band.first())) {
+            throw new IOException("The JPEG scan is invalid.");
+        }
+        Component[] scanned = new Component[count];
+        for (int index = 0; index < count; index++) {
+            Component component = component(u8(position + 1 + index * 2));
+            int tables = u8(position + 2 + index * 2);
+            component.dcTable = tables >> 4;
+            component.acTable = tables & 15;
+            if (component.table == null) component.table = quantization[component.quantizationId];
+            if (component.dcTable > 3 || component.acTable > 3 || component.table == null
+                    || (dc && !band.refines() && dcTables[component.dcTable] == null)
+                    || (!dc && acTables[component.acTable] == null)) {
+                throw new IOException("The JPEG scan refers to a missing table.");
+            }
+            scanned[index] = component;
+        }
+        position = end;
+        decodeProgressiveBlocks(scanned, band);
+    }
+
+    /** Visits the scan's blocks in file order: whole MCUs when several components are interleaved, otherwise only
+     * the blocks that cover the component's own pixels, which can be fewer than the padded MCU grid holds.
+     */
+    private void decodeProgressiveBlocks(Component[] scanned, Band band) throws IOException {
+        boolean interleaved = scanned.length > 1;
+        Component only = scanned[0];
+        int across = interleaved ? frame.mcusAcross()
+                : ceilDiv(ceilDiv(frame.width() * only.horizontal, frame.maxHorizontal()), BLOCK);
+        int down = interleaved ? frame.mcusDown()
+                : ceilDiv(ceilDiv(frame.height() * only.vertical, frame.maxVertical()), BLOCK);
+        int[] previousDc = new int[scanned.length];
+        bitCount = 0;
+        emptyBlocks = 0;
+        for (int unit = 0; unit < across * down; unit++) {
+            if (restartInterval > 0 && unit > 0 && unit % restartInterval == 0) {
+                skipToRestart();
+                Arrays.fill(previousDc, 0);
+                emptyBlocks = 0;
+            }
+            for (int index = 0; index < scanned.length; index++) {
+                Component component = scanned[index];
+                int horizontal = interleaved ? component.horizontal : 1;
+                int vertical = interleaved ? component.vertical : 1;
+                for (int block = 0; block < horizontal * vertical; block++) {
+                    int column = unit % across * horizontal + block % horizontal;
+                    int row = unit / across * vertical + block / horizontal;
+                    int offset = (row * (component.stride / BLOCK) + column) * 64;
+                    if (band.first() == 0) previousDc[index] = readDc(component, offset, band, previousDc[index]);
+                    else if (band.refines()) refineAc(component, offset, band);
+                    else readAc(component, offset, band);
+                }
+            }
+        }
+        bitCount = 0;
+    }
+
+    /** Reads a block's DC value and returns the new predictor; a refining scan only adds one lower bit to it. */
+    private int readDc(Component component, int offset, Band band, int previousDc) throws IOException {
+        if (band.refines()) {
+            if (readBit() != 0) component.coefficients[offset] |= (short) (1 << band.shift());
+            return previousDc;
+        }
+        int size = decodeSymbol(dcTables[component.dcTable]);
+        if (size > 16) throw new IOException("The JPEG data is invalid.");
+        int dc = previousDc + (size == 0 ? 0 : extend(readBits(size), size));
+        component.coefficients[offset] = (short) (dc << band.shift());
+        return dc;
+    }
+
+    /** Reads the first bits of a block's AC range. Symbols work as in {@link #readBlock}, except that size 0 with a
+     * run below 15 ends the range for this block and for a counted number of following blocks.
+     */
+    private void readAc(Component component, int offset, Band band) throws IOException {
+        if (emptyBlocks > 0) {
+            emptyBlocks--;
+            return;
+        }
+        for (int k = band.first(); k <= band.last(); ) {
+            int symbol = decodeSymbol(acTables[component.acTable]);
+            int run = symbol >> 4;
+            int bits = symbol & 15;
+            if (bits == 0) {
+                if (run != 15) {
+                    emptyBlocks = (1 << run) + readBits(run) - 1;
+                    return;
+                }
+                k += 16;
+                continue;
+            }
+            k += run;
+            if (k > band.last()) throw new IOException("The JPEG data is invalid.");
+            component.coefficients[offset + JpegTables.ZIGZAG[k]] = (short) (extend(readBits(bits), bits) << band.shift());
+            k++;
+        }
+    }
+
+    /** Adds one lower bit to a block's AC range: each symbol places at most one new value of +1 or -1 at this bit
+     * position after skipping {@code run} zeros, and every nonzero value passed on the way takes a correction bit.
+     */
+    private void refineAc(Component component, int offset, Band band) throws IOException {
+        int k = band.first();
+        if (emptyBlocks == 0) {
+            for (; k <= band.last(); k++) {
+                int symbol = decodeSymbol(acTables[component.acTable]);
+                int run = symbol >> 4;
+                int bits = symbol & 15;
+                if (bits > 1) throw new IOException("The JPEG data is invalid.");
+                if (bits == 0 && run != 15) {
+                    emptyBlocks = (1 << run) + readBits(run);
+                    break;
+                }
+                int added = bits == 0 ? 0 : (readBit() != 0 ? 1 : -1) * (1 << band.shift());
+                k = correctNonzero(component, offset, band, k, run);
+                if (added == 0) continue;
+                if (k > band.last()) throw new IOException("The JPEG data is invalid.");
+                component.coefficients[offset + JpegTables.ZIGZAG[k]] = (short) added;
+            }
+        }
+        if (emptyBlocks > 0) {
+            correctNonzero(component, offset, band, k, Integer.MAX_VALUE);
+            emptyBlocks--;
+        }
+    }
+
+    /** Moves from {@code k} past {@code zeros} zero values, reading a correction bit for each nonzero value on the way;
+     * returns the position of the next zero value, or one past the range when it ends first.
+     */
+    private int correctNonzero(Component component, int offset, Band band, int k, int zeros) throws IOException {
+        for (; k <= band.last(); k++) {
+            int at = offset + JpegTables.ZIGZAG[k];
+            int value = component.coefficients[at];
+            if (value == 0) {
+                if (zeros-- == 0) break;
+            } else if (readBit() != 0) {
+                component.coefficients[at] = (short) (value + (value > 0 ? 1 : -1) * (1 << band.shift()));
+            }
+        }
+        return k;
+    }
+
+    /** Turns the collected coefficients into sample planes and then RGB. Each component's coefficients are released
+     * before the next plane is allocated, which keeps peak memory close to that of a sequential file.
+     */
+    private RasterImage finishProgressive() throws IOException {
+        for (Component component : frame.components()) {
+            if (component.table == null) throw new IOException("The JPEG is missing a color channel.");
+            short[] values = component.coefficients;
+            component.plane = new byte[values.length];
+            int blocksAcross = component.stride / BLOCK;
+            for (int block = 0; block < values.length / 64; block++) {
+                double[] coefficients = new double[64];
+                for (int k = 0; k < 64; k++) {
+                    int at = JpegTables.ZIGZAG[k];
+                    coefficients[at] = values[block * 64 + at] * component.table[k];
+                }
+                store(component, DiscreteCosineTransform.inverse(coefficients),
+                        block % blocksAcross * BLOCK, block / blocksAcross * BLOCK);
+            }
+            component.coefficients = null;
+        }
         return toRaster();
     }
 
