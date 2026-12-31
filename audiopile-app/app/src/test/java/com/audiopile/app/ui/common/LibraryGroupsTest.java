@@ -38,32 +38,32 @@ public class LibraryGroupsTest {
         assertEquals("Artist B", groups.get(2).artist());
     }
 
-    @Test public void groupSearchUsesMetadataAndDetailsKeepOnlyTheirOwnSongs() {
+    @Test public void groupSearchUsesMetadataAndDetailsKeepOnlyTheirOwnTracks() {
         var first = track("one", "Artist", "Summer", "", "Rock");
         var second = track("two", "Other", "Winter", "", "Pop");
-        var songs = new LibrarySongList(" SUMMER ", List.of());
-        songs.setGrouping(LibraryGroups.Kind.ALBUMS, null);
-        songs.setTracks(List.of(first, second));
-        assertEquals(1, songs.getGroups().size());
-        assertEquals("Summer", songs.getGroups().get(0).name());
-        assertTrue(songs.getVisibleTracks().isEmpty());
-        var key = songs.getGroups().get(0).key();
-        songs.setQuery("");
-        songs.setGrouping(LibraryGroups.Kind.ALBUMS, key);
-        assertEquals(List.of(first), songs.getVisibleTracks());
-        assertEquals(1, songs.getTotalCount());
-        songs.setQuery("two");
-        assertTrue(songs.getVisibleTracks().isEmpty());
-        songs.setQuery("");
-        songs.setGrouping(LibraryGroups.Kind.ALBUMS, null);
-        assertEquals(2, songs.getGroups().size());
+        var tracks = new LibraryTrackList(" SUMMER ", List.of());
+        tracks.setGrouping(LibraryGroups.Kind.ALBUMS, null);
+        tracks.setTracks(List.of(first, second));
+        assertEquals(1, tracks.getGroups().size());
+        assertEquals("Summer", tracks.getGroups().get(0).name());
+        assertTrue(tracks.getVisibleTracks().isEmpty());
+        var key = tracks.getGroups().get(0).key();
+        tracks.setQuery("");
+        tracks.setGrouping(LibraryGroups.Kind.ALBUMS, key);
+        assertEquals(List.of(first), tracks.getVisibleTracks());
+        assertEquals(1, tracks.getTotalCount());
+        tracks.setQuery("two");
+        assertTrue(tracks.getVisibleTracks().isEmpty());
+        tracks.setQuery("");
+        tracks.setGrouping(LibraryGroups.Kind.ALBUMS, null);
+        assertEquals(2, tracks.getGroups().size());
     }
 
-    @Test public void savedGroupIdentityRestoresWithSearchAndRefreshRemovesStaleSongs() {
+    @Test public void savedGroupIdentityRestoresWithSearchAndRefreshRemovesStaleTracks() {
         var first = track("one", "Artist", "Album", "", "Rock");
         var second = track("two", "Other", "Album", "", "Pop");
         var savedKey = LibraryGroups.key(first, LibraryGroups.Kind.ARTISTS);
-        var restored = new LibrarySongList("one", List.of());
+        var restored = new LibraryTrackList("one", List.of());
         restored.setGrouping(LibraryGroups.Kind.ARTISTS, savedKey);
         restored.setTracks(List.of(second, first));
         assertEquals("Artist", restored.getGroupName());

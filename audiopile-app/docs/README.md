@@ -6,18 +6,22 @@ Audiopile imports public playlists into a portable music library and edits
 local M3U playlists. See the [quick start](../README.md) to
 build the app and import your first playlist.
 
-## Import playlists
+## Import playlists and audio
 
 Paste a link using **Downloads > +**, or share it to Audiopile. Multiple
 distinct links in one share create separate jobs. Jobs wait for folder access
-and network connectivity; playlist jobs run one at a time.
+and network connectivity; jobs run one at a time.
+
+A playlist link imports the whole playlist. An audio link downloads that one
+audio, or reuses it when it is already in the library, and adds it to
+**Favourites**. An audio link downloads even if that audio is blacklisted.
 
 | Provider | Supported public links and availability |
 |---|---|
-| Amazon Music | Direct `music.amazon` playlist and user-playlist links on supported regional hosts. |
-| Apple Music | `music.apple.com/<storefront>/playlist/...` links. Known incomplete lists fail before downloads. |
-| Spotify | `open.spotify.com/playlist/<id>` links, including locale and embed links. Public pages may expose only a preview; available tracks and the reported total are retained. |
-| YouTube / YouTube Music | Playlist links with a `list` parameter, including video links with playlist context. Unavailable videos are skipped. |
+| Amazon Music | Direct `music.amazon` playlist, user-playlist and track links on supported regional hosts, including album links that name a track. |
+| Apple Music | `music.apple.com/<storefront>/playlist/...` links, song links, and album links that name a song. Known incomplete lists fail before downloads. |
+| Spotify | `open.spotify.com/playlist/<id>` and `/track/<id>` links, including locale and embed links. Public pages may expose only a preview; available tracks and the reported total are retained. |
+| YouTube / YouTube Music | A link with a `list` parameter imports that playlist, including a video link opened from a playlist. A video link without one, or from an automatic mix, Watch Later or Liked list, imports that one audio. Unavailable videos are skipped. |
 
 | Downloads action | Behavior |
 |---|---|
@@ -110,7 +114,7 @@ whether they appear and how many songs are shown: **3–8, default 5**.
 
 | Input | Step and responsibility | Output |
 |---|---|---|
-| First open of a local playlist with titled songs | Search up to six playlist seeds; collect related videos, adding a radio mix when results are sparse. Rank using playlist and library artist signals. | Up to the configured count of saved suggestions |
+| Opening a local playlist with titled songs that has no saved list yet | Search up to six playlist seeds; collect related videos, adding a radio mix when results are sparse. Rank using playlist and library artist signals. | Up to the configured count of saved suggestions |
 | Reopen or recreate the screen | Restore this library and playlist's ordered list locally, pruning dismissed or newly library-owned songs. | Retained suggestions without an automatic provider refresh |
 | **Refresh** | Show unseen recordings; after exhaustion, rotate playlist seeds. A failed request keeps the prior list. | Another saved batch on success, possibly fewer than the selected count or empty |
 | Displayed suggestions | Prepare only this list's full recordings in the background, sharing retained or already-downloading audio. | Temporary audio for previews; no library publication |
@@ -145,7 +149,7 @@ readable library metadata; adding also needs writable folder access and is
 queued until connected, even when audio is cached. An empty playlist needs songs first.
 Partial results remain usable; **Refresh** retries failed seeds. If all seed
 requests fail or the library cannot be read, an unavailable message offers retry.
-Reopening does not retry an initial provider failure; use **Refresh** explicitly.
+If the first list could not be loaded, reopening the playlist or **Refresh** tries again.
 Search matches and duplicate filtering are heuristic, not verified recording identities.
 Lists, seen history and dismissals persist across navigation, rotation and app
 restart, isolated by library root and exact playlist document. Saved lists do not
@@ -202,6 +206,10 @@ artwork, song order and audio files; existing playlist names cannot be overwritt
 Both **Add to playlist** and recommendation destination pickers show the same
 saved local covers, names and song counts as the home list. Playlists without a
 saved cover receive a generated default cover.
+**Fill missing details** in an open local playlist's menu does the same for all its
+songs as for a single song. It runs in the background and takes a few seconds per song, longer when
+MusicBrainz is busy. It shows its progress in a notification and can be cancelled there; songs
+already filled keep their details. It needs an internet connection.
 Remote playlist-screen menus contain **Delete playlist**.
 Buttons, song/playlist rows and gallery tiles share a subtle press/release
 animation. Playlist merging and song/queue reordering share the same drag lift
@@ -236,7 +244,7 @@ their light/dark palettes, while expanded playback keeps its dark presentation.
 | Input | Processing | Result |
 |---|---|---|
 | Pull down in Local Playlists or a local playlist | Rescan the selected library's Playlists and Music folders, reconcile the song index and reload visible content. | Updated local playlists and music metadata |
-| Pull down in Remote Playlists or a remote playlist | Reload/reconcile CSV/database metadata, discover newly added catalog playlists, then check every catalog source with its provider. | Updated names, song order and membership in the selected backend and portable CSVs; no audio downloads |
+| Pull down in Remote Playlists or a remote playlist | Reload the CSV Store, discover newly added catalog playlists, then check every catalog source with its provider. | Updated names, song order and membership in the portable CSVs; no audio downloads |
 | Remote Sync button | Run the existing import/download workflow for that source. | New or reused local audio and updated download checkpoints |
 
 Remote refresh removes missing occurrences only when the provider supplies a
@@ -261,17 +269,20 @@ Audiopile vibrates directly, so feedback works even with Android touch feedback 
 | Song action | Result |
 |---|---|
 | Tap | Starts native playback. |
-| Share or open folder | Opens the corresponding Android share or folder action. |
+| Share | Opens the Android share sheet. |
+| Fill missing details | Looks the song up on MusicBrainz and adds its cover, genre, album and album artist where they are blank. Existing details are kept, and nothing changes without a certain match. Recommended songs and single shared links are filled automatically after their download. |
 | Remove from playlist | Removes the selected occurrence only. |
 | Delete | Deletes the audio, removes its catalog records and all local playlist/play-queue occurrences, and drops it from the library index. **Prevent future downloads** is checked by default and saves the song in `data\blacklisted.csv`. Uncheck it to allow later downloads. |
 
 Use **Remote Playlists > Sync** to download from all supported remote playlists,
 or the **Sync** header button in an open remote playlist for that source.
+Syncing all remote playlists runs as one job in the Downloads tab ("Syncing N
+playlists"): songs shared by several playlists are downloaded once, a playlist
+that cannot be read is skipped and counted, and cancelling still publishes the
+playlists already imported.
 Before downloading, Sync
-unions `data\amazonmusic.playlists.csv` and `data\all_songs.partial.csv` with the
-database, retaining additions from either side and existing download records.
-The merged catalog is written back to both representations. CSV row removal
-alone does not remove a database entry.
+reads `data\amazonmusic.playlists.csv` and `data\all_songs.partial.csv`,
+retaining existing download records, and writes updates back to the same CSV files.
 
 Import creates a local copy once. Local playlists have no Sync action; their
 membership and order are independent of later remote syncs. Editing or deleting
@@ -320,12 +331,12 @@ short usage notes for every section, filter shape and menu action.
 | Setting | Behavior |
 |---|---|
 | Library location | A writable folder with `Music`, `Playlists` and `data` subfolders. Finish or cancel queued jobs before changing an established root. |
-| Catalog persistence | SQLite by default, or CSV. Switching migrates the catalog and is disabled during queued jobs; both export portable CSVs. |
-| USB-C drive library | A root on a USB-C drive is marked in Settings with a red dot. Sync and root selection merge the library CSVs with the database, just as for internal storage and SD cards. Malformed files stop reconciliation without replacing the catalog. |
-| Max parallel downloads | 1-10, default 3. Applies to the next job; a free slot starts the next unique song. |
+| USB-C drive library | A root on a USB-C drive is marked in Settings with a red dot. Sync reads the library CSVs from the drive's `data` folder, just as for internal storage and SD cards. Malformed files stop the sync without replacing the catalog. |
+| Max parallel downloads | 1-10, default 3. Applies to the next job; a free slot starts the next unique song. Sync all remote playlists processes that many playlists at once, each downloading its songs one after another. |
 | Preferred download settings | M4A or WebM, with 96, 128, 160, 192, 256 or 320 kbps preferred. Default: M4A / 192 kbps. |
-| Download album art | Off by default. When enabled, available source artwork is embedded in new M4A files and can fill missing covers in existing M4A/MP3 files on sync. |
+| Download album art | Off by default. When enabled, available source artwork is embedded in new M4A files and can fill missing covers in existing M4A/MP3 files on sync or when their link is shared. YouTube and Recommended audio use the video thumbnail. When it is off, automatic filling adds no covers; **Fill missing details** in a menu still does. |
 | Recommendations | Enabled by default; **Recommended songs** accepts 3–8, default 5. Displayed songs prepare temporary audio in the background. Disabling preserves lists/audio and does not cancel queued adds. |
+| Developer options | Both off by default and applied to the next **Sync all remote playlists**. **Use a temporary database while importing several playlists** keeps the job's working data in a temporary database. **Record import performance statistics** saves timings and failure traces for 7 days in a statistics database in the app's private storage; there is no viewer. |
 
 The selected bitrate is the highest available at or below the preference, or
 the lowest above it. An unavailable format is reported; existing audio is reused.
@@ -382,8 +393,10 @@ permissions and scan exclusions.
 ### Desktop interchange and recovery
 
 The Android tracker is `data/downloaded.json`; its paths are relative to
-`Music`. Existing entries are trusted even if audio is missing. An absent
-tracker triggers tag discovery; malformed trackers fail instead of downloading.
+`Music`. Existing entries are trusted even if audio is missing. Each import also
+adds audio in `Music` that the tracker does not list, using the song ID in its
+tags, so files copied to the phone are reused instead of downloaded again.
+Malformed trackers fail instead of downloading.
 
 Legacy `Music/downloaded.json` is merged and migrated on import. Data-folder
 entries win path conflicts.
@@ -395,14 +408,9 @@ desktop tag-only discovery is MP3-based.
 
 Desktop playlist regeneration replaces matching M3Us, including Android edits.
 
-If the USB catalog contains invalid CSV, repair it before syncing. If the phone
-and drive catalogs both changed, Audiopile keeps both versions:
-
-1. Move both catalog CSV files from the drive's `data` folder to a backup.
-2. Reconnect the drive and reselect the library folder in Settings to export
-   the phone catalog into `data`.
-3. Compare the exported files with the backup, merge the desired records, and
-   place the valid merged CSV files in `data`. Sync again after queued jobs finish.
+If the USB catalog contains invalid CSV, Audiopile stops the sync and leaves the
+files unchanged. Copy both catalog CSV files from the drive's `data` folder to a
+backup, repair or restore the invalid file, and sync again after queued jobs finish.
 
 ## Troubleshooting
 

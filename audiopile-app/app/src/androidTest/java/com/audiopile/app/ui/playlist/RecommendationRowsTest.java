@@ -12,8 +12,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 
 import com.audiopile.app.R;
-import com.audiopile.app.data.model.PlaylistEntry;
-import com.audiopile.app.recommendations.OnlineSong;
+import com.audiopile.core.model.PlaylistEntry;
+import com.audiopile.app.recommendations.OnlineTrack;
 import com.audiopile.app.ui.common.UiState;
 
 import org.junit.Test;
@@ -33,11 +33,11 @@ public class RecommendationRowsTest {
         instrumentation.runOnMainSync(() -> {
             var context = new ContextThemeWrapper(instrumentation.getTargetContext(), R.style.Theme_Audiopile);
             var listener = new Actions();
-            var adapter = new SongAdapter(listener, true);
-            var song = new OnlineSong("https://www.youtube.com/watch?v=00000000001", "Long Song Title",
+            var adapter = new TrackAdapter(listener, true);
+            var track = new OnlineTrack("https://www.youtube.com/watch?v=00000000001", "Long Song Title",
                     "Artist", 200);
             adapter.submitEntries(List.of(PlaylistEntry.fromPath("../Music/source.m4a")));
-            adapter.submitRecommendations(UiState.success(batch(song, false)));
+            adapter.submitRecommendations(UiState.success(batch(track, false)));
             int position = 2;
             var holder = adapter.onCreateViewHolder(new FrameLayout(context), adapter.getItemViewType(position));
             adapter.onBindViewHolder(holder, position);
@@ -53,7 +53,7 @@ public class RecommendationRowsTest {
             assertEquals(1, listener.here);
             assertEquals(0, listener.preview);
 
-            adapter.submitRecommendations(UiState.success(batch(song, true)));
+            adapter.submitRecommendations(UiState.success(batch(track, true)));
             adapter.onBindViewHolder(holder, position, List.of(Boolean.TRUE));
             layout(row, 360);
             assertEquals(titleBefore, bounds(row, row.findViewById(R.id.title)));
@@ -65,7 +65,7 @@ public class RecommendationRowsTest {
                     AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_DISMISS.getId(), null));
             assertEquals(1, listener.dismiss);
             adapter.submitRecommendations(UiState.success(new PlaylistRecommendationsViewModel.Batch(
-                    List.of(song), Set.of(song.url()), song.url(), false, true, Map.of(),
+                    List.of(track), Set.of(track.url()), track.url(), false, true, Map.of(),
                     null, true, 99)));
             adapter.onBindViewHolder(holder, position);
             layout(row, 360);
@@ -75,13 +75,13 @@ public class RecommendationRowsTest {
         });
     }
 
-    @Test public void recommendationRowsMatchSharedSongGeometryAndKeepDistinctActionTargetsAtNarrowWidths() {
+    @Test public void recommendationRowsMatchSharedTrackGeometryAndKeepDistinctActionTargetsAtNarrowWidths() {
         var instrumentation = InstrumentationRegistry.getInstrumentation();
         instrumentation.runOnMainSync(() -> {
             var context = new ContextThemeWrapper(instrumentation.getTargetContext(), R.style.Theme_Audiopile);
             var inflater = android.view.LayoutInflater.from(context);
-            var normal = (ViewGroup) inflater.inflate(R.layout.item_song, null);
-            normal.findViewById(R.id.album_art).setVisibility(View.VISIBLE);
+            var normal = (ViewGroup) inflater.inflate(R.layout.item_track, null);
+            normal.findViewById(R.id.cover_art).setVisibility(View.VISIBLE);
             var recommended = (ViewGroup) inflater.inflate(R.layout.item_recommendation, null);
             for (int width : new int[]{320, 360, 600}) {
                 layout(normal, width);
@@ -99,8 +99,8 @@ public class RecommendationRowsTest {
         });
     }
 
-    private static PlaylistRecommendationsViewModel.Batch batch(OnlineSong song, boolean preparing) {
-        return new PlaylistRecommendationsViewModel.Batch(List.of(song), Set.of(), preparing ? song.url() : null,
+    private static PlaylistRecommendationsViewModel.Batch batch(OnlineTrack track, boolean preparing) {
+        return new PlaylistRecommendationsViewModel.Batch(List.of(track), Set.of(), preparing ? track.url() : null,
                 false, true, Map.of(), null, preparing, preparing ? 99 : -1);
     }
 
@@ -117,17 +117,17 @@ public class RecommendationRowsTest {
         return bounds;
     }
 
-    private static final class Actions implements SongAdapter.Listener {
+    private static final class Actions implements TrackAdapter.IListener {
         int here, other, preview, dismiss;
-        public void onAddRecommendation(OnlineSong song) { here++; }
-        public void onChooseRecommendationDestination(OnlineSong song) { other++; }
-        public void onPreviewRecommendation(OnlineSong song) { preview++; }
-        public void onDismissRecommendation(OnlineSong song) { dismiss++; }
+        public void onAddRecommendation(OnlineTrack track) { here++; }
+        public void onChooseRecommendationDestination(OnlineTrack track) { other++; }
+        public void onPreviewRecommendation(OnlineTrack track) { preview++; }
+        public void onDismissRecommendation(OnlineTrack track) { dismiss++; }
         public void onRemoveRequested(int position, PlaylistEntry entry) {}
         public void onShareRequested(PlaylistEntry entry) {}
         public void onQueueRequested(PlaylistEntry entry) {}
         public void onAddToPlaylistRequested(PlaylistEntry entry) {}
-        public void onOpenFolderRequested(PlaylistEntry entry) {}
+        public void onFillDetailsRequested(PlaylistEntry entry) {}
         public void onPlayRequested(int position, PlaylistEntry entry) {}
         public void onDeleteRequested(PlaylistEntry entry) {}
         public void onRefreshRecommendations() {}

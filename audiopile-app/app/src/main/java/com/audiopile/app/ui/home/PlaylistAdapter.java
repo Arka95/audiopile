@@ -20,7 +20,7 @@ import com.audiopile.app.ui.common.TapFeedback;
 import com.audiopile.app.ui.common.InteractionMotion;
 
 public final class PlaylistAdapter extends ListAdapter<PlaylistSummary, PlaylistAdapter.ViewHolder> {
-    public interface Listener {
+    public interface IListener {
         void onPlaylistSelected(PlaylistSummary playlist);
         void onSyncRequested(PlaylistSummary playlist);
         void onDeleteRequested(PlaylistSummary playlist);
@@ -43,16 +43,16 @@ public final class PlaylistAdapter extends ListAdapter<PlaylistSummary, Playlist
                         @NonNull PlaylistSummary newItem) {
                     return oldItem.getName().equals(newItem.getName())
                             && oldItem.getFileName().equals(newItem.getFileName())
-                            && oldItem.getSongCount() == newItem.getSongCount()
+                            && oldItem.getTrackCount() == newItem.getTrackCount()
                             && oldItem.getLastModified() == newItem.getLastModified()
                             && java.util.Objects.equals(oldItem.getRemotePlaylist(), newItem.getRemotePlaylist());
                 }
             };
 
-    private final Listener listener;
+    private final IListener listener;
     private View dragSource;
 
-    public PlaylistAdapter(Listener listener) {
+    public PlaylistAdapter(IListener listener) {
         super(DIFF_CALLBACK);
         this.listener = listener;
     }

@@ -4,9 +4,6 @@
     android:layout_width="match_parent" android:layout_height="match_parent" android:background="@color/audiopile_background">
     <LinearLayout android:id="@+id/activity_content"
         android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical">
-    <ProgressBar android:id="@+id/progress" style="?android:attr/progressBarStyleHorizontal"
-        android:layout_width="match_parent" android:layout_height="4dp"
-        android:indeterminate="true" android:visibility="gone" />
     <androidx.core.widget.NestedScrollView android:layout_width="match_parent"
         android:layout_height="0dp" android:layout_weight="1" android:fillViewport="true">
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
@@ -39,12 +36,6 @@
                 android:text="@string/library_root_guidance"
                 android:textAppearance="@style/TextAppearance.Audiopile.Caption"
                 android:textColor="@color/audiopile_outline" />
-            <LinearLayout style="@style/Widget.Audiopile.SettingsRow">
-                <TextView android:id="@+id/backend_label" style="@style/Widget.Audiopile.SettingsLabel"
-                    android:text="@string/catalog_backend" android:labelFor="@id/backend_button" />
-                <com.google.android.material.button.MaterialButton android:id="@+id/backend_button"
-                    style="@style/Widget.Audiopile.SettingsButton" android:text="@string/backend_sqlite_short" />
-            </LinearLayout>
             </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
             <com.google.android.material.card.MaterialCardView
@@ -97,9 +88,9 @@
                 </com.google.android.material.textfield.TextInputLayout>
             </LinearLayout>
             <com.google.android.material.materialswitch.MaterialSwitch
-                android:id="@+id/download_artwork_switch" android:layout_width="match_parent"
+                android:id="@+id/download_cover_art_switch" android:layout_width="match_parent"
                 android:layout_height="wrap_content" android:minHeight="64dp"
-                android:text="@string/download_album_art" android:textAppearance="?attr/textAppearanceTitleMedium"
+                android:text="@string/download_cover_art" android:textAppearance="?attr/textAppearanceTitleMedium"
                 android:textColor="@color/audiopile_on_surface" />
             </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
@@ -123,15 +114,48 @@
                     <LinearLayout style="@style/Widget.Audiopile.SettingsRow">
                         <TextView android:id="@+id/recommendation_count_label"
                             style="@style/Widget.Audiopile.SettingsLabel"
-                            android:text="@string/recommended_song_count"
+                            android:text="@string/recommended_track_count"
                             android:labelFor="@id/recommendation_count_button" />
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/recommendation_count_button"
                             style="@style/Widget.Audiopile.SettingsButton"
-                            android:contentDescription="@string/recommended_song_count" />
+                            android:contentDescription="@string/recommended_track_count" />
                     </LinearLayout>
                     <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
                         android:text="@string/recommendations_settings_detail"
+                        android:textAppearance="@style/TextAppearance.Audiopile.Caption"
+                        android:textColor="@color/audiopile_outline" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                app:cardBackgroundColor="@color/audiopile_surface" app:cardCornerRadius="16dp"
+                app:cardElevation="0dp" app:strokeWidth="0dp">
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:orientation="vertical" android:padding="16dp">
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:text="@string/developer_options"
+                        android:textAppearance="?attr/textAppearanceTitleLarge"
+                        android:textColor="@color/audiopile_on_surface" />
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/developer_database_staging_switch" android:layout_width="match_parent"
+                        android:layout_height="wrap_content" android:minHeight="64dp"
+                        android:text="@string/developer_database_staging"
+                        android:textAppearance="?attr/textAppearanceTitleMedium"
+                        android:textColor="@color/audiopile_on_surface" />
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:text="@string/developer_database_staging_detail"
+                        android:textAppearance="@style/TextAppearance.Audiopile.Caption"
+                        android:textColor="@color/audiopile_outline" />
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/developer_record_performance_switch" android:layout_width="match_parent"
+                        android:layout_height="wrap_content" android:minHeight="64dp"
+                        android:text="@string/developer_record_performance"
+                        android:textAppearance="?attr/textAppearanceTitleMedium"
+                        android:textColor="@color/audiopile_on_surface" />
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:text="@string/developer_record_performance_detail"
                         android:textAppearance="@style/TextAppearance.Audiopile.Caption"
                         android:textColor="@color/audiopile_outline" />
                 </LinearLayout>

@@ -28,7 +28,7 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 
 1. Open **Settings > Library location**, tap **Choose**, and select
    or create `Internal storage/Audiopile`.
-2. Open **Downloads**, tap **+**, and paste a public playlist link. You can also
+2. Open **Downloads**, tap **+**, and paste a public playlist or audio link. You can also
    share a link to Audiopile from a supported music app.
 3. Follow the import in **Downloads**. Open **Playlists** to browse the result;
    tap a local song to play it in Audiopile. The mini-player stays above bottom
@@ -51,9 +51,9 @@ internet access; notification permission enables visible background progress.
 ## Library and imports
 
 **Local Playlists** displays editable M3U/M3U8 files. **Remote Playlists**
-displays imported catalog entries, including songs that have not downloaded.
-Remote Sync first unions the library CSVs with the database, then refreshes the
-sources and downloads new songs. Import creates an independent local copy once;
+displays imported playlists from the CSV files in `data`, including songs that
+have not downloaded. Remote Sync refreshes the sources, updates those CSV files
+and downloads new songs. Import creates an independent local copy once;
 later syncs leave local playlists untouched. Deleted audio can be excluded from
 future downloads in `data\blacklisted.csv`. Finish or cancel active downloads
 before editing playlists or changing the library location.
@@ -62,12 +62,12 @@ before editing playlists or changing the library location.
 Audiopile/
   Music/       Downloaded audio
   Playlists/   Portable M3U playlists
-  data/        Download tracker and exported catalog CSVs
+  data/        Download tracker and remote playlist CSVs
 ```
 
 The default download preference is M4A at 192 kbps; actual bitrate depends on
-available source streams. Settings also offer WebM, optional artwork, catalog
-backend and download concurrency. See the [user guide](docs/README.md)
+available source streams. Settings also offer WebM, optional artwork
+and download concurrency. See the [user guide](docs/README.md)
 for editing, playback, settings and desktop interchange.
 
 Public providers may expose incomplete playlists; Audiopile identifies partial
@@ -82,12 +82,12 @@ Source page changes and Android background restrictions can also affect imports.
 flowchart TB
     subgraph MAIN[" "]
         direction LR
-        Link["Shared or pasted<br/>playlist link"]:::ext --> Jobs["WorkManager<br/>import job"]:::msg
+        Link["Shared or pasted<br/>playlist or audio link"]:::ext --> Jobs["WorkManager<br/>import job"]:::msg
         Jobs --> Flow["Import workflow"]:::svc
         Flow --> Providers["Playlist adapters"]:::svc
         Providers --> Sources["Public playlist<br/>providers"]:::ext
         Flow --> Audio["NewPipe audio<br/>download"]:::svc
-        Flow --> Catalog[("SQLite or CSV<br/>catalog")]:::store
+        Flow --> Catalog[("CSV<br/>catalog")]:::store
         Flow --> Library[("Music, M3U<br/>and metadata files")]:::store
     end
     MAIN ~~~ SUM
@@ -101,10 +101,10 @@ flowchart TB
 ```
 
 **Backed by:** [job submission:30](app/src/main/java/com/audiopile/app/jobs/ImportJobs.java#L30),
-[worker composition:95](app/src/main/java/com/audiopile/app/jobs/PlaylistImportWorker.java#L95),
-[workflow:82](app/src/main/java/com/audiopile/app/importing/ImportWorkflow.java#L82),
-[provider registry:82](app/src/main/java/com/audiopile/app/AudiopileApplication.java#L82)
-and [library publication:39](app/src/main/java/com/audiopile/app/data/storage/ImportLibrary.java#L39).
+[worker composition:62](app/src/main/java/com/audiopile/app/jobs/PlaylistImportWorker.java#L62),
+[workflow:20](core/src/main/java/com/audiopile/core/importing/ImportWorkflow.java#L20),
+[provider registry:83](app/src/main/java/com/audiopile/app/AudiopileApplication.java#L83)
+and [library publication:32](core/src/main/java/com/audiopile/core/library/ImportLibrary.java#L32).
 
 ## Contributing
 

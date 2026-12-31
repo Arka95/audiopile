@@ -1,6 +1,6 @@
 package com.audiopile.app.recommendations;
 
-import com.audiopile.app.importing.SongRetryHandler;
+import com.audiopile.core.interfaces.ICancellation;
 
 import java.io.File;
 import java.io.IOException;
@@ -19,15 +19,15 @@ import java.util.concurrent.TimeoutException;
 import java.util.function.LongSupplier;
 import java.util.function.IntConsumer;
 
-/** Retains at most twenty validated temporary recordings, with leased playback/publication and played-time LRU. */
+/** Retains at most twenty validated temporary tracks, with leased playback/publication and played-time LRU. */
 public final class TemporaryRecommendationAudio {
-    public interface Fetch {
+    public interface IFetch {
         File download(File directory) throws Exception;
     }
-    public interface Transfer {
+    public interface ITransfer {
         File download(File directory, IntConsumer progress) throws Exception;
     }
-    public interface Publication {
+    public interface IPublication {
         void publish(File audio) throws Exception;
     }
 
@@ -58,18 +58,18 @@ public final class TemporaryRecommendationAudio {
     }
 
     /** Reuse one complete artifact or reserve one slot before fetching; concurrent callers join the same fetch. */
-    public Lease acquire(String key, Fetch fetch) throws Exception {
+    public Lease acquire(String key, IFetch fetch) throws Exception {
         return acquire(key, (directory, progress) -> fetch.download(directory), ignored -> {});
     }
 
     /** Join shared progress and reacquire if only the producer was cancelled, preserving surviving add consumers. */
-    public Lease acquire(String key, Transfer transfer, IntConsumer progress) throws Exception {
+    public Lease acquire(String key, ITransfer transfer, IntConsumer progress) throws Exception {
         return acquire(key, transfer, progress, () -> {});
     }
 
     /** Detach a cancelled waiting consumer promptly without cancelling a producer needed by another consumer. */
-    public Lease acquire(String key, Transfer transfer, IntConsumer progress,
-                         SongRetryHandler.Cancellation stop) throws Exception {
+    public Lease acquire(String key, ITransfer transfer, IntConsumer progress,
+                         ICancellation stop) throws Exception {
         if (!key.matches("[A-Za-z0-9_-]+")) throw new IllegalArgumentException("Invalid temporary audio identity.");
         while (true) {
             if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
@@ -154,7 +154,7 @@ public final class TemporaryRecommendationAudio {
     }
 
     /** Validate and atomically mark a completed download; incomplete files are never replayed or published. */
-    private void complete(Entry entry, Transfer transfer) throws Exception {
+    private void complete(Entry entry, ITransfer transfer) throws Exception {
         try {
             File audio = transfer.download(entry.directory, percent -> progress(entry, percent)).getCanonicalFile();
             if (!audio.getParentFile().equals(entry.directory.getCanonicalFile()) || audio.length() <= 0) {
@@ -215,7 +215,7 @@ public final class TemporaryRecommendationAudio {
         return entry.audio != null && entry.bytes > 0 && entry.audio.isFile() && entry.audio.length() == entry.bytes;
     }
 
-    /** Evict only an unleased complete temporary recording, ordered by when playback last actually began. */
+    /** Evict only an unleased complete temporary track, ordered by when playback last actually began. */
     private void evict() throws IOException {
         Entry oldest = entries.values().stream().filter(entry -> entry.leases == 0 && entry.ready.isDone())
                 .min(Comparator.comparingLong((Entry entry) -> entry.played).thenComparing(entry -> entry.key))
@@ -272,7 +272,7 @@ public final class TemporaryRecommendationAudio {
         }
 
         /** Keep temporary status on publication failure and release it only after the permanent operation succeeds. */
-        public void publish(Publication publication) throws Exception {
+        public void publish(IPublication publication) throws Exception {
             publication.publish(audio);
             promoted();
         }

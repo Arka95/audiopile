@@ -15,8 +15,8 @@ import com.audiopile.app.data.model.PlaylistSummary;
 import com.audiopile.app.data.storage.PlaylistRepository;
 import com.audiopile.app.data.storage.StorageException;
 import com.audiopile.app.data.storage.RemotePlaylistRepository;
-import com.audiopile.app.importing.Playlist;
-import com.audiopile.app.importing.PlaylistImporterRegistry;
+import com.audiopile.core.importing.PlaylistImporterRegistry;
+import com.audiopile.core.model.PlaylistLink;
 import com.audiopile.app.ui.common.Event;
 import com.audiopile.app.ui.common.UiState;
 
@@ -40,7 +40,7 @@ public final class MainViewModel extends AndroidViewModel {
     private boolean showingRemotePlaylists;
     private boolean preparingSync;
     private long loadGeneration;
-    private final MutableLiveData<Event<UiState<List<Playlist>>>> syncRequests = new MutableLiveData<>();
+    private final MutableLiveData<Event<UiState<List<PlaylistLink>>>> syncRequests = new MutableLiveData<>();
 
     public MainViewModel(@NonNull Application application) {
         super(application);
@@ -65,7 +65,7 @@ public final class MainViewModel extends AndroidViewModel {
 
     public boolean isShowingRemotePlaylists() { return showingRemotePlaylists; }
     public boolean isPreparingSync() { return preparingSync; }
-    public LiveData<Event<UiState<List<Playlist>>>> getSyncRequests() { return syncRequests; }
+    public LiveData<Event<UiState<List<PlaylistLink>>>> getSyncRequests() { return syncRequests; }
 
     public void selectPlaylistSource(boolean remote) {
         if (showingRemotePlaylists == remote) return;
@@ -111,7 +111,7 @@ public final class MainViewModel extends AndroidViewModel {
         });
     }
 
-    /** Resolve every supported catalog source off the UI thread for the ordinary import workflow.
+    /** Resolve every supported Store source off the UI thread for the ordinary import workflow.
      * The one-shot result prevents screen recreation from submitting the same refresh again.
      */
     public void refreshRemotePlaylists() {
@@ -119,38 +119,17 @@ public final class MainViewModel extends AndroidViewModel {
         preparingSync = true;
         syncRequests.setValue(new Event<>(UiState.loading(List.of())));
         executor.execute(() -> {
-            UiState<List<Playlist>> result;
-            boolean reloadList = false;
+            UiState<List<PlaylistLink>> result;
             try {
-                AudiopileApplication app = getApplication();
-                var driveOutcome = app.refreshDriveCatalog();
-                if (driveOutcome
-                        == com.audiopile.app.data.catalog.DriveCatalogRefresh.Outcome.SKIPPED_ACTIVE_IMPORTS) {
-                    throw new StorageException(getApplication().getString(R.string.drive_catalog_skipped));
-                }
-                if (driveOutcome
-                        == com.audiopile.app.data.catalog.DriveCatalogRefresh.Outcome.INVALID_DRIVE_CATALOG) {
-                    throw new StorageException(getApplication().getString(R.string.drive_catalog_invalid));
-                }
-                if (driveOutcome
-                        == com.audiopile.app.data.catalog.DriveCatalogRefresh.Outcome.CONFLICTING_CATALOGS) {
-                    throw new StorageException(getApplication().getString(R.string.drive_catalog_conflict));
-                }
-                reloadList = driveOutcome
-                        == com.audiopile.app.data.catalog.DriveCatalogRefresh.Outcome.LOADED_DRIVE_CATALOG;
                 List<String> urls = remoteRepository.loadPlaylistSummaries().stream()
                         .map(summary -> summary.getRemotePlaylist().url()).toList();
                 result = UiState.success(importers.fromText(urls));
             } catch (StorageException exception) {
                 result = UiState.error(List.of(), exception.getMessage());
-            } catch (java.io.IOException exception) {
-                result = UiState.error(List.of(), exception.getMessage());
             }
-            UiState<List<Playlist>> completed = result;
-            boolean reload = reloadList;
+            UiState<List<PlaylistLink>> completed = result;
             mainExecutor.execute(() -> {
                 preparingSync = false;
-                if (reload) refresh();
                 syncRequests.setValue(new Event<>(completed));
             });
         });

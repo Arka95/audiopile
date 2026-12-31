@@ -50,7 +50,7 @@ public class NativePlaybackTest {
                 .limit(2).toList();
         assertEquals("Two existing M4A songs are required.", 2, tracks.size());
         var activity = instrumentation.startActivitySync(new Intent(application, MainActivity.class)
-                .putExtra(NavigationActivity.EXTRA_DESTINATION, R.id.nav_all_songs)
+                .putExtra(NavigationActivity.EXTRA_DESTINATION, R.id.nav_all_tracks)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         main(() -> {
             activity.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -154,7 +154,7 @@ public class NativePlaybackTest {
             assertEquals("Adding a song must not interrupt the current track.", currentId,
                     main(() -> player.getCurrentMediaItem().mediaId));
             main(() -> { player.removeMediaItem(2); return null; });
-            verifyArtworkTransport(screen, player);
+            verifyCoverArtTransport(screen, player);
             main(() -> {
                 player.addMediaItem(original.get(0).buildUpon().setMediaId("duplicate-occurrence").build());
                 return screen.findViewById(R.id.queue).performClick();
@@ -184,15 +184,15 @@ public class NativePlaybackTest {
         }
     }
 
-    private static void verifyArtworkTransport(android.app.Activity screen, MediaController player) {
-        android.graphics.Rect cover = main(() -> {
+    private static void verifyCoverArtTransport(android.app.Activity screen, MediaController player) {
+        android.graphics.Rect coverArt = main(() -> {
             var bounds = new android.graphics.Rect();
-            assertTrue(screen.findViewById(R.id.artwork).getGlobalVisibleRect(bounds));
+            assertTrue(screen.findViewById(R.id.cover_art).getGlobalVisibleRect(bounds));
             return bounds;
         });
-        touch(cover.centerX(), cover.centerY(), cover.right - 8, cover.centerY(), false, null);
+        touch(coverArt.centerX(), coverArt.centerY(), coverArt.right - 8, coverArt.centerY(), false, null);
         await(() -> main(player::getCurrentMediaItemIndex) == 1, 5_000);
-        touch(cover.centerX(), cover.centerY(), cover.left + 8, cover.centerY(), false, null);
+        touch(coverArt.centerX(), coverArt.centerY(), coverArt.left + 8, coverArt.centerY(), false, null);
         await(() -> main(player::getCurrentMediaItemIndex) == 0, 5_000);
     }
 

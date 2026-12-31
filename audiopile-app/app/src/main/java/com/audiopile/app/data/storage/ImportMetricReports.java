@@ -1,7 +1,7 @@
 package com.audiopile.app.data.storage;
 
-import com.audiopile.app.importing.ImportIds;
-import com.audiopile.app.importing.ImportMetrics;
+import com.audiopile.core.model.StableIds;
+import com.audiopile.core.importing.ImportMetrics;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -43,7 +43,7 @@ public final class ImportMetricReports {
      */
     public static void save(File directory, ImportMetrics.Snapshot snapshot) throws IOException {
         Files.createDirectories(directory.toPath());
-        File report = new File(directory, "import-" + ImportIds.hash(snapshot.runId()) + ".json");
+        File report = new File(directory, "import-" + StableIds.hash(snapshot.runId()) + ".json");
         File pending = File.createTempFile("import-report-", ".part", directory);
         try {
             Files.write(pending.toPath(), render(snapshot).getBytes(StandardCharsets.UTF_8));

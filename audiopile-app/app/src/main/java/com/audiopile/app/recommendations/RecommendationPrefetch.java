@@ -1,6 +1,6 @@
 package com.audiopile.app.recommendations;
 
-import com.audiopile.app.importing.SongRetryHandler;
+import com.audiopile.core.interfaces.ICancellation;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -12,12 +12,12 @@ import java.util.function.BooleanSupplier;
 
 /** Warms only a rendered list using a shared bounded executor; owns no permanent files or playlist mutations. */
 public final class RecommendationPrefetch implements AutoCloseable {
-    public interface Preparer {
-        void prepare(OnlineSong song, Control control) throws Exception;
+    public interface IPreparer {
+        void prepare(OnlineTrack track, Control control) throws Exception;
     }
 
     /** Cancellation belongs to this background consumer, but a surviving explicit consumer protects its producer. */
-    public static final class Control implements SongRetryHandler.Cancellation {
+    public static final class Control implements ICancellation {
         private volatile boolean retired;
         private volatile boolean cancelled;
         private volatile BooleanSupplier shared = () -> false;
@@ -57,19 +57,19 @@ public final class RecommendationPrefetch implements AutoCloseable {
     }
 
     private final ExecutorService executor;
-    private final Preparer preparer;
-    private final Map<OnlineSong, Task> tasks = new LinkedHashMap<>();
-    private List<OnlineSong> rendered = List.of();
+    private final IPreparer preparer;
+    private final Map<OnlineTrack, Task> tasks = new LinkedHashMap<>();
+    private List<OnlineTrack> rendered = List.of();
     private long revision = -1;
     private boolean enabled;
 
-    public RecommendationPrefetch(ExecutorService executor, Preparer preparer) {
+    public RecommendationPrefetch(ExecutorService executor, IPreparer preparer) {
         this.executor = executor;
         this.preparer = preparer;
     }
 
     /** Cancel obsolete rows immediately without starting replacements before their views have rendered. */
-    public void retain(List<OnlineSong> visible) {
+    public void retain(List<OnlineTrack> visible) {
         List<Task> obsolete = new ArrayList<>();
         synchronized (this) {
             tasks.entrySet().removeIf(entry -> {
@@ -82,8 +82,8 @@ public final class RecommendationPrefetch implements AutoCloseable {
     }
 
     /** Admit the displayed list once per revision, reusing active work and retrying failed rows only on change. */
-    public void rendered(boolean enabled, List<OnlineSong> visible, long revision) {
-        List<OnlineSong> selected = enabled
+    public void rendered(boolean enabled, List<OnlineTrack> visible, long revision) {
+        List<OnlineTrack> selected = enabled
                 ? visible.stream().distinct().limit(RecommendationSettings.MAX_COUNT).toList() : List.of();
         synchronized (this) {
             if (this.enabled == enabled && this.revision == revision && rendered.equals(selected)) return;
@@ -93,15 +93,15 @@ public final class RecommendationPrefetch implements AutoCloseable {
         }
         retain(selected);
         synchronized (this) {
-            for (OnlineSong song : selected) {
-                Task existing = tasks.get(song);
+            for (OnlineTrack track : selected) {
+                Task existing = tasks.get(track);
                 if (existing != null && (!existing.finished || existing.successful)) continue;
                 Task task = new Task();
-                tasks.put(song, task);
+                tasks.put(track, task);
                 task.control.task(executor.submit(() -> {
                     try {
                         task.control.check();
-                        preparer.prepare(song, task.control);
+                        preparer.prepare(track, task.control);
                         task.successful = true;
                     } catch (Exception unavailable) {
                         // Explicit preview/add remains the recovery path; rendering must never fail or retry-loop.

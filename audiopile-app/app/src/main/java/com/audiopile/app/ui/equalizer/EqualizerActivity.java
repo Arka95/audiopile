@@ -148,7 +148,7 @@ public final class EqualizerActivity extends AppCompatActivity {
         view.bandType.setOnClickListener(this::chooseFilterType);
         view.addBand.setOnClickListener(ignored -> addBand());
         view.preset.setOnClickListener(ignored -> choosePreset());
-        view.curve.setListener(new FrequencyResponseView.Listener() {
+        view.curve.setListener(new FrequencyResponseView.IListener() {
             @Override public void onBandSelected(int index) {
                 selectedBand = index;
                 render(equalizer.state().getValue());

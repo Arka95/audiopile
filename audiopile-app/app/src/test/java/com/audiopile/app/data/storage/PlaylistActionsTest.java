@@ -1,12 +1,13 @@
 package com.audiopile.app.data.storage;
 
-import com.audiopile.app.data.catalog.CatalogPlaylist;
-import com.audiopile.app.data.catalog.CatalogSong;
-import com.audiopile.app.data.catalog.CatalogStore;
-import com.audiopile.app.data.catalog.CsvCatalogStore;
-import com.audiopile.app.importing.Playlist;
-import com.audiopile.app.importing.RemoteTrack;
-import com.audiopile.app.data.model.PlaylistDocument;
+import com.audiopile.core.interfaces.IPlaylistStore;
+import com.audiopile.core.interfaces.ITextFiles;
+import com.audiopile.core.model.PlaylistLink;
+import com.audiopile.core.model.ProviderTrack;
+import com.audiopile.core.model.StoredPlaylist;
+import com.audiopile.core.model.StoredTrack;
+import com.audiopile.core.store.CsvPlaylistStore;
+import com.audiopile.core.model.PlaylistDocument;
 
 import org.junit.Test;
 
@@ -46,6 +47,35 @@ public class PlaylistActionsTest {
         assertTrue(fixture.queued.isEmpty());
     }
 
+    @Test public void pastedStoreLinkSyncsTheMatchingSource() throws Exception {
+        Fixture fixture = new Fixture();
+        assertEquals(PlaylistActions.Outcome.SYNC_QUEUED, fixture.actions.addOrSync(List.of(new PlaylistLink(URL))));
+        assertEquals(List.of(URL), fixture.queued);
+    }
+
+    @Test public void pastedNewLinkQueuesDownloadWithoutRepeatingAnActiveSource() throws Exception {
+        Fixture fixture = new Fixture();
+        fixture.active.add(URL);
+        String newUrl = "https://open.spotify.com/playlist/New";
+        var existing = new PlaylistLink(URL);
+        var newPlaylist = new PlaylistLink(newUrl);
+        assertEquals(PlaylistActions.Outcome.SYNC_ALREADY_ACTIVE, fixture.actions.addOrSync(List.of(existing)));
+        assertEquals(PlaylistActions.Outcome.DOWNLOAD_QUEUED,
+                fixture.actions.addOrSync(List.of(existing, newPlaylist, newPlaylist)));
+        assertEquals(List.of(newUrl), fixture.queued);
+    }
+
+    @Test public void aRunningSyncOfAllPlaylistsHoldsEveryStoredPlaylistButNotANewLink() throws Exception {
+        Fixture fixture = new Fixture();
+        fixture.active.add(PlaylistActions.IJobs.ALL_SOURCES);
+        String newUrl = "https://open.spotify.com/playlist/New";
+        assertEquals(PlaylistActions.Outcome.SYNC_ALREADY_ACTIVE,
+                fixture.actions.perform(PlaylistActions.Action.SYNC, REMOTE));
+        assertEquals(PlaylistActions.Outcome.DOWNLOAD_QUEUED,
+                fixture.actions.addOrSync(List.of(new PlaylistLink(URL), new PlaylistLink(newUrl))));
+        assertEquals(List.of(newUrl), fixture.queued);
+    }
+
     @Test public void unlinkedLocalAndDeletedRemoteSourcesCannotBeQueued() throws Exception {
         Fixture fixture = new Fixture();
         assertThrows(StorageException.class, () -> fixture.actions.perform(PlaylistActions.Action.SYNC,
@@ -56,29 +86,27 @@ public class PlaylistActionsTest {
         assertTrue(fixture.queued.isEmpty());
     }
 
-    @Test public void localDeletionKeepsTheRemoteCatalogAndSongCheckpoints() throws Exception {
+    @Test public void localDeletionKeepsTheRemoteStoreAndTrackCheckpoints() throws Exception {
         Fixture fixture = new Fixture();
         assertEquals(PlaylistActions.Outcome.DELETED,
                 fixture.actions.perform(PlaylistActions.Action.DELETE, LOCAL));
         assertEquals(List.of(DOCUMENT), fixture.deletedFiles);
-        try (CatalogStore store = fixture.open()) {
+        try (IPlaylistStore store = fixture.open()) {
             assertNotNull(store.playlist(URL));
-            assertEquals("../Music/shared.m4a", store.songs(URL).get(0).localPath());
+            assertEquals("../Music/shared.m4a", store.tracks(URL).get(0).localPath());
         }
-        assertEquals(0, fixture.exports);
     }
 
     @Test public void remoteDeletionKeepsLocalDocumentsAndOtherPlaylistOccurrences() throws Exception {
         Fixture fixture = new Fixture();
         fixture.actions.perform(PlaylistActions.Action.DELETE, REMOTE);
-        try (CatalogStore store = fixture.open()) {
+        try (IPlaylistStore store = fixture.open()) {
             assertNull(store.playlist(URL));
-            assertTrue(store.songs(URL).isEmpty());
+            assertTrue(store.tracks(URL).isEmpty());
             assertNotNull(store.playlist(OTHER));
-            assertEquals("../Music/shared.m4a", store.songs(OTHER).get(0).localPath());
+            assertEquals("../Music/shared.m4a", store.tracks(OTHER).get(0).localPath());
         }
         assertTrue(fixture.deletedFiles.isEmpty());
-        assertEquals(1, fixture.exports);
     }
 
     @Test public void queuedDownloadsAndHeldLibraryLocksPreventDeletion() throws Exception {
@@ -93,21 +121,18 @@ public class PlaylistActionsTest {
         });
         assertThrows(StorageException.class, () -> locked.perform(PlaylistActions.Action.DELETE, LOCAL));
         assertTrue(fixture.deletedFiles.isEmpty());
-        try (CatalogStore store = fixture.open()) { assertNotNull(store.playlist(URL)); }
+        try (IPlaylistStore store = fixture.open()) { assertNotNull(store.playlist(URL)); }
     }
 
-    @Test public void exportFailureRestoresTheDeletedSourceAndEverySongCheckpoint() throws Exception {
+    @Test public void failedStoreWriteIsReportedAndReleasesTheLibraryLock() throws Exception {
         Fixture fixture = new Fixture();
-        fixture.failNextExport = true;
+        fixture.failNextWrite = true;
         assertThrows(StorageException.class, () -> fixture.actions.perform(PlaylistActions.Action.DELETE, REMOTE));
-        try (CatalogStore store = fixture.open()) {
-            assertEquals(DOCUMENT, store.playlist(URL).documentUri());
-            assertEquals("../Music/shared.m4a", store.songs(URL).get(0).localPath());
-            assertEquals(2, store.playlists().size());
-        }
-        assertEquals(2, fixture.exports);
         assertFalse(fixture.lock.isLocked());
         assertTrue(fixture.deletedFiles.isEmpty());
+        try (IPlaylistStore store = fixture.open()) {
+            assertNotNull(store.playlist(OTHER));
+        }
     }
 
     @Test public void unavailableWorkStatusFailsClosedWithoutDeletingOrQueuing() throws Exception {
@@ -121,14 +146,13 @@ public class PlaylistActionsTest {
         assertFalse(fixture.lock.isLocked());
     }
 
-    @Test public void localMergeKeepsDropDirectionAndNeverChangesCatalogOrQueuesSync() throws Exception {
+    @Test public void localMergeKeepsDropDirectionAndNeverChangesTheStoreOrQueuesSync() throws Exception {
         Fixture fixture = new Fixture();
         PlaylistActions.Target destination = new PlaylistActions.Target("content://library/Target.m3u", false);
         assertEquals(PlaylistActions.Outcome.MERGED, fixture.actions.merge(LOCAL, destination));
         assertEquals(List.of(DOCUMENT, destination.identity()), fixture.mergedFiles);
         assertTrue(fixture.deletedFiles.isEmpty());
         assertTrue(fixture.queued.isEmpty());
-        assertEquals(0, fixture.exports);
         assertFalse(fixture.lock.isLocked());
     }
 
@@ -152,7 +176,7 @@ public class PlaylistActionsTest {
         assertFalse(fixture.lock.isLocked());
     }
 
-    @Test public void localRenameReturnsTheNewIdentityWithoutTouchingCatalogOrDownloads() throws Exception {
+    @Test public void localRenameReturnsTheNewIdentityWithoutTouchingTheStoreOrDownloads() throws Exception {
         Fixture fixture = new Fixture();
         PlaylistDocument renamed = fixture.actions.rename(LOCAL, "  New name  ");
         assertEquals("New name", renamed.getName());
@@ -160,11 +184,10 @@ public class PlaylistActionsTest {
         assertEquals(List.of(DOCUMENT, "New name"), fixture.renamedFiles);
         assertTrue(fixture.deletedFiles.isEmpty());
         assertTrue(fixture.queued.isEmpty());
-        assertEquals(0, fixture.exports);
         assertFalse(fixture.lock.isLocked());
-        try (CatalogStore store = fixture.open()) {
+        try (IPlaylistStore store = fixture.open()) {
             assertEquals(DOCUMENT, store.playlist(URL).documentUri());
-            assertEquals("../Music/shared.m4a", store.songs(URL).get(0).localPath());
+            assertEquals("../Music/shared.m4a", store.tracks(URL).get(0).localPath());
         }
     }
 
@@ -196,7 +219,7 @@ public class PlaylistActionsTest {
         assertFalse(fixture.lock.isLocked());
     }
 
-    private static final class Fixture implements PlaylistActions.Catalogs, PlaylistActions.Jobs {
+    private static final class Fixture implements PlaylistActions.IStores, PlaylistActions.IJobs {
         final Map<String, String> disk = new HashMap<>();
         final Set<String> active = new HashSet<>();
         final List<String> queued = new ArrayList<>();
@@ -205,25 +228,24 @@ public class PlaylistActionsTest {
         final List<String> renamedFiles = new ArrayList<>();
         final ReentrantLock lock = new ReentrantLock();
         final PlaylistActions actions = actions(lock);
-        boolean failNextExport;
+        boolean failNextWrite;
         boolean failStatus;
         boolean failRename;
-        int exports;
 
         Fixture() throws IOException {
-            try (CatalogStore store = open()) {
+            try (IPlaylistStore store = open()) {
                 for (String url : List.of(URL, OTHER)) {
-                    store.putPlaylist(new CatalogPlaylist(url, "Playlist", url.equals(URL) ? DOCUMENT : "",
+                    store.putPlaylist(new StoredPlaylist(url, "Playlist", url.equals(URL) ? DOCUMENT : "",
                             true, 1, 0));
-                    store.putSong(CatalogSong.pending(url, url,
-                            new RemoteTrack("same", "Title", "Artist", "", 1, 120, ""))
+                    store.putTrack(StoredTrack.pending(url, url,
+                            new ProviderTrack("same", "Title", "Artist", "", 1, 120, ""))
                             .completed("video", "../Music/shared.m4a"));
                 }
             }
         }
 
         PlaylistActions actions(ReentrantLock configurationLock) {
-            return new PlaylistActions(this, new PlaylistActions.LocalFiles() {
+            return new PlaylistActions(this, new PlaylistActions.ILocalFiles() {
                 @Override public void delete(String uri) { deletedFiles.add(uri); }
                 @Override public PlaylistDocument rename(String uri, String name) throws StorageException {
                     if (failRename) throw new StorageException("Rename rejected");
@@ -238,19 +260,17 @@ public class PlaylistActionsTest {
             }, this, configurationLock);
         }
 
-        @Override public CatalogStore open() throws IOException {
-            return new CsvCatalogStore(new CsvCatalogStore.Files() {
+        @Override public IPlaylistStore open() throws IOException {
+            return new CsvPlaylistStore(new ITextFiles() {
                 @Override public String read(String name) { return disk.getOrDefault(name, ""); }
-                @Override public void write(String name, String text) { disk.put(name, text); }
+                @Override public void write(String name, String text) throws IOException {
+                    if (failNextWrite) {
+                        failNextWrite = false;
+                        throw new IOException("Full disk");
+                    }
+                    disk.put(name, text);
+                }
             });
-        }
-
-        @Override public void export(CatalogStore store) throws IOException {
-            exports++;
-            if (failNextExport) {
-                failNextExport = false;
-                throw new IOException("Full disk");
-            }
         }
 
         @Override public Set<String> activeSources() throws IOException {
@@ -258,7 +278,7 @@ public class PlaylistActionsTest {
             return Set.copyOf(active);
         }
 
-        @Override public void sync(Playlist playlist) {
+        @Override public void sync(PlaylistLink playlist) {
             queued.add(playlist.url());
             active.add(playlist.url());
         }

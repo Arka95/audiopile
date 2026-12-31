@@ -12,9 +12,11 @@ import com.audiopile.app.AudiopileApplication;
 import com.audiopile.app.R;
 import com.audiopile.app.data.storage.PlaylistActions;
 import com.audiopile.app.data.storage.StorageException;
-import com.audiopile.app.data.model.PlaylistDocument;
+import com.audiopile.core.model.PlaylistDocument;
 import com.audiopile.app.data.storage.LibraryPreferences;
+import com.audiopile.core.model.PlaylistLink;
 
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -42,6 +44,11 @@ public final class PlaylistActionsViewModel extends AndroidViewModel {
         runAction(() -> actions.perform(action, target));
     }
 
+    /** Resolve pasted links and submit the appropriate jobs off the UI thread. */
+    public void addOrSync(List<PlaylistLink> playlists) {
+        runAction(() -> actions.addOrSync(playlists));
+    }
+
     /** Capture the drag direction and serialize the merge with other playlist actions.
      * One-shot results survive activity recreation without repeating the mutation.
      */
@@ -56,12 +63,12 @@ public final class PlaylistActionsViewModel extends AndroidViewModel {
         String root = String.valueOf(new LibraryPreferences(getApplication()).getLibraryRoot());
         runAction(() -> {
             renamedPlaylist = actions.rename(target, name);
-            PlaylistArtwork.rename(getApplication(), root, originalName, renamedPlaylist.getName());
+            PlaylistCoverArt.rename(getApplication(), root, originalName, renamedPlaylist.getName());
             return PlaylistActions.Outcome.RENAMED;
         });
     }
 
-    private void runAction(Operation operation) {
+    private void runAction(IOperation operation) {
         if (busy) return;
         busy = true;
         results.setValue(new Event<>(UiState.loading(null)));
@@ -82,6 +89,7 @@ public final class PlaylistActionsViewModel extends AndroidViewModel {
 
     public static int message(PlaylistActions.Outcome outcome) {
         return switch (outcome) {
+            case DOWNLOAD_QUEUED -> R.string.playlist_download_queued;
             case SYNC_QUEUED -> R.string.playlist_sync_queued;
             case SYNC_ALREADY_ACTIVE -> R.string.playlist_sync_active;
             case DELETED -> R.string.playlist_deleted;
@@ -90,7 +98,7 @@ public final class PlaylistActionsViewModel extends AndroidViewModel {
         };
     }
 
-    private interface Operation {
+    private interface IOperation {
         PlaylistActions.Outcome run() throws StorageException;
     }
 

@@ -19,15 +19,15 @@ import androidx.work.WorkManager;
 
 import com.audiopile.app.AudiopileApplication;
 import com.audiopile.app.R;
-import com.audiopile.app.data.model.PlaylistDocument;
-import com.audiopile.app.data.model.PlaylistEntry;
+import com.audiopile.core.model.PlaylistDocument;
+import com.audiopile.core.model.PlaylistEntry;
 import com.audiopile.app.data.storage.PlaylistRepository;
 import com.audiopile.app.data.storage.LibraryPreferences;
-import com.audiopile.app.importing.providers.youtube.YouTubeRelatedSongs;
+import com.audiopile.app.importing.providers.youtube.YouTubeRelatedTracks;
 import com.audiopile.app.jobs.RecommendedSongWorker;
-import com.audiopile.app.recommendations.OnlineSong;
+import com.audiopile.app.recommendations.OnlineTrack;
 import com.audiopile.app.recommendations.RecommendationBatches;
-import com.audiopile.app.recommendations.RelatedSongsSource;
+import com.audiopile.app.recommendations.IRelatedTracksSource;
 import com.audiopile.app.recommendations.PlaylistRecommendationLoader;
 import com.audiopile.app.recommendations.RecommendationDestinations;
 import com.audiopile.app.recommendations.TemporaryRecommendationAudio;
@@ -35,7 +35,7 @@ import com.audiopile.app.recommendations.RecommendationSnapshots;
 import com.audiopile.app.recommendations.RecommendationSettings;
 import com.audiopile.app.recommendations.RecommendationPrefetch;
 import com.audiopile.app.data.model.LibraryTrack;
-import com.audiopile.app.importing.audio.NewPipeDownloader;
+import com.audiopile.core.interfaces.IAudioDownloaderFactory;
 import com.audiopile.app.ui.common.Event;
 import com.audiopile.app.ui.common.UiState;
 
@@ -54,16 +54,16 @@ import java.util.concurrent.Future;
 import java.io.File;
 import java.io.IOException;
 
-/** Owns online playlist recommendations: related-song fetches, batches, previews and add jobs.
- * Only songs absent from the library are offered; + queues a download that appends to the playlist.
+/** Owns online playlist recommendations: related-track fetches, batches, previews and add jobs.
+ * Only tracks absent from the library are offered; + queues a download that appends to the playlist.
  */
 public final class PlaylistRecommendationsViewModel extends AndroidViewModel {
-    public record Batch(List<OnlineSong> songs, Set<String> adding, String previewing,
+    public record Batch(List<OnlineTrack> tracks, Set<String> adding, String previewing,
                         boolean partial, boolean hasSeeds, Map<String, Integer> downloadProgress,
                         String choosingDestination, boolean previewPreparing, int previewPercent) {}
     public record AddResult(String title, boolean added, String destination, boolean currentPlaylist) {}
     private final PlaylistRepository repository;
-    private final RelatedSongsSource source = new YouTubeRelatedSongs();
+    private final IRelatedTracksSource source = new YouTubeRelatedTracks();
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final ExecutorService network = Executors.newFixedThreadPool(3);
     private final Executor main;
@@ -88,7 +88,7 @@ public final class PlaylistRecommendationsViewModel extends AndroidViewModel {
     private MediaPlayer player;
     private AudioFocusRequest audioFocus;
     private TemporaryRecommendationAudio.Lease previewAudio;
-    private final Set<NewPipeDownloader.Group> previewTransfers = ConcurrentHashMap.newKeySet();
+    private final Set<IAudioDownloaderFactory> previewTransfers = ConcurrentHashMap.newKeySet();
     private boolean previewPreparing;
     private int previewPercent = -1;
     private String previewing;
@@ -118,7 +118,7 @@ public final class PlaylistRecommendationsViewModel extends AndroidViewModel {
         main = ContextCompat.getMainExecutor(application);
         var preferences = new LibraryPreferences(application);
         configuration = preferences.getRecommendationSettings();
-        batches.setSongCount(configuration.songCount());
+        batches.setTrackCount(configuration.trackCount());
         prefetch = ((AudiopileApplication) application).getRecommendedAudio().prefetch();
         removePreferenceObserver = preferences.observeRecommendationSettings(
                 updated -> main.execute(() -> applyConfiguration(updated)));
@@ -136,7 +136,7 @@ public final class PlaylistRecommendationsViewModel extends AndroidViewModel {
         if (cleared || updated.equals(configuration)) return;
         var previous = configuration;
         configuration = updated;
-        if (updated.enabled()) batches.setSongCount(updated.songCount());
+        if (updated.enabled()) batches.setTrackCount(updated.trackCount());
         if (!updated.enabled()) {
             generation++;
             if (requestTask != null) requestTask.cancel(true);
@@ -148,14 +148,14 @@ public final class PlaylistRecommendationsViewModel extends AndroidViewModel {
             state.setValue(UiState.idle());
             return;
         }
-        if (previous.enabled() && previous.songCount() != updated.songCount() && successfulSnapshot) {
+        if (previous.enabled() && previous.trackCount() != updated.trackCount() && successfulSnapshot) {
             listRevision = RecommendationSnapshots.nextRevision();
             if (playlist != null && successfulSnapshot) persist();
             prefetch.retain(batches.visible());
         }
         if (!previous.enabled() && playlist != null) {
             state.setValue(UiState.loading(snapshot()));
-            restore(playlist, false);
+            restore(playlist, true);
         } else publish();
     }
 
@@ -167,15 +167,16 @@ public final class PlaylistRecommendationsViewModel extends AndroidViewModel {
     }
 
     /** Warm only the current displayed rows after their adapter update, never the entire ranked pool. */
-    public void onRowsRendered(List<OnlineSong> shown) {
+    public void onRowsRendered(List<OnlineTrack> shown) {
         if (!cleared && screenActive && configuration.enabled() && status() != UiState.Status.IDLE
-                && status() != UiState.Status.LOADING && snapshot().songs().equals(shown)) {
+                && status() != UiState.Status.LOADING && snapshot().tracks().equals(shown)) {
             prefetch.rendered(true, shown, listRevision);
         }
     }
 
     /** Restore this exact playlist's last list locally, retaining its order and persisted removal history.
-     * Provider work happens only for a first-ever load; reopening and rotation never refresh implicitly.
+     * A playlist without a successful list is fetched once each time it is opened; a saved list is only
+     * replaced by Refresh.
      */
     public void load(PlaylistDocument document) {
         var root = new LibraryPreferences(getApplication()).getLibraryRoot();
@@ -193,8 +194,7 @@ public final class PlaylistRecommendationsViewModel extends AndroidViewModel {
             batches.reset();
             added.clear();
             loader = new PlaylistRecommendationLoader(source,
-                    () -> ((AudiopileApplication) getApplication()).getLibraryAccess()
-                            .run(currentRoot, repository::loadLibraryTracks), network);
+                    () -> repository.getLibraryTracks(currentRoot), network);
             partial = false;
             successfulSnapshot = false;
             listRevision = 0;
@@ -211,24 +211,27 @@ public final class PlaylistRecommendationsViewModel extends AndroidViewModel {
         restore(document, changed);
     }
 
-    /** Read finalized aliases, private snapshots and the existing local index without contacting a provider. */
-    private void restore(PlaylistDocument document, boolean changed) {
+    /**
+     * Show the saved list from private snapshots and the local index. {@code opened} is true when the playlist was
+     * just opened or recommendations were just enabled; only then may a missing or failed first list be fetched.
+     */
+    private void restore(PlaylistDocument document, boolean opened) {
         long request = ++generation;
         String root = libraryRoot;
         String uri = document.getDocumentUri();
         PlaylistRecommendationLoader currentLoader = loader;
-        if (changed) state.setValue(UiState.loading(snapshot()));
+        if (opened) state.setValue(UiState.loading(snapshot()));
         requestTask = worker.submit(() -> {
             try {
                 var aliases = repository.getPlaylistAliases(root);
                 var restored = SNAPSHOT_IO.submit(() -> snapshots.load(root, uri, aliases)).get();
-                if (restored == null) {
+                if (opened && (restored == null || !restored.successful())) {
                     restored = snapshots.loadOrFetch(root, uri, aliases, configuration, () -> {
                         if (!configuration.enabled()) throw new InterruptedException();
                         var result = currentLoader.load(document.getEntries(), 0, Set.of());
                         if (!configuration.enabled()) throw new InterruptedException();
-                        var initial = new RecommendationBatches(configuration.songCount());
-                        initial.update(result.songs());
+                        var initial = new RecommendationBatches(configuration.trackCount());
+                        initial.update(result.tracks());
                         return new RecommendationSnapshots.Snapshot(initial.save(), 0, result.partial(), true);
                     });
                 }
@@ -242,7 +245,7 @@ public final class PlaylistRecommendationsViewModel extends AndroidViewModel {
                     partial = saved.partial();
                     successfulSnapshot = saved.successful();
                     listRevision = Math.max(listRevision, saved.revision());
-                    if (saved.batches().songCount() != configuration.songCount()) {
+                    if (saved.batches().trackCount() != configuration.trackCount()) {
                         listRevision = RecommendationSnapshots.nextRevision();
                     }
                     var beforePruning = batches.visible();
@@ -255,6 +258,7 @@ public final class PlaylistRecommendationsViewModel extends AndroidViewModel {
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
             } catch (Exception failure) {
+                logFailure(failure);
                 main.execute(() -> {
                     if (cleared || request != generation) return;
                     state.setValue(UiState.error(snapshot(),
@@ -262,6 +266,13 @@ public final class PlaylistRecommendationsViewModel extends AndroidViewModel {
                 });
             }
         });
+    }
+
+    /** Log only the type of the root cause, so a failed list can be diagnosed without exposing titles or links. */
+    private static void logFailure(Exception failure) {
+        Throwable cause = failure;
+        for (int depth = 0; depth < 8 && cause.getCause() != null; depth++) cause = cause.getCause();
+        android.util.Log.w("AudiopileRecommend", "Recommendations failed: " + cause.getClass().getSimpleName());
     }
 
     private record Restored(RecommendationSnapshots.Snapshot saved, List<LibraryTrack> owned) {}
@@ -285,7 +296,7 @@ public final class PlaylistRecommendationsViewModel extends AndroidViewModel {
         });
     }
 
-    /** Show the next unseen batch; when the pool is exhausted, fetch related songs for new seeds. */
+    /** Show the next unseen batch; when the pool is exhausted, fetch related tracks for new seeds. */
     public void refresh() {
         stopPreview();
         if (!configuration.enabled() || playlist == null || status() == UiState.Status.LOADING) return;
@@ -308,47 +319,47 @@ public final class PlaylistRecommendationsViewModel extends AndroidViewModel {
     }
 
     /** Queue a download + playlist append for a visible suggestion; it leaves future batches. */
-    public void add(OnlineSong song) {
+    public void add(OnlineTrack track) {
         if (playlist == null || status() == UiState.Status.LOADING || status() == UiState.Status.IDLE
-                || added.contains(song.url()) || !isVisible(song)) return;
-        enqueue(song, playlist, libraryRoot);
+                || added.contains(track.url()) || !isVisible(track)) return;
+        enqueue(track, playlist, libraryRoot);
     }
 
     /** Persist dismissal for this playlist; an already queued permanent addition continues unchanged. */
-    public void dismiss(OnlineSong song) {
-        if (!isVisible(song)) return;
-        if (song.url().equals(previewing)) stopPreview();
-        batches.dismiss(song);
+    public void dismiss(OnlineTrack track) {
+        if (!isVisible(track)) return;
+        if (track.url().equals(previewing)) stopPreview();
+        batches.dismiss(track);
         prefetch.retain(batches.visible());
         listRevision = RecommendationSnapshots.nextRevision();
         persist();
         publish();
     }
 
-    private void enqueue(OnlineSong song, PlaylistDocument target, String root) {
+    private void enqueue(OnlineTrack track, PlaylistDocument target, String root) {
         stopPreview();
-        RecommendedSongWorker.enqueue(getApplication(), song, target, root, playlistName);
-        added.add(song.url());
+        RecommendedSongWorker.enqueue(getApplication(), track, target, root, playlistName);
+        added.add(track.url());
         Set<String> pending = new HashSet<>(adding);
-        pending.add(song.url());
+        pending.add(track.url());
         adding = Set.copyOf(pending);
         publish();
     }
 
     /** Load another writable local destination without downloading or changing either playlist. */
-    public void chooseDestination(OnlineSong song) {
-        if (playlist == null || choosingDestination != null || added.contains(song.url())
-                || status() == UiState.Status.LOADING || status() == UiState.Status.IDLE || !isVisible(song)) return;
+    public void chooseDestination(OnlineTrack track) {
+        if (playlist == null || choosingDestination != null || added.contains(track.url())
+                || status() == UiState.Status.LOADING || status() == UiState.Status.IDLE || !isVisible(track)) return;
         long request = ++destinationGeneration;
         String root = libraryRoot;
         PlaylistDocument sourcePlaylist = playlist;
-        choosingDestination = song.url();
+        choosingDestination = track.url();
         publish();
         worker.execute(() -> {
             try {
                 var choices = ((AudiopileApplication) getApplication()).getLibraryAccess().run(
                         root, repository::loadWritablePlaylistSummaries);
-                var selection = new RecommendationDestinations(song, root, sourcePlaylist.getName(),
+                var selection = new RecommendationDestinations(track, root, sourcePlaylist.getName(),
                         sourcePlaylist.getDocumentUri(), choices);
                 main.execute(() -> {
                     if (cleared || request != destinationGeneration) return;
@@ -369,12 +380,12 @@ public final class PlaylistRecommendationsViewModel extends AndroidViewModel {
 
     /** Enqueue only an explicit offered selection; stale roots/screens fail rather than changing destinations. */
     public void addToDestination(RecommendationDestinations selection, String chosenUri) {
-        if (playlist == null || added.contains(selection.song().url()) || !isVisible(selection.song())) return;
+        if (playlist == null || added.contains(selection.track().url()) || !isVisible(selection.track())) return;
         var current = new LibraryPreferences(getApplication()).getLibraryRoot();
         try {
             PlaylistDocument target = selection.select(current == null ? "" : current.toString(),
                     playlist.getDocumentUri(), chosenUri);
-            enqueue(selection.song(), target, selection.root());
+            enqueue(selection.track(), target, selection.root());
         } catch (IllegalArgumentException stale) {
             messages.setValue(new Event<>(R.string.recommendation_destination_unavailable));
         }
@@ -388,16 +399,16 @@ public final class PlaylistRecommendationsViewModel extends AndroidViewModel {
     }
 
     /** Play at most 30 seconds starting one-third in (capped at 60 seconds); never resume main playback. */
-    public void togglePreview(OnlineSong song) {
-        if (song.url().equals(previewing)) {
+    public void togglePreview(OnlineTrack track) {
+        if (track.url().equals(previewing)) {
             stopPreview();
             return;
         }
-        if (cleared || !isVisible(song)) return;
+        if (cleared || !isVisible(track)) return;
         stopPreview();
         long request = ++previewGeneration;
         long transferEpoch = previewTransferEpoch;
-        previewing = song.url();
+        previewing = track.url();
         previewPreparing = true;
         previewPercent = -1;
         publish();
@@ -415,16 +426,16 @@ public final class PlaylistRecommendationsViewModel extends AndroidViewModel {
             return;
         }
         previewHandler.postDelayed(previewLoadingTimeout, 120_000);
-        String requested = song.url();
+        String requested = track.url();
         String root = libraryRoot;
         network.submit(() -> {
             TemporaryRecommendationAudio.Lease cached = null;
-            java.util.concurrent.atomic.AtomicReference<NewPipeDownloader.Group> owned =
+            java.util.concurrent.atomic.AtomicReference<IAudioDownloaderFactory> owned =
                     new java.util.concurrent.atomic.AtomicReference<>();
             try {
                 var audioStore = ((AudiopileApplication) getApplication()).getRecommendedAudio();
-                String local = audioStore.localAudio(song, root);
-                if (local == null) cached = audioStore.acquire(song, () -> {
+                String local = audioStore.localAudio(track, root);
+                if (local == null) cached = audioStore.acquire(track, () -> {
                     if (Thread.currentThread().isInterrupted() || cleared || transferEpoch != previewTransferEpoch) {
                         throw new InterruptedException();
                     }
@@ -446,7 +457,7 @@ public final class PlaylistRecommendationsViewModel extends AndroidViewModel {
                 main.execute(() -> {
                     if (!cleared && request == previewGeneration) {
                         previewAudio = preparedAudio;
-                        startPreview(requested, sourceUri, song);
+                        startPreview(requested, sourceUri, track);
                     } else closePreviewAudio(preparedAudio);
                 });
             } catch (Exception failure) {
@@ -483,7 +494,7 @@ public final class PlaylistRecommendationsViewModel extends AndroidViewModel {
         }
     }
 
-    private void startPreview(String requested, String stream, OnlineSong song) {
+    private void startPreview(String requested, String stream, OnlineTrack track) {
         if (!requested.equals(previewing)) return;
         MediaPlayer media = new MediaPlayer();
         player = media;
@@ -495,7 +506,7 @@ public final class PlaylistRecommendationsViewModel extends AndroidViewModel {
                 if (prepared != player) return;
                 previewHandler.removeCallbacks(previewLoadingTimeout);
                 try {
-                    prepared.seekTo((int) Math.min(60_000, song.durationSeconds() * 1000 / 3));
+                    prepared.seekTo((int) Math.min(60_000, track.durationSeconds() * 1000 / 3));
                     prepared.start();
                     if (previewAudio != null) previewAudio.played();
                     previewPreparing = false;
@@ -533,9 +544,9 @@ public final class PlaylistRecommendationsViewModel extends AndroidViewModel {
         }
     }
 
-    private boolean isVisible(OnlineSong song) {
+    private boolean isVisible(OnlineTrack track) {
         return configuration.enabled()
-                && snapshot().songs().stream().anyMatch(visible -> visible.url().equals(song.url()));
+                && snapshot().tracks().stream().anyMatch(visible -> visible.url().equals(track.url()));
     }
 
     /** Fetch missing seeds in parallel, then rank against the library off the main thread.
@@ -559,9 +570,9 @@ public final class PlaylistRecommendationsViewModel extends AndroidViewModel {
                     if (!configuration.enabled()) throw new InterruptedException();
                     var result = currentLoader.load(entries, seedRound, excluded);
                     if (!configuration.enabled()) throw new InterruptedException();
-                    var next = new RecommendationBatches(configuration.songCount());
+                    var next = new RecommendationBatches(configuration.trackCount());
                     next.restore(previous);
-                    next.update(result.songs(), showNext);
+                    next.update(result.tracks(), showNext);
                     return new RecommendationSnapshots.Snapshot(next.save(), seedRound, result.partial(), true);
                 });
                 main.execute(() -> {
@@ -576,6 +587,7 @@ public final class PlaylistRecommendationsViewModel extends AndroidViewModel {
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
             } catch (Exception failure) {
+                logFailure(failure);
                 main.execute(() -> {
                     if (cleared || request != generation) return;
                     state.setValue(UiState.error(snapshot(),
@@ -593,7 +605,7 @@ public final class PlaylistRecommendationsViewModel extends AndroidViewModel {
             if ((!RecommendedSongWorker.origin(job).equals(playlistName)
                     && !RecommendedSongWorker.playlist(job).equals(playlistName))
                     || !RecommendedSongWorker.libraryRoot(job).equals(libraryRoot)) continue;
-            String url = RecommendedSongWorker.songUrl(job);
+            String url = RecommendedSongWorker.trackUrl(job);
             if (!job.getState().isFinished()) {
                 pending.add(url);
                 progress.put(url, job.getProgress().getInt(RecommendedSongWorker.KEY_PROGRESS, -1));
@@ -602,10 +614,10 @@ public final class PlaylistRecommendationsViewModel extends AndroidViewModel {
                 if (adding.contains(url)) {
                     if (job.getState() == WorkInfo.State.SUCCEEDED) {
                         added.add(url);
-                        var song = batches.pool().stream().filter(candidate -> candidate.url().equals(url))
+                        var track = batches.pool().stream().filter(candidate -> candidate.url().equals(url))
                                 .findFirst().orElse(null);
-                        if (song != null) {
-                            batches.dismiss(song);
+                        if (track != null) {
+                            batches.dismiss(track);
                             listRevision = RecommendationSnapshots.nextRevision();
                         }
                         persist();
@@ -641,9 +653,9 @@ public final class PlaylistRecommendationsViewModel extends AndroidViewModel {
     }
 
     private Batch snapshot() {
-        List<OnlineSong> visible = new ArrayList<>();
-        for (OnlineSong song : batches.visible()) {
-            if (!added.contains(song.url()) || adding.contains(song.url())) visible.add(song);
+        List<OnlineTrack> visible = new ArrayList<>();
+        for (OnlineTrack track : batches.visible()) {
+            if (!added.contains(track.url()) || adding.contains(track.url())) visible.add(track);
         }
         boolean hasSeeds = playlist != null && playlist.getEntries().stream()
                 .anyMatch(entry -> !entry.getTitle().isBlank());

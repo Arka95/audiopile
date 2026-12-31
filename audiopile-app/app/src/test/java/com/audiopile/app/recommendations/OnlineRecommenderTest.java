@@ -5,7 +5,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import com.audiopile.app.data.model.LibraryTrack;
-import com.audiopile.app.data.model.PlaylistEntry;
+import com.audiopile.core.model.PlaylistEntry;
 
 import org.junit.Test;
 
@@ -16,16 +16,16 @@ import java.util.Map;
 import java.util.Set;
 
 public class OnlineRecommenderTest {
-    private static OnlineSong upload(String id, String name, String channel) {
-        return new OnlineSong("https://www.youtube.com/watch?v=" + id, name, channel, 200);
+    private static OnlineTrack upload(String id, String name, String channel) {
+        return new OnlineTrack("https://www.youtube.com/watch?v=" + id, name, channel, 200);
     }
 
     private static LibraryTrack track(String path, String title, String artist) {
         return new LibraryTrack(path, artist + " - " + title, path, title, artist, 1, 1);
     }
 
-    @Test public void excludesLibrarySongsByVideoIdAndByTitleArtist() {
-        Map<String, List<OnlineSong>> related = Map.of("seed", List.of(
+    @Test public void excludesLibraryTracksByVideoIdAndByTitleArtist() {
+        Map<String, List<OnlineTrack>> related = Map.of("seed", List.of(
                 upload("AAAAAAAAAAA", "Owned By Id", "Someone"),
                 upload("BBBBBBBBBBB", "Coldplay - Yellow (Official Video)", "Coldplay"),
                 upload("CCCCCCCCCCC", "Fix You", "Coldplay - Topic")));
@@ -33,36 +33,36 @@ public class OnlineRecommenderTest {
                 track("../Music/x [AAAAAAAAAAA] [sig].m4a", "Whatever", "Other"),
                 track("../Music/yellow.mp3", "Yellow", "Coldplay"));
 
-        List<OnlineSong> ranked = OnlineRecommender.rank(related, List.of(), library, Set.of());
+        List<OnlineTrack> ranked = OnlineRecommender.rank(related, List.of(), library, Set.of());
 
         assertEquals(1, ranked.size());
         assertEquals("Fix You", ranked.get(0).title());
         assertEquals("Coldplay", ranked.get(0).artist());
     }
 
-    @Test public void ranksSongsSurfacedByMoreSeedsFirstAndMergesDuplicateUploads() {
-        Map<String, List<OnlineSong>> related = new LinkedHashMap<>();
+    @Test public void ranksTracksSurfacedByMoreSeedsFirstAndMergesDuplicateUploads() {
+        Map<String, List<OnlineTrack>> related = new LinkedHashMap<>();
         related.put("a", List.of(upload("AAAAAAAAAAA", "Solo - Only Once", "Solo"),
                 upload("BBBBBBBBBBB", "Band - Shared Song", "Band")));
         related.put("b", List.of(upload("CCCCCCCCCCC", "Band - Shared Song (Official Audio)", "BandVEVO")));
 
-        List<OnlineSong> ranked = OnlineRecommender.rank(related, List.of(), List.of(), Set.of());
+        List<OnlineTrack> ranked = OnlineRecommender.rank(related, List.of(), List.of(), Set.of());
 
         assertEquals(2, ranked.size());
         assertEquals("Shared Song", ranked.get(0).title());
     }
 
-    @Test public void dropsNonSongsAndExcludedUrls() {
-        Map<String, List<OnlineSong>> related = Map.of("seed", List.of(
+    @Test public void dropsNonTracksAndExcludedUrls() {
+        Map<String, List<OnlineTrack>> related = Map.of("seed", List.of(
                 upload("AAAAAAAAAAA", "Best Of 2020 Mix", "Channel"),
-                new OnlineSong("https://www.youtube.com/watch?v=BBBBBBBBBBB", "Live now", "Channel", -1),
+                new OnlineTrack("https://www.youtube.com/watch?v=BBBBBBBBBBB", "Live now", "Channel", -1),
                 upload("CCCCCCCCCCC", "Artist - Excluded", "Artist"),
                 upload("DDDDDDDDDDD", "Artist - Remix Kept", "Artist")));
 
-        List<OnlineSong> ranked = OnlineRecommender.rank(related, List.of(), List.of(),
+        List<OnlineTrack> ranked = OnlineRecommender.rank(related, List.of(), List.of(),
                 Set.of("https://www.youtube.com/watch?v=CCCCCCCCCCC"));
 
-        assertEquals(List.of("Remix Kept"), ranked.stream().map(OnlineSong::title).toList());
+        assertEquals(List.of("Remix Kept"), ranked.stream().map(OnlineTrack::title).toList());
     }
 
     @Test public void seedsRotateAcrossRefreshRounds() {
@@ -89,12 +89,12 @@ public class OnlineRecommenderTest {
         var single = upload("AAAAAAAAAAA", "Artist - Single", "Artist");
         var repeated = upload("BBBBBBBBBBB", "Artist - Repeated", "Artist");
         var duplicate = upload("CCCCCCCCCCC", "Artist - Repeated (Official Audio)", "Artist");
-        List<OnlineSong> ranked = OnlineRecommender.rank(Map.of("seed",
+        List<OnlineTrack> ranked = OnlineRecommender.rank(Map.of("seed",
                 List.of(single, repeated, duplicate, duplicate, duplicate)), List.of(), List.of(), Set.of());
-        assertEquals(List.of("Single", "Repeated"), ranked.stream().map(OnlineSong::title).toList());
+        assertEquals(List.of("Single", "Repeated"), ranked.stream().map(OnlineTrack::title).toList());
     }
 
-    @Test public void pendingRecordingExcludesAlternateUploadsAndSameUrlMetadataVariantsMerge() {
+    @Test public void pendingTrackExcludesAlternateUploadsAndSameUrlMetadataVariantsMerge() {
         var first = upload("AAAAAAAAAAA", "Artist - Pending", "Artist");
         var duplicate = upload("BBBBBBBBBBB", "Artist - Pending (Official Video)", "Artist");
         var remaining = upload("CCCCCCCCCCC", "Artist - Another Official Music Video", "Artist");
@@ -113,7 +113,7 @@ public class OnlineRecommenderTest {
         assertTrue(ranked.isEmpty());
     }
 
-    @Test public void cleansActualMixedCasePromotionalSuffixesWithoutRemovingSongNames() {
+    @Test public void cleansActualMixedCasePromotionalSuffixesWithoutRemovingTrackNames() {
         var ranked = OnlineRecommender.rank(Map.of("seed", List.of(
                 upload("AAAAAAAAAAA", "Jaded (Official Music Video)", "Artist"),
                 upload("BBBBBBBBBBB", "Into The Fire (Official Music Video)", "Artist"),
@@ -121,7 +121,7 @@ public class OnlineRecommenderTest {
                 upload("DDDDDDDDDDD", "Better Days (Official Music Video)", "Artist"))),
                 List.of(), List.of(), Set.of());
         assertEquals(Set.of("Jaded", "Into The Fire", "where did you go?", "Better Days"),
-                new java.util.HashSet<>(ranked.stream().map(OnlineSong::title).toList()));
+                new java.util.HashSet<>(ranked.stream().map(OnlineTrack::title).toList()));
     }
 
     @Test public void dropsReportedSpokenClickbaitButKeepsMusicWithFunnyInItsTitle() {
@@ -129,14 +129,14 @@ public class OnlineRecommenderTest {
                 upload("AAAAAAAAAAA", "Nobody Expected Benedict Cumberbatch to Be This Funny", "Brain Hits"),
                 upload("BBBBBBBBBBB", "Funny Little World (Official Audio)", "Artist"))),
                 List.of(), List.of(), Set.of());
-        assertEquals(List.of("Funny Little World"), ranked.stream().map(OnlineSong::title).toList());
+        assertEquals(List.of("Funny Little World"), ranked.stream().map(OnlineTrack::title).toList());
     }
 
     @Test public void previewOwnershipLookupUsesPermanentTrackIdentity() {
-        var song = upload("AAAAAAAAAAA", "Song", "Artist");
+        var track = upload("AAAAAAAAAAA", "Song", "Artist");
         var permanent = track("../Music/Song [AAAAAAAAAAA].m4a", "Different title", "Artist");
-        assertEquals(permanent, OnlineRecommender.findOwned(song, List.of(permanent)));
-        assertEquals(null, OnlineRecommender.findOwned(song, List.of()));
+        assertEquals(permanent, OnlineRecommender.findOwned(track, List.of(permanent)));
+        assertEquals(null, OnlineRecommender.findOwned(track, List.of()));
     }
 
     @Test public void rejectsSportsHighlightsWithoutRejectingMusicTitledHighlights() {
@@ -145,7 +145,7 @@ public class OnlineRecommenderTest {
                 upload("BBBBBBBBBBB", "Match Highlights | Home vs Away", "Sports"),
                 upload("CCCCCCCCCCC", "Highlights (Official Audio)", "Artist"))),
                 List.of(), List.of(), Set.of());
-        assertEquals(List.of("Highlights"), ranked.stream().map(OnlineSong::title).toList());
+        assertEquals(List.of("Highlights"), ranked.stream().map(OnlineTrack::title).toList());
     }
 
     @Test public void rejectsNarrativeChannelsAndEverydayVideoTitlesWithoutAnArtistBlacklist() {
@@ -155,7 +155,7 @@ public class OnlineRecommenderTest {
                 upload("CCCCCCCCCCC", "My new music studio unboxing", "Creator"),
                 upload("DDDDDDDDDDD", "A Song About Tomorrow", "Independent Artist"))),
                 List.of(), List.of(), Set.of());
-        assertEquals(List.of("A Song About Tomorrow"), ranked.stream().map(OnlineSong::title).toList());
+        assertEquals(List.of("A Song About Tomorrow"), ranked.stream().map(OnlineTrack::title).toList());
     }
 
     @Test public void preservesMusicCoversRemixesAndLivePerformancesEvenOnNarrativeNamedChannels() {

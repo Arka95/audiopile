@@ -20,13 +20,13 @@ import java.util.function.Predicate;
 /** Maps finished-job swipe gestures to record removal or stable-identity retries. */
 final class DownloadJobSwipeCallback extends ItemTouchHelper.SimpleCallback {
     private final DownloadJobAdapter adapter;
-    private final DownloadJobAdapter.Actions actions;
+    private final DownloadJobAdapter.IActions actions;
     private final Predicate<WorkInfo> removable;
     private final Paint background = new Paint();
     private Drawable removeIcon;
     private Drawable retryIcon;
 
-    DownloadJobSwipeCallback(DownloadJobAdapter adapter, DownloadJobAdapter.Actions actions,
+    DownloadJobSwipeCallback(DownloadJobAdapter adapter, DownloadJobAdapter.IActions actions,
             Predicate<WorkInfo> removable) {
         super(0, ItemTouchHelper.LEFT | ItemTouchHelper.RIGHT);
         this.adapter = adapter;

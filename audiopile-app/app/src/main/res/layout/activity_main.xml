@@ -54,14 +54,14 @@
                             android:text="@string/local_playlists"
                             app:icon="@drawable/ic_arrow_drop_down" app:iconGravity="textEnd" />
                         <Space android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
-                        <androidx.appcompat.widget.AppCompatImageButton android:id="@+id/new_playlist_button"
-                            style="@style/Widget.Audiopile.IconButton"
-                            android:contentDescription="@string/new_playlist"
-                            app:srcCompat="@drawable/ic_add" />
                         <androidx.appcompat.widget.AppCompatImageButton android:id="@+id/sync_playlists_button"
-                            style="@style/Widget.Audiopile.IconButton" android:layout_marginStart="12dp"
+                            style="@style/Widget.Audiopile.IconButton"
                             android:contentDescription="@string/sync_remote_playlists"
                             app:srcCompat="@drawable/ic_sync" />
+                        <androidx.appcompat.widget.AppCompatImageButton android:id="@+id/new_playlist_button"
+                            style="@style/Widget.Audiopile.IconButton" android:layout_marginStart="12dp"
+                            android:contentDescription="@string/new_playlist"
+                            app:srcCompat="@drawable/ic_add" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
@@ -73,7 +73,7 @@
 
                 <LinearLayout android:id="@+id/empty_state" android:layout_width="match_parent" android:layout_height="260dp" android:gravity="center" android:orientation="vertical" android:padding="40dp">
                     <ImageView android:layout_width="64dp" android:layout_height="64dp"
-                        android:background="@drawable/bg_playlist_cover" android:padding="16dp"
+                        android:background="@drawable/bg_playlist_cover_art" android:padding="16dp"
                         android:contentDescription="@string/no_playlists" android:src="@drawable/ic_folder"
                         app:tint="@color/audiopile_cover_foreground" />
                     <TextView android:id="@+id/empty_title" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="16dp" android:text="@string/no_playlists" android:textAppearance="?attr/textAppearanceTitleLarge" android:textColor="@color/audiopile_on_background" android:textStyle="bold" />
@@ -87,7 +87,7 @@
         <FrameLayout android:id="@+id/folders_content"
             android:layout_width="match_parent" android:layout_height="0dp"
             android:layout_weight="1" android:visibility="gone" />
-        <LinearLayout android:id="@+id/all_songs_content"
+        <LinearLayout android:id="@+id/all_tracks_content"
             android:layout_width="match_parent" android:layout_height="0dp"
             android:layout_weight="1" android:orientation="vertical" android:visibility="gone">
             <HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content"
@@ -109,7 +109,7 @@
                         android:layout_marginStart="8dp" android:text="@string/genres" />
                 </LinearLayout>
             </HorizontalScrollView>
-            <include android:id="@+id/all_songs_library" layout="@layout/content_library_songs"
+            <include android:id="@+id/all_tracks_library" layout="@layout/content_library_tracks"
                 android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
         </LinearLayout>
     </LinearLayout>

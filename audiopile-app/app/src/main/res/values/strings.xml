@@ -11,7 +11,7 @@
     <string name="search_albums">Search albums</string>
     <string name="search_genres">Search genres</string>
     <string name="no_matching_groups">No matches found</string>
-    <string name="no_group_songs">No songs in this group</string>
+    <string name="no_group_tracks">No songs in this group</string>
     <string name="group_artist_count">%1$s, %2$s</string>
     <plurals name="artists">
         <item quantity="one">%d artist</item>
@@ -26,9 +26,9 @@
         <item quantity="other">%d genres</item>
     </plurals>
     <string name="folders_tab">Folders</string>
-    <string name="search_folders_and_songs">Search folders and songs</string>
+    <string name="search_folders_and_tracks">Search folders and songs</string>
     <string name="folder_contents_count">%1$s, %2$s</string>
-    <string name="no_folder_songs">No music in this folder</string>
+    <string name="no_folder_tracks">No music in this folder</string>
     <plurals name="folders">
         <item quantity="one">%d folder</item>
         <item quantity="other">%d folders</item>
@@ -40,8 +40,8 @@
     <string name="open_external_player">Open in another player</string>
     <string name="play">Play</string>
     <string name="pause">Pause</string>
-    <string name="previous_song">Previous song</string>
-    <string name="next_song">Next song</string>
+    <string name="previous_audio">Previous song</string>
+    <string name="next_audio">Next song</string>
     <string name="shuffle_off">Shuffle off</string>
     <string name="shuffle_on">Shuffle on</string>
     <string name="repeat_off">Repeat off</string>
@@ -49,7 +49,7 @@
     <string name="repeat_one">Repeat one</string>
     <string name="playback_queue">Play queue</string>
     <string name="add_to_queue">Add to queue</string>
-    <string name="song_added_to_queue">Added to queue</string>
+    <string name="track_added_to_queue">Added to queue</string>
     <string name="remove_from_queue">Remove from queue</string>
     <string name="move_up_queue">Move up</string>
     <string name="move_down_queue">Move down</string>
@@ -60,7 +60,7 @@
     <string name="playlist_name">Playlist name</string>
     <string name="create">Create</string>
     <string name="playlist_created">Created %1$s</string>
-    <string name="song_added_to_named_playlist">Added to %1$s</string>
+    <string name="track_added_to_named_playlist">Added to %1$s</string>
     <string name="add_to_favourites">Add to Favourites</string>
     <string name="remove_from_favourites">Remove from Favourites</string>
     <string name="added_to_favourites">Added to Favourites</string>
@@ -105,9 +105,10 @@
     <string name="playlist_refresh_failed">Playlist refresh failed. Check folder access, connectivity and the library CSV files, then try again.</string>
     <string name="yes">Yes</string>
     <string name="no">No</string>
-    <string name="playlist_artwork">Artwork for %1$s</string>
-    <string name="change_playlist_artwork">Change playlist artwork</string>
-    <string-array name="playlist_artwork_choices">
+    <string name="playlist_cover_art">Artwork for %1$s</string>
+    <string name="change_playlist_cover_art">Change playlist artwork</string>
+    <string name="play_playlist">Play playlist</string>
+    <string-array name="playlist_cover_art_choices">
         <item>Carnival</item>
         <item>Dance</item>
         <item>Depression</item>
@@ -118,10 +119,27 @@
         <item>Vinyl</item>
         <item>Trance hippie</item>
         <item>Royal opera</item>
+        <item>Burning city</item>
+        <item>Desert galaxy</item>
+        <item>Echoing faces</item>
+        <item>Genre blast</item>
+        <item>Good old times</item>
+        <item>Gothic cathedral</item>
+        <item>Indian lo-fi</item>
+        <item>Mind storm</item>
+        <item>Neon drift</item>
+        <item>Nitro jump</item>
+        <item>Racer queen</item>
+        <item>Street racer</item>
+        <item>Veiled voice</item>
+        <item>Wanderlust compass</item>
+        <item>Wildflower dream</item>
+        <item>Winter cabin</item>
     </string-array>
     <string name="playlist_sync_queued">Playlist sync queued</string>
+    <string name="playlist_download_queued">Playlist downloads queued</string>
     <string name="playlist_sync_active">This playlist already has a queued or running download</string>
-    <string name="no_remote_songs_detail">Pull down to refresh the song list. Use Sync to download songs.</string>
+    <string name="no_remote_tracks_detail">Pull down to refresh the song list. Use Sync to download songs.</string>
     <string name="provider_apple_music">Apple Music</string>
     <string name="provider_amazon_music">Amazon Music</string>
     <string name="provider_spotify">Spotify</string>
@@ -131,13 +149,7 @@
     <string name="library_not_configured">Default: Internal storage/Audiopile. Android requires folder access once.</string>
     <string name="library_configured">Location: %1$s</string>
     <string name="usb_storage_note">This is a USB removable device</string>
-    <string name="drive_catalog_loaded">Merged the library CSVs and playlist database</string>
-    <string name="drive_catalog_saved">Saved the playlist database to the library CSVs</string>
-    <string name="drive_catalog_skipped">Imports are running; library catalogs will merge on the next sync</string>
-    <string name="drive_catalog_invalid">Library catalog or blacklist has invalid CSV data; repair it before syncing</string>
-    <string name="drive_catalog_changed">Library CSVs changed during sync; sync again to merge them</string>
-    <string name="drive_catalog_conflict">Library catalogs changed during export; sync again to merge them</string>
-    <string name="drive_catalog_failed">Couldn\'t read the library playlist catalog</string>
+    <string name="drive_store_invalid">Library Store or blacklist has invalid CSV data; repair it before syncing</string>
     <string name="choose_directory">Allow folder access</string>
     <string name="change_directory">Change</string>
     <string name="no_playlists">No playlists found</string>
@@ -146,11 +158,11 @@
     <string name="sort_ascending">A–Z</string>
     <string name="sort_descending">Z–A</string>
     <string name="sort_playlists">Sort playlists by filename</string>
-    <string name="add_songs">Add songs</string>
-    <string name="no_songs">This playlist is empty</string>
-    <string name="no_songs_detail">Add songs from the Music folder in your configured Audiopile directory.</string>
-    <string name="remove_song">Remove song</string>
-    <string name="remove_song_question">Remove “%1$s” from this playlist?</string>
+    <string name="add_tracks">Add songs</string>
+    <string name="no_tracks">This playlist is empty</string>
+    <string name="no_tracks_detail">Add songs from the Music folder in your configured Audiopile directory.</string>
+    <string name="remove_track">Remove song</string>
+    <string name="remove_track_question">Remove “%1$s” from this playlist?</string>
     <string name="remove">Remove</string>
     <string name="cancel">Cancel</string>
     <string name="recommendations_title">Recommended for this playlist</string>
@@ -159,58 +171,94 @@
     <string name="recommendations_online">Tap to preview. + adds here; the playlist icon chooses another playlist. Swipe left to dismiss.</string>
     <string name="recommendations_empty">No new songs found. Tap refresh to search with other songs from this playlist.</string>
     <string name="recommendations_unavailable">Online recommendations are unavailable. Check your connection and tap refresh.</string>
-    <string name="add_recommended_song">Download %1$s and add it to this playlist</string>
+    <string name="add_recommended_track">Download %1$s and add it to this playlist</string>
     <string name="preview_recommendation">Preview %1$s</string>
     <string name="stop_recommendation_preview">Stop preview of %1$s</string>
     <string name="recommendation_downloading">Adding recommended song</string>
     <string name="recommendation_added">Added %1$s</string>
     <string name="recommendation_failed">Could not download %1$s</string>
     <string name="coming_soon">Coming soon</string>
-    <string name="select_songs">Select songs</string>
+    <string name="select_tracks">Select songs</string>
     <string name="selected_count">%1$d selected</string>
     <string name="none_selected">0 selected</string>
-    <string name="all_songs">All Songs</string>
-    <string name="search_songs">Search songs</string>
-    <string name="filtered_song_count">%1$d of %2$d songs</string>
+    <string name="all_tracks">All Songs</string>
+    <string name="search_tracks">Search songs</string>
+    <string name="filtered_track_count">%1$d of %2$d songs</string>
     <string name="no_search_results">No matching songs</string>
-    <string name="delete_song">Delete song</string>
-    <string name="delete_song_question">Delete “%1$s” from storage? It will also be removed from every local playlist and its catalog download records.</string>
+    <string name="delete_audio">Delete song</string>
+    <string name="delete_audio_question">Delete “%1$s” from storage? It will also be removed from every local playlist and its catalog download records.</string>
     <string name="prevent_future_downloads">Prevent future downloads (add to blacklisted.csv)</string>
-    <string name="song_deleted">Song deleted from storage and local playlists</string>
+    <string name="audio_deleted">Song deleted from storage and local playlists</string>
     <string name="add_selected">Add selected</string>
-    <string name="no_library_songs">No audio files found in Music</string>
+    <string name="no_library_tracks">No audio files found in Music</string>
     <string name="menu_about">About Audiopile</string>
     <string name="menu_settings">Settings</string>
     <string name="library_location">Library location</string>
     <string name="library_root_guidance">Choose an Audiopile folder on this device or a USB OTG drive. Keep Music, Playlists and data together when moving your library.</string>
     <string name="choose_folder">Choose</string>
-    <string name="backend_sqlite_short">SQLite</string>
-    <string name="backend_csv_short">CSV</string>
-    <string name="songs_added">Songs added</string>
-    <string name="song_removed">Song removed</string>
+    <string name="tracks_added">Songs added</string>
+    <string name="track_removed">Song removed</string>
     <string name="storage_error">Unable to read the Audiopile directory.</string>
     <string name="back">Back</string>
     <string name="playlists_tab">Playlists</string>
     <string name="downloads_tab">Downloads</string>
-    <string name="share_playlist_hint">Add a public Amazon Music, Apple Music, Spotify or YouTube Music playlist with +, or share a link to Audiopile.</string>
+    <string name="share_playlist_hint">Add a public Amazon Music, Apple Music, Spotify or YouTube Music playlist or audio link with +, or share it to Audiopile. Single audio is added to Favourites.</string>
     <string name="add_download">Add download</string>
-    <string name="playlist_link">Playlist link</string>
+    <string name="playlist_link">Playlist or audio link</string>
     <string name="playlist_link_placeholder">https://&#8230;</string>
     <string name="download">Download</string>
-    <string name="invalid_share">No supported playlist link found. Use a public Amazon Music, Apple Music, Spotify or YouTube Music playlist URL. YouTube links need a list parameter.</string>
-    <string name="jobs_queued">%1$d playlist jobs queued</string>
+    <string name="invalid_share">No supported link found. Use a public playlist or audio link from Amazon Music, Apple Music, Spotify, YouTube or YouTube Music.</string>
+    <plurals name="downloads_queued">
+        <item quantity="one">%1$d download queued</item>
+        <item quantity="other">%1$d downloads queued</item>
+    </plurals>
     <string name="import_notification">Importing playlist</string>
+    <string name="audio_import_notification">Downloading audio</string>
+    <string name="sync_notification">Syncing remote playlists</string>
+    <string name="sync_all_title">Syncing remote playlists</string>
+    <plurals name="sync_playlists_running">
+        <item quantity="one">Syncing %d playlist</item>
+        <item quantity="other">Syncing %d playlists</item>
+    </plurals>
+    <plurals name="sync_playlists_done">
+        <item quantity="one">Synced %d playlist</item>
+        <item quantity="other">Synced %d playlists</item>
+    </plurals>
+    <plurals name="sync_playlists_failed">
+        <item quantity="one">%d playlist could not be synced</item>
+        <item quantity="other">%d playlists could not be synced</item>
+    </plurals>
+    <string name="developer_options">Developer options</string>
+    <string name="developer_database_staging">Use a temporary database while importing several playlists</string>
+    <string name="developer_database_staging_detail">Syncing all remote playlists keeps its working data in a temporary database instead of memory. Takes effect on the next Sync.</string>
+    <string name="developer_record_performance">Record import performance statistics</string>
+    <string name="developer_record_performance_detail">Saves timings and failure traces of each Sync in a statistics database in the app\'s private storage and deletes records older than 7 days. Takes effect on the next Sync.</string>
     <string name="job_queued">Queued / waiting for network</string>
     <string name="job_reading">Reading playlist</string>
+    <string name="job_reading_audio">Reading audio details</string>
+    <string name="job_audio_downloaded">Downloaded and added to Favourites</string>
+    <string name="job_audio_reused">Already in your library, added to Favourites</string>
+    <string name="job_audio_format_changed">Failed: the audio page format may have changed.</string>
+    <string name="job_audio_unavailable">Failed: this audio is unavailable or not public.</string>
+    <string name="job_reading_named">Reading playlist: %1$s</string>
     <string name="job_downloading">Downloading audio</string>
     <string name="job_publishing">Updating playlist files and metadata</string>
+    <string name="job_publishing_named">Updating playlist: %1$s</string>
+    <string name="job_sync_progress">%1$d of %2$d playlists done</string>
     <string name="job_completed">Completed</string>
     <string name="job_partial">Completed with failed songs</string>
+    <string name="job_partial_sync">Completed with some failures</string>
     <string name="job_failed">Failed (%1$s)</string>
     <string name="job_format_changed">Failed: the playlist format may have changed.</string>
     <string name="job_source_incomplete">Failed: the complete playlist could not be verified.</string>
     <string name="job_cancelled">Cancelled</string>
     <string name="job_counts">%1$d / %2$d songs · %3$d downloaded · %4$d reused · %5$d failed</string>
+    <string name="sync_playlist_failure">%1$s: %2$s</string>
+    <string name="sync_failure_incomplete">the provider did not return every song</string>
+    <string name="sync_failure_storage">its playlist file could not be updated</string>
+    <string name="sync_failure_format">the provider page changed</string>
+    <string name="sync_failure_unavailable">the provider could not be reached</string>
+    <string name="job_counts_running">%1$d of %2$d songs found so far · %3$d downloaded · %4$d reused · %5$d failed</string>
     <string name="job_current">%1$s · attempt %2$d of 3</string>
     <string name="job_unverified">The source did not confirm the playlist total.</string>
     <string name="job_source_limited">Partial playlist. Source availability: %1$d / %2$d.</string>
@@ -218,32 +266,39 @@
     <string name="retry_import">Retry import</string>
     <string name="download_record_removed">Download record removed. Audio and playlists kept.</string>
     <string name="undo">Undo</string>
-    <string name="share_song">Share</string>
+    <string name="share_audio">Share</string>
     <string name="share_playlist">Share playlist link</string>
     <string name="share_link_unavailable">Unable to open the sharing menu.</string>
     <string name="remove_from_playlist">Remove from playlist</string>
-    <string name="open_in_folder">Open in folder</string>
-    <string name="song_options">Song options</string>
+    <string name="fill_details">Fill missing details</string>
+    <string name="fill_details_running">Filling missing details</string>
+    <string name="fill_details_progress">%1$d of %2$d · %3$s</string>
+    <string name="fill_details_filled">Missing details filled</string>
+    <string name="fill_details_complete">This audio already has its cover, album, album artist and genre</string>
+    <string name="fill_details_not_found">No certain match found. Nothing was changed.</string>
+    <string name="fill_details_unsupported">Details cannot be added to this audio file</string>
+    <string name="fill_details_failed">This audio could not be updated. Try again.</string>
+    <string name="fill_details_counts">%1$d filled · %2$d already complete · %3$d without a match · %4$d could not be changed</string>
+    <string name="fill_details_offline">MusicBrainz could not be reached. Check the connection and try again.</string>
+    <string name="fill_details_refused">MusicBrainz refused the lookup.</string>
+    <string name="fill_details_busy">MusicBrainz is busy. Try again later.</string>
+    <string name="fill_details_unreadable">MusicBrainz sent an answer that could not be read.</string>
+    <string name="fill_details_cancelled">Filling missing details was cancelled</string>
+    <string name="audio_options">Song options</string>
     <string name="file_action_unavailable">Unable to open this action. Check file access and installed sharing or file manager apps.</string>
-    <string name="configuration_locked">Finish or cancel queued downloads before changing the library or persistence backend.</string>
-    <string name="catalog_backend">Catalog persistence</string>
-    <string name="backend_sqlite">SQLite (default)</string>
-    <string name="backend_csv">Portable CSV files</string>
-    <string name="backend_updated">Catalog migrated</string>
-    <string name="backend_updating">Migrating catalog…</string>
-    <string name="backend_failed">Unable to migrate catalog. The current backend is unchanged.</string>
+    <string name="configuration_locked">Finish or cancel queued downloads before changing the library.</string>
     <string name="max_parallel_downloads">Max parallel downloads</string>
     <string name="job_parallel_limit">Up to %1$d downloads in parallel</string>
     <string name="preferred_download_settings">Download preferences</string>
-    <string name="download_album_art">Download album art</string>
+    <string name="download_cover_art">Download album art</string>
     <string name="preferred_audio_format">Preferred format</string>
     <string name="preferred_audio_bitrate">Preferred bitrate</string>
     <string name="audio_bitrate_kbps">%1$d kbps</string>
     <string name="audio_format_m4a">M4A (AAC)</string>
     <string name="audio_format_webm">WebM (Opus/Vorbis)</string>
     <string name="audio_formats_detail">Applies to new downloads.</string>
-    <string name="about_description">A full-featured music player for local and USB OTG libraries.\n\nPlayer: folders, playlists, Favourites, editable queues, shuffle, repeat and background playback.\n\nEqualizer: parametric bands, presets, AutoEQ import, tone and stereo controls, limiter and per-output profiles.\n\nImports: public Amazon Music, Apple Music, Spotify and YouTube Music playlists with background downloads.</string>
-    <plurals name="songs">
+    <string name="about_description">A full-featured music player for local and USB OTG libraries.\n\nPlayer: folders, playlists, Favourites, editable queues, shuffle, repeat and background playback.\n\nEqualizer: parametric bands, presets, AutoEQ import, tone and stereo controls, limiter and per-output profiles.\n\nImports: public Amazon Music, Apple Music, Spotify and YouTube Music playlists and single audio links with background downloads.</string>
+    <plurals name="tracks">
         <item quantity="one">%d song</item>
         <item quantity="other">%d songs</item>
     </plurals>
@@ -314,10 +369,10 @@
     <string name="save">Save</string>
     <string name="recommendation_preview_failed">Preview unavailable. Try another song or tap again to retry.</string>
     <string name="recommendations_partial">Some sources are unavailable. Showing available suggestions; refresh to retry.</string>
-    <string name="recommendations_need_songs">Add songs to this playlist first to find related music.</string>
+    <string name="recommendations_need_tracks">Add songs to this playlist first to find related music.</string>
     <string name="recommendation_download_progress">Downloading %1$s, %2$d%%</string>
     <string name="add_to_another_playlist">Add to another playlist</string>
-    <string name="add_recommended_song_elsewhere">Add %1$s to another playlist</string>
+    <string name="add_recommended_track_elsewhere">Add %1$s to another playlist</string>
     <string name="no_other_writable_playlists">No other writable local playlists. Create one from Local Playlists first.</string>
     <string name="recommendation_destination_unavailable">Destination unavailable or library changed. Choose another local playlist again.</string>
     <string name="recommendation_added_to_playlist">Added %1$s to %2$s</string>
@@ -328,6 +383,6 @@
     <string name="recommendations_save_failed">Could not save this recommendation list. Check available storage and try again.</string>
     <string name="recommendations_settings">Recommendations</string>
     <string name="enable_recommendations">Enable recommendations</string>
-    <string name="recommended_song_count">Recommended songs</string>
+    <string name="recommended_track_count">Recommended songs</string>
     <string name="recommendations_settings_detail">Displayed songs are prepared in temporary storage for quick playback. Turning this off keeps saved lists and audio.</string>
 </resources>

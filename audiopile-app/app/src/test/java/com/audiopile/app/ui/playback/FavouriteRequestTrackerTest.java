@@ -6,7 +6,7 @@ import static org.junit.Assert.*;
 
 /** Exercises stale-result rejection and retry behavior without a player or storage provider. */
 public final class FavouriteRequestTrackerTest {
-    @Test public void oldResultsCannotReplaceANewerSelectionEvenWhenReturningToTheSameSong() {
+    @Test public void oldResultsCannotReplaceANewerSelectionEvenWhenReturningToTheSameTrack() {
         FavouriteRequestTracker tracker = new FavouriteRequestTracker();
         tracker.select("root", "first");
         var old = tracker.beginLookup(0);

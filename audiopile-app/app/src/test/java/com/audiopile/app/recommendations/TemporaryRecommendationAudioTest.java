@@ -41,7 +41,7 @@ public class TemporaryRecommendationAudioTest {
         assertEquals(1, downloads.get());
     }
 
-    @Test public void atTwentyEvictsLeastRecentlyPlayedAndNeverTheProtectedRecording() throws Exception {
+    @Test public void atTwentyEvictsLeastRecentlyPlayedAndNeverTheProtectedTrack() throws Exception {
         File directory = temp.newFolder();
         var cache = new TemporaryRecommendationAudio(directory);
         for (int i = 0; i < 20; i++) try (var audio = cache.acquire("song" + i, this::download)) {

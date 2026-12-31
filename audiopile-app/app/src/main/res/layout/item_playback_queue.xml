@@ -4,7 +4,7 @@
     android:background="?attr/colorSurface"
     android:minHeight="64dp" android:gravity="center_vertical"
     android:paddingStart="16dp" android:paddingEnd="8dp">
-    <LinearLayout android:id="@+id/select_song" android:layout_width="0dp"
+    <LinearLayout android:id="@+id/select_track" android:layout_width="0dp"
         style="@style/Widget.Audiopile.Pressable"
         android:layout_height="wrap_content" android:layout_weight="1" android:minHeight="64dp"
         android:gravity="center_vertical" android:orientation="vertical"

@@ -114,7 +114,7 @@ final class LibraryIndexStore implements AutoCloseable {
         }
     }
 
-    /** Drop one deleted song so cached snapshots never show it before the next rescan. */
+    /** Drop one deleted track so cached snapshots never show it before the next rescan. */
     synchronized void remove(String root, String path) throws StorageException {
         try {
             SQLiteDatabase database = helper.getWritableDatabase();
@@ -132,6 +132,16 @@ final class LibraryIndexStore implements AutoCloseable {
             }
         } catch (SQLiteException exception) {
             throw new StorageException("Unable to update the local music index.", exception);
+        }
+    }
+
+    /** Returns the cover art version of one indexed song from its stored size and modified time, or "" when it is not indexed. */
+    synchronized String coverArtVersion(String root, String path) throws StorageException {
+        try (Cursor cursor = helper.getReadableDatabase().query("library_songs", new String[]{"size", "modified"},
+                "root=? AND path=?", new String[]{root, path}, null, null, null)) {
+            return cursor.moveToFirst() ? LibraryTrack.coverArtVersion(cursor.getLong(0), cursor.getLong(1)) : "";
+        } catch (SQLiteException exception) {
+            throw new StorageException("Unable to read the local music index.", exception);
         }
     }
 

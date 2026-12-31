@@ -12,12 +12,12 @@ import android.view.animation.OvershootInterpolator;
 import com.audiopile.app.playback.PlaybackGesture;
 import com.audiopile.app.ui.common.TapFeedback;
 
-/** Binds artwork-only playback gestures without intercepting seek bars or transport controls.
- * The artwork follows horizontal drags, slides out/in on a song change and springs back otherwise,
+/** Binds cover art-only playback gestures without intercepting seek bars or transport controls.
+ * The cover art follows horizontal drags, slides out/in on a track change and springs back otherwise,
  * with vibration on threshold crossings, volume steps, skips and rejected skips.
  */
 final class NowPlayingGestures implements View.OnTouchListener {
-    interface Actions {
+    interface IActions {
         boolean canTransport(PlaybackGesture.Transport transport);
         void transport(PlaybackGesture.Transport transport);
     }
@@ -28,19 +28,19 @@ final class NowPlayingGestures implements View.OnTouchListener {
     private static final long SPRING_MILLIS = 220;
 
     private final AudioManager audio;
-    private final Actions actions;
+    private final IActions actions;
     private PlaybackGesture gesture;
     private int lastVolume;
     private boolean armed;
 
-    NowPlayingGestures(View artwork, Actions actions) {
-        audio = artwork.getContext().getSystemService(AudioManager.class);
+    NowPlayingGestures(View coverArt, IActions actions) {
+        audio = coverArt.getContext().getSystemService(AudioManager.class);
         this.actions = actions;
-        artwork.setOnTouchListener(this);
+        coverArt.setOnTouchListener(this);
     }
 
     /** Lock each drag to transport or volume and use the real media-stream volume bounds.
-     * Cancellation or additional fingers end the gesture without skipping a song.
+     * Cancellation or additional fingers end the gesture without skipping a track.
      */
     @Override public boolean onTouch(View view, MotionEvent event) {
         switch (event.getActionMasked()) {
@@ -102,7 +102,7 @@ final class NowPlayingGestures implements View.OnTouchListener {
         }
     }
 
-    /** Slide the artwork off in the drag direction, change song, then slide the new cover in. */
+    /** Slide the cover art off in the drag direction, change track, then slide the new cover in. */
     private void skip(View view, PlaybackGesture.Transport transport, float offset) {
         if (!actions.canTransport(transport)) {
             TapFeedback.reject(view);

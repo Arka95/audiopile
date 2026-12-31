@@ -3,8 +3,6 @@ package com.audiopile.app.jobs;
 import androidx.work.Data;
 import androidx.work.WorkInfo;
 
-import com.audiopile.app.importing.ImportFailure;
-
 import org.junit.Test;
 
 import java.util.List;
@@ -69,23 +67,53 @@ public class ImportJobsTest {
         assertFalse(ImportJobs.canRemove(List.of(), first));
     }
 
-    @Test public void retriesReuseImportedMetadataOnlyAfterSongPreparation() {
+    @Test public void retriesReuseImportedMetadataOnlyAfterTrackPreparation() {
         WorkInfo beforeImport = job(UUID.randomUUID(), WorkInfo.State.FAILED, "", 1, 0);
-        assertFalse(ImportJobs.hasImportedSongs(beforeImport));
+        assertFalse(ImportJobs.hasImportedTracks(beforeImport));
         WorkInfo partial = new WorkInfo(UUID.randomUUID(), WorkInfo.State.SUCCEEDED, Set.of(),
                 new Data.Builder().putString("name", "Playlist").putInt("total", 3).putInt("failed", 1).build());
-        assertTrue(ImportJobs.hasImportedSongs(partial));
+        assertTrue(ImportJobs.hasImportedTracks(partial));
     }
 
-    @Test public void sourceFailuresRetryExtractionEvenWhenRecoveryReportedExistingSongs() {
-        for (ImportFailure.Code code : List.of(
-                ImportFailure.Code.SOURCE_FORMAT_CHANGED, ImportFailure.Code.SOURCE_INCOMPLETE)) {
+    @Test public void sourceFailuresRetryExtractionEvenWhenRecoveryReportedExistingTracks() {
+        for (String code : List.of("source_format_changed", "source_incomplete")) {
             WorkInfo failed = new WorkInfo(UUID.randomUUID(), WorkInfo.State.FAILED, Set.of(),
                     new Data.Builder().putString("name", "Existing").putInt("total", 3)
-                            .putString("error_code", code.value()).build());
+                            .putString("error_code", code).build());
             assertTrue(ImportJobs.canRetry(failed));
-            assertFalse(ImportJobs.hasImportedSongs(failed));
+            assertFalse(ImportJobs.hasImportedTracks(failed));
         }
+    }
+
+    @Test public void aSyncAllJobIsRecognisedRetriableAfterFailedPlaylistsAndMarksEveryLinkActive() {
+        WorkInfo running = multiple(WorkInfo.State.RUNNING, new Data.Builder().build());
+        WorkInfo finishedWithFailures = multiple(WorkInfo.State.SUCCEEDED,
+                new Data.Builder().putInt("playlists_failed", 2).build());
+        WorkInfo finishedClean = multiple(WorkInfo.State.SUCCEEDED, new Data.Builder().build());
+        WorkInfo single = job(UUID.randomUUID(), WorkInfo.State.ENQUEUED, "", 1, 0);
+
+        assertTrue(ImportJobs.isMultiple(running));
+        assertFalse(ImportJobs.isMultiple(single));
+        assertTrue(ImportJobs.canRetry(finishedWithFailures));
+        assertFalse(ImportJobs.canRetry(finishedClean));
+        assertEquals(Set.of(ImportJobs.ALL_SOURCES, "https://music.amazon.in/playlists/SAME"),
+                ImportJobs.activeSources(List.of(running, single, finishedWithFailures)));
+        assertEquals(Set.of(), ImportJobs.activeSources(List.of(finishedClean, finishedWithFailures)));
+    }
+
+    @Test public void anAudioJobIsRecognisedAndKeepsItsLinkForRetry() {
+        String link = "https://music.amazon.in/tracks/B0FSRPD7RN";
+        WorkInfo audio = new WorkInfo(UUID.randomUUID(), WorkInfo.State.FAILED,
+                Set.of(ImportJobs.TAG, ImportJobs.AUDIO_TAG, "playlist:" + link, "created:1"), new Data.Builder().build());
+        assertTrue(ImportJobs.isAudio(audio));
+        assertTrue(ImportJobs.canRetry(audio));
+        assertEquals(link, ImportJobs.source(audio));
+        assertFalse(ImportJobs.isAudio(job(UUID.randomUUID(), WorkInfo.State.FAILED, "", 1, 0)));
+    }
+
+    private static WorkInfo multiple(WorkInfo.State state, Data output) {
+        return new WorkInfo(UUID.randomUUID(), state,
+                Set.of(ImportJobs.TAG, ImportJobs.MULTIPLE_TAG, "job:" + UUID.randomUUID(), "created:1"), output);
     }
 
     private static WorkInfo job(UUID id, WorkInfo.State state, String identity, long created, int failures) {

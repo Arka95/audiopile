@@ -8,9 +8,10 @@ import android.provider.DocumentsContract;
 
 import androidx.documentfile.provider.DocumentFile;
 
-import com.audiopile.app.data.catalog.CsvCatalogStore;
-import com.audiopile.app.importing.SongRetryHandler;
-import com.audiopile.app.importing.audio.AudioMetadata;
+import com.audiopile.core.interfaces.IAudioEdit;
+import com.audiopile.core.interfaces.ICancellation;
+import com.audiopile.core.interfaces.ITextFiles;
+import com.audiopile.core.library.SafeTextReplacement;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -21,18 +22,25 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
 /** SAF access to the selected Audiopile root: Music, Playlists and data, without broad storage access. */
 public final class LibraryFiles {
     public record AudioFile(String path, DocumentFile document) {}
+    /** Staged files older than this belong to a job whose process died; no running job keeps one this long. */
+    private static final long ABANDONED_MILLIS = java.util.concurrent.TimeUnit.DAYS.toMillis(1);
     private final ContentResolver resolver;
     private final DocumentFile root;
     private final File cacheDirectory;
     private final Context context;
     private final Uri rootUri;
+    private final Object listingLock = new Object();
+    private Map<String, String> musicListing;
 
     public LibraryFiles(Context context, Uri rootUri) throws IOException {
         this.context = context.getApplicationContext();
@@ -69,9 +77,14 @@ public final class LibraryFiles {
         return result;
     }
 
-    public CsvCatalogStore.Files csvFiles() throws IOException {
+    /**
+     * Returns the text-file view of the {@code data} folder, creating the folder when it is missing. Reads
+     * treat a missing file as empty text; writes stage a new document and rename it over the old one, so a
+     * reader never sees half a file. Blocking provider I/O: call from worker threads only.
+     */
+    public ITextFiles csvFiles() throws IOException {
         DocumentFile data = directory("data");
-        return new CsvCatalogStore.Files() {
+        return new ITextFiles() {
             @Override public String read(String name) throws IOException {
                 return readText(data, name);
             }
@@ -88,21 +101,18 @@ public final class LibraryFiles {
         return child(directory, name) == null ? Optional.empty() : Optional.of(readText(directory, name));
     }
 
-    public int removeImportDiagnostics() throws IOException {
+    /** Deletes the per-import metric files that earlier versions left in {@code data}, and returns how many. */
+    int removeImportDiagnostics() throws IOException {
         DocumentFile data = child(root, "data");
         if (data == null || !data.isDirectory()) return 0;
         int removed = 0;
-        try {
-            for (DocumentFile file : data.listFiles()) {
-                String name = file.getName();
-                if (name != null && name.matches(
-                        "import-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.metrics\\.json")) {
-                    if (!file.delete()) throw new IOException("Unable to remove an old import diagnostic file.");
-                    removed++;
-                }
+        for (FolderListing.Item file : FolderListing.read(resolver, data.getUri())) {
+            if (!file.name().matches(
+                    "import-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.metrics\\.json")) continue;
+            if (!DocumentsContract.deleteDocument(resolver, file.uri())) {
+                throw new IOException("Unable to remove an old import diagnostic file.");
             }
-        } catch (SecurityException exception) {
-            throw new IOException("Unable to clean old import diagnostic files.", exception);
+            removed++;
         }
         return removed;
     }
@@ -188,7 +198,7 @@ public final class LibraryFiles {
      */
     String renamePlaylist(DocumentFile document, String name) throws IOException {
         String oldUri = document.getUri().toString();
-        String key = com.audiopile.app.importing.ImportIds.hash(rootUri + "\n" + oldUri);
+        String key = com.audiopile.core.model.StableIds.hash(rootUri + "\n" + oldUri);
         String previous = replacementJournal().getString(key, null);
         rememberPlaylistReplacement(oldUri, name, oldUri);
         try {
@@ -206,7 +216,7 @@ public final class LibraryFiles {
 
     private String rememberPlaylistReplacement(String uri, String name, String updated) throws IOException {
         try {
-            String key = com.audiopile.app.importing.ImportIds.hash(rootUri + "\n" + uri);
+            String key = com.audiopile.core.model.StableIds.hash(rootUri + "\n" + uri);
             var record = new org.json.JSONObject().put("root", rootUri.toString())
                     .put("uri", uri).put("name", name);
             if (!updated.isEmpty()) record.put("updated", updated);
@@ -245,7 +255,7 @@ public final class LibraryFiles {
     public String playlistName(String documentUri, String fallback) throws IOException {
         if (!documentUri.isBlank()) {
             try {
-                String key = com.audiopile.app.importing.ImportIds.hash(rootUri + "\n" + documentUri);
+                String key = com.audiopile.core.model.StableIds.hash(rootUri + "\n" + documentUri);
                 String value = replacementJournal().getString(key, null);
                 if (value != null) {
                     org.json.JSONObject record = new org.json.JSONObject(value);
@@ -281,7 +291,83 @@ public final class LibraryFiles {
      * Recovery restores a previous document if an interrupted staged replacement hid its name.
      */
     public InputStream openAudio(String path) throws IOException {
+        Uri known = knownAudioUri(path);
+        if (known != null) {
+            try {
+                InputStream input = resolver.openInputStream(known);
+                if (input != null) return input;
+            } catch (IOException | SecurityException stale) {
+                // The cached listing is out of date; resolve the document the slow way below.
+            }
+            invalidateMusicListing();
+        }
         return openAudioDocument(audioDocument(path));
+    }
+
+    /**
+     * Resolves a file directly inside Music from one cached name listing of that folder, so repeated opens
+     * do not list the whole folder each time. Returns null when the path is nested, the name is not listed
+     * or an interrupted replacement left a backup of it; the caller then takes the full recovery path.
+     */
+    private Uri knownAudioUri(String path) throws IOException {
+        List<String> parts;
+        try { parts = PlaylistRepository.musicSegments(path); }
+        catch (StorageException invalid) { return null; }
+        if (parts.size() != 1) return null;
+        DocumentFile music = directory("Music");
+        Map<String, String> ids = musicListing(music);
+        String name = parts.get(0).toLowerCase(Locale.ROOT);
+        String id = ids.get(name);
+        if (id == null || ids.containsKey(SafeTextReplacement.BACKUP.toLowerCase(Locale.ROOT) + name)) return null;
+        return DocumentsContract.buildDocumentUriUsingTree(music.getUri(), id);
+    }
+
+    /**
+     * Returns the lower-cased file name to document id map of Music, listing the folder once until it is
+     * invalidated. Staged files that an interrupted job left behind more than a day ago are deleted on the way.
+     */
+    private Map<String, String> musicListing(DocumentFile music) throws IOException {
+        synchronized (listingLock) {
+            if (musicListing != null) return musicListing;
+            Map<String, String> ids = new HashMap<>();
+            for (FolderListing.Item item : FolderListing.read(resolver, music.getUri())) {
+                if (isAbandonedStaging(item)) deleteAbandoned(item);
+                else ids.putIfAbsent(item.name().toLowerCase(Locale.ROOT),
+                        DocumentsContract.getDocumentId(item.uri()));
+            }
+            musicListing = ids;
+            return ids;
+        }
+    }
+
+    /** Tells whether a Music file is a partial copy this app started over a day ago, judged by its name and modified time. */
+    private static boolean isAbandonedStaging(FolderListing.Item item) {
+        return item.isFile() && item.name().endsWith(".part")
+                && (item.name().startsWith(".download-") || item.name().startsWith(".artwork-"))
+                && item.modified() > 0 && System.currentTimeMillis() - item.modified() > ABANDONED_MILLIS;
+    }
+
+    /** Deletes one abandoned partial copy; a failure is logged by type and the file is tried again on a later listing. */
+    private void deleteAbandoned(FolderListing.Item item) {
+        try {
+            DocumentsContract.deleteDocument(resolver, item.uri());
+        } catch (IOException | RuntimeException failure) {
+            android.util.Log.w("AudiopileStorage",
+                    "Abandoned staging file kept: " + failure.getClass().getSimpleName());
+        }
+    }
+
+    /** Deletes cover art working copies in the app cache that are over a day old, left when the app process ended mid-edit. */
+    private void deleteAbandonedCovers() {
+        long oldest = System.currentTimeMillis() - ABANDONED_MILLIS;
+        File[] abandoned = cacheDirectory.listFiles(file -> file.getName().startsWith("audiopile-artwork-")
+                && file.lastModified() > 0 && file.lastModified() < oldest);
+        if (abandoned != null) for (File file : abandoned) file.delete();
+    }
+
+    /** Drops the cached Music listing after this class changes or loses track of a file in that folder. */
+    private void invalidateMusicListing() {
+        synchronized (listingLock) { musicListing = null; }
     }
 
     private InputStream openAudioDocument(DocumentFile file) throws IOException {
@@ -290,18 +376,17 @@ public final class LibraryFiles {
         return input;
     }
 
-    /** Stage a cover-only edit, keeping the prior recording until the same-name publish succeeds.
-     * Encoded audio, source tags, filename and relative playlist path remain unchanged.
+    /** Stage a tag edit, keeping the prior Audio until the same-name publish succeeds.
+     * The filename and relative playlist path remain unchanged. Returns false, publishing nothing, when the edit
+     * reports no change.
      */
-    public void addMissingArtwork(String path, byte[] artwork, SongRetryHandler.Cancellation stop)
+    public boolean rewriteAudio(String path, IAudioEdit edit, ICancellation stop)
             throws IOException, InterruptedException {
         DocumentFile prior = audioDocument(path);
-        try (InputStream input = openAudioDocument(prior)) {
-            if (AudioMetadata.readArtwork(input, path).length > 0) return;
-        }
         DocumentFile parent = prior.getParentFile();
         String name = prior.getName();
         if (parent == null || name == null) throw new IOException("The audio folder is unavailable.");
+        deleteAbandonedCovers();
         File staged = File.createTempFile("audiopile-artwork-",
                 name.substring(name.lastIndexOf('.')), cacheDirectory);
         DocumentFile pending = null;
@@ -317,13 +402,13 @@ public final class LibraryFiles {
                 output.getFD().sync();
             }
             stop.check();
-            AudioMetadata.addMissingArtwork(staged, artwork);
+            if (!edit.apply(staged)) return false;
             pending = parent.createFile("application/octet-stream", ".artwork-" + UUID.randomUUID() + ".part");
-            if (pending == null) throw new IOException("Unable to stage the song artwork.");
+            if (pending == null) throw new IOException("Unable to stage the edited audio.");
             try (InputStream input = new FileInputStream(staged);
                  OutputStream output = resolver.openOutputStream(pending.getUri(), "wt")) {
                 if (output == null || copy(input, output, stop) != staged.length()) {
-                    throw new IOException("Unable to copy the complete song artwork.");
+                    throw new IOException("Unable to copy the complete edited audio.");
                 }
                 output.flush();
             }
@@ -336,11 +421,13 @@ public final class LibraryFiles {
             }
             renamed = prior.renameTo(".audiopile-previous-" + name);
             if (!renamed || !pending.renameTo(name)) {
-                throw new IOException("The provider could not safely publish the song artwork.");
+                throw new IOException("The provider could not safely publish the edited audio.");
             }
             committed = true;
             prior.delete();
+            return true;
         } finally {
+            invalidateMusicListing();
             if (!committed) {
                 if (pending != null) pending.delete();
                 if (renamed) prior.renameTo(name);
@@ -371,7 +458,7 @@ public final class LibraryFiles {
     public String copyAudio(File source) throws IOException {
         DocumentFile music = directory("Music");
         String name = source.getName();
-        if (child(music, name) != null) {
+        if (musicListing(music).containsKey(name.toLowerCase(Locale.ROOT))) {
             int dot = name.lastIndexOf('.');
             name = name.substring(0, dot) + " [" + UUID.randomUUID().toString().substring(0, 8) + "]" + name.substring(dot);
         }
@@ -396,6 +483,7 @@ public final class LibraryFiles {
             committed = true;
             return "../" + music.getName() + "/" + name;
         } finally {
+            invalidateMusicListing();
             if (!committed) temporary.delete();
         }
     }
@@ -429,7 +517,7 @@ public final class LibraryFiles {
     }
 
     private SafeTextReplacement<DocumentFile> textReplacement(DocumentFile directory, String mime) {
-        return new SafeTextReplacement<>(new SafeTextReplacement.Files<>() {
+        return new SafeTextReplacement<>(new SafeTextReplacement.IFiles<>() {
             @Override public DocumentFile find(String name) throws IOException { return child(directory, name); }
             @Override public DocumentFile create(String name) { return directory.createFile(mime, name); }
             @Override public String name(DocumentFile file) { return file.getName(); }
@@ -546,7 +634,7 @@ public final class LibraryFiles {
         return total;
     }
 
-    private static long copy(InputStream input, OutputStream output, SongRetryHandler.Cancellation stop)
+    private static long copy(InputStream input, OutputStream output, ICancellation stop)
             throws IOException, InterruptedException {
         byte[] buffer = new byte[32768];
         long total = 0;

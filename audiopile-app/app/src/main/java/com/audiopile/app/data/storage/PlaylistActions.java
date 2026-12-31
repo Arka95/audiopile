@@ -1,12 +1,13 @@
 package com.audiopile.app.data.storage;
 
-import com.audiopile.app.data.catalog.CatalogPlaylist;
-import com.audiopile.app.data.catalog.CatalogSong;
-import com.audiopile.app.data.catalog.CatalogStore;
-import com.audiopile.app.importing.Playlist;
-import com.audiopile.app.data.model.PlaylistDocument;
+import com.audiopile.core.interfaces.IPlaylistStore;
+import com.audiopile.core.model.PlaylistLink;
+import com.audiopile.core.model.StoredPlaylist;
+import com.audiopile.core.model.PlaylistDocument;
 
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.locks.Lock;
@@ -14,19 +15,19 @@ import java.util.concurrent.locks.Lock;
 /** Coordinates individual playlist sync and view-scoped deletion without touching audio. */
 public final class PlaylistActions {
     public enum Action { SYNC, DELETE }
-    public enum Outcome { SYNC_QUEUED, SYNC_ALREADY_ACTIVE, DELETED, MERGED, RENAMED }
+    public enum Outcome { DOWNLOAD_QUEUED, SYNC_QUEUED, SYNC_ALREADY_ACTIVE, DELETED, MERGED, RENAMED }
     public record Target(String identity, boolean remote) {
         public Target {
             if (identity == null || identity.isBlank()) throw new IllegalArgumentException("Missing playlist identity.");
         }
     }
 
-    public interface Catalogs {
-        CatalogStore open() throws IOException;
-        void export(CatalogStore store) throws IOException;
+    /** Opens the Store of the selected library; the caller closes it. */
+    public interface IStores {
+        IPlaylistStore open() throws IOException;
     }
 
-    public interface LocalFiles {
+    public interface ILocalFiles {
         void delete(String documentUri) throws StorageException;
         default PlaylistDocument rename(String documentUri, String name) throws StorageException {
             throw new StorageException("Playlist renaming is unavailable.");
@@ -36,18 +37,21 @@ public final class PlaylistActions {
         }
     }
 
-    public interface Jobs {
+    public interface IJobs {
+        /** Stands for every stored remote playlist in {@link #activeSources()} while an all-playlists sync is unfinished. */
+        String ALL_SOURCES = "*";
+
         Set<String> activeSources() throws IOException;
-        void sync(Playlist playlist) throws IOException;
+        void sync(PlaylistLink playlist) throws IOException;
     }
 
-    private final Catalogs catalogs;
-    private final LocalFiles files;
-    private final Jobs jobs;
+    private final IStores stores;
+    private final ILocalFiles files;
+    private final IJobs jobs;
     private final Lock libraryLock;
 
-    public PlaylistActions(Catalogs catalogs, LocalFiles files, Jobs jobs, Lock libraryLock) {
-        this.catalogs = catalogs;
+    public PlaylistActions(IStores stores, ILocalFiles files, IJobs jobs, Lock libraryLock) {
+        this.stores = stores;
         this.files = files;
         this.jobs = jobs;
         this.libraryLock = libraryLock;
@@ -62,7 +66,30 @@ public final class PlaylistActions {
         } catch (IOException | SecurityException | IllegalArgumentException exception) {
             throw new StorageException("Unable to update the playlist. Check library access and try again.", exception);
         }
+    }
 
+    /** Check canonical links against the Store and send new and existing sources to the same worker.
+     * Existing imports keep their checkpoints, and active sources are not queued twice.
+     */
+    public synchronized Outcome addOrSync(List<PlaylistLink> playlists) throws StorageException {
+        try {
+            Set<String> active = jobs.activeSources();
+            List<PlaylistLink> pending = new ArrayList<>();
+            boolean hasNewSource = false;
+            try (IPlaylistStore store = stores.open()) {
+                for (PlaylistLink playlist : new LinkedHashSet<>(playlists)) {
+                    boolean stored = store.playlist(playlist.url()) != null;
+                    if (isActive(active, playlist.url(), stored)) continue;
+                    if (!stored) hasNewSource = true;
+                    pending.add(playlist);
+                }
+            }
+            if (pending.isEmpty()) return Outcome.SYNC_ALREADY_ACTIVE;
+            for (PlaylistLink playlist : pending) jobs.sync(playlist);
+            return hasNewSource ? Outcome.DOWNLOAD_QUEUED : Outcome.SYNC_QUEUED;
+        } catch (IOException | SecurityException | IllegalArgumentException exception) {
+            throw new StorageException("Unable to queue playlists. Check library access and try again.", exception);
+        }
     }
 
     /** Merge two local targets only while imports and configuration changes are inactive.
@@ -89,7 +116,7 @@ public final class PlaylistActions {
      */
     public synchronized PlaylistDocument rename(Target target, String requestedName) throws StorageException {
         if (target.remote()) throw new StorageException("Only local playlists can be renamed.");
-        String name = PlaylistNames.validate(requestedName);
+        String name = PlaylistNameChecks.validate(requestedName);
         if (!libraryLock.tryLock()) throw busy();
         try {
             if (!jobs.activeSources().isEmpty()) throw busy();
@@ -103,17 +130,25 @@ public final class PlaylistActions {
 
     private Outcome sync(Target target) throws IOException, StorageException {
         if (!target.remote()) throw new StorageException("Only remote playlists can be synced.");
-        Playlist source;
-        try (CatalogStore store = catalogs.open()) {
-            CatalogPlaylist linked = store.playlist(target.identity());
+        PlaylistLink source;
+        try (IPlaylistStore store = stores.open()) {
+            StoredPlaylist linked = store.playlist(target.identity());
             if (linked == null) {
-                throw new StorageException("The remote playlist is no longer in the catalog.");
+                throw new StorageException("The remote playlist is no longer in the Store.");
             }
-            source = new Playlist(linked.url());
+            source = new PlaylistLink(linked.url());
         }
-        if (jobs.activeSources().contains(source.url())) return Outcome.SYNC_ALREADY_ACTIVE;
+        if (isActive(jobs.activeSources(), source.url(), true)) return Outcome.SYNC_ALREADY_ACTIVE;
         jobs.sync(source);
         return Outcome.SYNC_QUEUED;
+    }
+
+    /**
+     * Whether a job already imports the link: a job names it directly, or an unfinished all-playlists sync covers
+     * it because the link is stored (a link not yet in the Store is not part of that sync and is queued normally).
+     */
+    private static boolean isActive(Set<String> active, String url, boolean stored) {
+        return active.contains(url) || (stored && active.contains(IJobs.ALL_SOURCES));
     }
 
     private Outcome delete(Target target) throws IOException, StorageException {
@@ -131,27 +166,12 @@ public final class PlaylistActions {
         }
     }
 
-    /** Preserve catalog checkpoints if portable export fails after a database deletion.
-     * Re-exporting the restored source also repairs a partially written portable snapshot.
+    /** Removes the playlist and its Tracks from the Store; the CSV Store writes through, so no export step follows.
+     * Downloaded Audio and M3U files are not touched.
      */
     private void deleteRemote(String url) throws IOException {
-        try (CatalogStore store = catalogs.open()) {
-            CatalogPlaylist original = store.playlist(url);
-            if (original == null) return;
-            List<CatalogSong> songs = store.songs(url);
+        try (IPlaylistStore store = stores.open()) {
             store.deletePlaylist(url);
-            try {
-                catalogs.export(store);
-            } catch (IOException | RuntimeException exception) {
-                try {
-                    store.putPlaylist(original);
-                    for (CatalogSong song : songs) store.putSong(song);
-                    catalogs.export(store);
-                } catch (IOException | RuntimeException recovery) {
-                    exception.addSuppressed(recovery);
-                }
-                throw exception;
-            }
         }
     }
 

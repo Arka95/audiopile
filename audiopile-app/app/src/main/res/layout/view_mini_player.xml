@@ -17,7 +17,7 @@
             android:orientation="horizontal" android:gravity="center_vertical"
             android:background="?attr/selectableItemBackground" android:clickable="true"
             android:focusable="true" android:contentDescription="@string/open_now_playing">
-            <ImageView android:id="@+id/artwork" android:layout_width="48dp"
+            <ImageView android:id="@+id/cover_art" android:layout_width="48dp"
                 android:layout_height="48dp" android:src="@drawable/ic_album_placeholder"
                 android:scaleType="centerCrop" android:importantForAccessibility="no" />
             <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
@@ -34,10 +34,10 @@
             </LinearLayout>
         </LinearLayout>
         <ImageButton android:id="@+id/previous" style="@style/Widget.Audiopile.PlayerButton.Transport"
-            android:src="@drawable/ic_skip_previous" android:contentDescription="@string/previous_song" />
+            android:src="@drawable/ic_skip_previous" android:contentDescription="@string/previous_audio" />
         <ImageButton android:id="@+id/play_pause" style="@style/Widget.Audiopile.PlayerButton.Transport"
             android:src="@drawable/ic_play" android:contentDescription="@string/play" />
         <ImageButton android:id="@+id/next" style="@style/Widget.Audiopile.PlayerButton.Transport"
-            android:src="@drawable/ic_skip_next" android:contentDescription="@string/next_song" />
+            android:src="@drawable/ic_skip_next" android:contentDescription="@string/next_audio" />
     </LinearLayout>
 </LinearLayout>

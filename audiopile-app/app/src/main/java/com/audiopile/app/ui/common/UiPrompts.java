@@ -32,11 +32,11 @@ public final class UiPrompts {
     }
 
     /** Apply an optional content overlay while retaining the shared palette and background.
-     * Artwork selection uses this overload without defining a separate visual theme.
+     * Cover art selection uses this overload without defining a separate visual theme.
      */
     public static MaterialAlertDialogBuilder dialog(Context context, int theme) {
         var builder = new MaterialAlertDialogBuilder(context(context), theme);
-        return builder.setBackground(AppCompatResources.getDrawable(builder.getContext(), R.drawable.bg_artwork_dialog));
+        return builder.setBackground(AppCompatResources.getDrawable(builder.getContext(), R.drawable.bg_cover_art_dialog));
     }
 
     /** Anchor a menu using the same palette as dialogs.

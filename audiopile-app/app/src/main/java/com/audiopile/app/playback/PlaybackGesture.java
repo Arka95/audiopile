@@ -1,6 +1,6 @@
 package com.audiopile.app.playback;
 
-/** Converts artwork-relative drags into axis-locked transport or precise volume changes. */
+/** Converts cover art-relative drags into axis-locked transport or precise volume changes. */
 public final class PlaybackGesture {
     public enum Transport { NONE, PREVIOUS, NEXT }
     public record Geometry(float height, float touchSlop, float swipeDistance) {}
@@ -31,7 +31,7 @@ public final class PlaybackGesture {
         return Math.max(volume.minimum(), Math.min(volume.maximum(), volume.current() + delta));
     }
 
-    /** Skip one song only when a released horizontal drag crosses the deliberate-swipe threshold.
+    /** Skip one track only when a released horizontal drag crosses the deliberate-swipe threshold.
      * Vertical drags stay volume-only even if the pointer later moves sideways.
      */
     public Transport release(float x, float y) {
@@ -41,14 +41,14 @@ public final class PlaybackGesture {
     }
 
     /** Horizontal travel from the start point once the drag is locked horizontal, otherwise zero.
-     * Lets the artwork follow the finger only for transport swipes.
+     * Lets the cover art follow the finger only for transport swipes.
      */
     public float horizontalOffset(float x, float y) {
         lockAxis(x, y);
         return axis == Axis.HORIZONTAL ? x - startX : 0f;
     }
 
-    /** Whether the current horizontal travel would skip a song if released now. */
+    /** Whether the current horizontal travel would skip a track if released now. */
     public boolean pastSwipeThreshold(float x, float y) {
         return Math.abs(horizontalOffset(x, y)) >= geometry.swipeDistance();
     }

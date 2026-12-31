@@ -1,6 +1,6 @@
 package com.audiopile.app.data.storage;
 
-import com.audiopile.app.data.model.PlaylistEntry;
+import com.audiopile.core.model.PlaylistEntry;
 
 import org.junit.Test;
 import java.util.List;
@@ -37,6 +37,12 @@ public class PlaylistRepositoryTest {
                 List.of(existing, other), PlaylistEntry.fromPath("..\\music\\artist\\TRACK.mp3"));
         assertFalse(removed.favourite());
         assertEquals(List.of(other), removed.entries());
+    }
+
+    @Test public void anAudioAlreadyInAPlaylistIsFoundWhateverItsCaseAndSlashes() {
+        List<PlaylistEntry> entries = List.of(PlaylistEntry.fromPath("../Music/Artist/Track.mp3"));
+        assertTrue(PlaylistRepository.containsPath(entries, "..\\music\\artist\\TRACK.mp3"));
+        assertFalse(PlaylistRepository.containsPath(entries, "../Music/Artist/Track.m4a"));
     }
 
     @Test public void reorderRejectsExternallyChangedOccurrenceMetadata() {

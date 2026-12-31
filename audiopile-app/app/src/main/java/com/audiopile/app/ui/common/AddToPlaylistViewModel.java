@@ -13,7 +13,7 @@ import com.audiopile.app.AudiopileApplication;
 import com.audiopile.app.R;
 import com.audiopile.app.data.model.PlaylistSummary;
 import com.audiopile.app.data.storage.LibraryPreferences;
-import com.audiopile.app.data.storage.PlaylistNames;
+import com.audiopile.core.library.PlaylistNames;
 import com.audiopile.app.data.storage.StorageException;
 import com.audiopile.app.jobs.ImportJobs;
 
@@ -21,7 +21,7 @@ import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Loads local playlist destinations and safely adds a captured library song off-thread. */
+/** Loads local playlist destinations and safely adds a captured library track off-thread. */
 public final class AddToPlaylistViewModel extends AndroidViewModel {
     public record Selection(String root, String path, List<PlaylistSummary> playlists) {}
     public record Added(String root, String path, String previousDocumentUri, PlaylistSummary playlist) {}
@@ -42,7 +42,7 @@ public final class AddToPlaylistViewModel extends AndroidViewModel {
     public LiveData<Event<PlaylistSummary>> created() { return created; }
     public LiveData<Event<Added>> added() { return added; }
 
-    /** Capture the song and load writable destinations without changing playback.
+    /** Capture the track and load writable destinations without changing playback.
      * The selected library is rechecked under the same lock used by imports and Settings.
      */
     public void choose(String root, String path) {
@@ -64,7 +64,7 @@ public final class AddToPlaylistViewModel extends AndroidViewModel {
         });
     }
 
-    /** Append the captured song using the repository's existing deduplicating M3U writer.
+    /** Append the captured track using the repository's existing deduplicating M3U writer.
      * A stale library, pending import or unavailable document fails without selecting another target.
      */
     public void add(Selection selection, PlaylistSummary playlist) {
@@ -84,7 +84,7 @@ public final class AddToPlaylistViewModel extends AndroidViewModel {
                 });
                 added.postValue(new Event<>(new Added(selection.root(), selection.path(),
                         playlist.getDocumentUri(), updated)));
-                message = getApplication().getString(R.string.song_added_to_named_playlist, playlist.getName());
+                message = getApplication().getString(R.string.track_added_to_named_playlist, playlist.getName());
             } catch (StorageException failure) {
                 message = failure.getMessage();
             }
@@ -93,8 +93,8 @@ public final class AddToPlaylistViewModel extends AndroidViewModel {
         });
     }
 
-    /** Create an empty local playlist and, when a song was captured, add it straight away.
-     * Uses the selected song's library root, or the current root for standalone creation.
+    /** Create an empty local playlist and, when a track was captured, add it straight away.
+     * Uses the selected track's library root, or the current root for standalone creation.
      */
     public void createPlaylist(String name, @Nullable Selection selection) {
         if (busy) return;
@@ -113,7 +113,7 @@ public final class AddToPlaylistViewModel extends AndroidViewModel {
                             document.getDocumentUri(), document.getEntries().size(), System.currentTimeMillis());
                 });
                 message = getApplication().getString(selection == null ? R.string.playlist_created
-                        : R.string.song_added_to_named_playlist, playlist.getName());
+                        : R.string.track_added_to_named_playlist, playlist.getName());
                 created.postValue(new Event<>(playlist));
             } catch (StorageException failure) {
                 message = failure.getMessage();

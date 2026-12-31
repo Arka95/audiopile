@@ -10,17 +10,17 @@ import androidx.recyclerview.widget.ListAdapter;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.audiopile.app.R;
-import com.audiopile.app.databinding.ItemSongBinding;
+import com.audiopile.app.databinding.ItemTrackBinding;
 
 import java.util.function.Consumer;
 
-/** Renders metadata groups with representative artwork and the shared square song-row layout. */
+/** Renders metadata groups with representative cover art and the shared square track-row layout. */
 public final class LibraryGroupAdapter extends ListAdapter<LibraryGroups.Group, LibraryGroupAdapter.Holder> {
     private final LibraryGroups.Kind kind;
-    private final LocalArtworkLoader artwork;
+    private final LocalCoverArtLoader coverArt;
     private final Consumer<LibraryGroups.Group> open;
 
-    public LibraryGroupAdapter(LibraryGroups.Kind kind, LocalArtworkLoader artwork,
+    public LibraryGroupAdapter(LibraryGroups.Kind kind, LocalCoverArtLoader coverArt,
                                Consumer<LibraryGroups.Group> open) {
         super(new DiffUtil.ItemCallback<>() {
             @Override public boolean areItemsTheSame(@NonNull LibraryGroups.Group first,
@@ -33,7 +33,7 @@ public final class LibraryGroupAdapter extends ListAdapter<LibraryGroups.Group, 
             }
         });
         this.kind = kind;
-        this.artwork = artwork;
+        this.coverArt = coverArt;
         this.open = open;
     }
 
@@ -53,47 +53,47 @@ public final class LibraryGroupAdapter extends ListAdapter<LibraryGroups.Group, 
     }
 
     @NonNull @Override public Holder onCreateViewHolder(@NonNull ViewGroup parent, int type) {
-        return new Holder(ItemSongBinding.inflate(LayoutInflater.from(parent.getContext()), parent, false));
+        return new Holder(ItemTrackBinding.inflate(LayoutInflater.from(parent.getContext()), parent, false));
     }
 
     @Override public void onBindViewHolder(@NonNull Holder holder, int position) { holder.bind(getItem(position)); }
-    @Override public void onViewAttachedToWindow(@NonNull Holder holder) { holder.loadArtwork(); }
-    @Override public void onViewDetachedFromWindow(@NonNull Holder holder) { artwork.cancel(holder.binding.albumArt); }
-    @Override public void onViewRecycled(@NonNull Holder holder) { artwork.cancel(holder.binding.albumArt); }
+    @Override public void onViewAttachedToWindow(@NonNull Holder holder) { holder.loadCoverArt(); }
+    @Override public void onViewDetachedFromWindow(@NonNull Holder holder) { coverArt.cancel(holder.binding.coverArt); }
+    @Override public void onViewRecycled(@NonNull Holder holder) { coverArt.cancel(holder.binding.coverArt); }
 
-    /** Keeps group artwork lifecycle-bound so scrolling cancels obsolete thumbnail requests. */
+    /** Keeps group cover art lifecycle-bound so scrolling cancels obsolete thumbnail requests. */
     final class Holder extends RecyclerView.ViewHolder {
-        private final ItemSongBinding binding;
+        private final ItemTrackBinding binding;
         private LibraryGroups.Group group;
 
-        Holder(ItemSongBinding binding) {
+        Holder(ItemTrackBinding binding) {
             super(binding.getRoot());
             this.binding = binding;
             binding.trackNumber.setVisibility(View.GONE);
-            binding.songMenu.setVisibility(View.GONE);
-            binding.albumArt.setVisibility(View.VISIBLE);
+            binding.audioMenu.setVisibility(View.GONE);
+            binding.coverArt.setVisibility(View.VISIBLE);
         }
 
         void bind(LibraryGroups.Group group) {
             this.group = group;
             binding.title.setText(group.name().isBlank() ? itemView.getContext().getString(unknown(kind)) : group.name());
-            String songs = itemView.getResources().getQuantityString(
-                    R.plurals.songs, group.tracks().size(), group.tracks().size());
-            binding.artist.setText(group.artist().isBlank() ? songs
-                    : itemView.getContext().getString(R.string.group_artist_count, group.artist(), songs));
+            String tracks = itemView.getResources().getQuantityString(
+                    R.plurals.tracks, group.tracks().size(), group.tracks().size());
+            binding.artist.setText(group.artist().isBlank() ? tracks
+                    : itemView.getContext().getString(R.string.group_artist_count, group.artist(), tracks));
             binding.card.setOnClickListener(view -> {
                 TapFeedback.click(view);
                 open.accept(group);
             });
-            artwork.cancel(binding.albumArt);
-            binding.albumArt.setImageResource(R.drawable.ic_album_placeholder);
-            if (itemView.isAttachedToWindow()) loadArtwork();
+            coverArt.cancel(binding.coverArt);
+            binding.coverArt.setImageResource(R.drawable.ic_album_placeholder);
+            if (itemView.isAttachedToWindow()) loadCoverArt();
         }
 
-        void loadArtwork() {
+        void loadCoverArt() {
             if (group == null) return;
             var track = group.tracks().get(0);
-            artwork.load(binding.albumArt, track.getRelativePlaylistPath(), track.getArtworkVersion());
+            coverArt.load(binding.coverArt, track.getRelativePlaylistPath(), track.getCoverArtVersion());
         }
     }
 }

@@ -10,9 +10,9 @@ import java.util.List;
 
 import static org.junit.Assert.*;
 
-/** Transport units use a recording Player fake without constructing Android or audio runtimes. */
+/** Transport units use a track Player fake without constructing Android or audio runtimes. */
 public class PlaybackTransportTest {
-    @Test public void activePlaybackPausesWithoutResettingTheSong() {
+    @Test public void activePlaybackPausesWithoutResettingTheAudio() {
         List<String> commands = new ArrayList<>();
         PlaybackConnection.toggle(player(true, Player.STATE_READY, commands));
         assertEquals(List.of("pause"), commands);

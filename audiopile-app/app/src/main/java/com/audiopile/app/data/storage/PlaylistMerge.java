@@ -1,7 +1,7 @@
 package com.audiopile.app.data.storage;
 
-import com.audiopile.app.data.model.PlaylistDocument;
-import com.audiopile.app.data.model.PlaylistEntry;
+import com.audiopile.core.model.PlaylistDocument;
+import com.audiopile.core.model.PlaylistEntry;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -11,7 +11,7 @@ import java.util.Set;
 
 /** Saves combined local membership before removing the dragged playlist document. */
 public final class PlaylistMerge {
-    public interface Files {
+    public interface IFiles {
         PlaylistDocument load(String uri) throws StorageException;
         void save(PlaylistDocument target, List<PlaylistEntry> entries) throws StorageException;
         void delete(PlaylistDocument source) throws StorageException;
@@ -22,7 +22,7 @@ public final class PlaylistMerge {
     /** Append previously absent source paths in order, retaining the target's existing occurrences.
      * A failed save keeps the source; a failed deletion leaves both copies available for retry.
      */
-    public static void merge(Files files, String sourceUri, String targetUri) throws StorageException {
+    public static void merge(IFiles files, String sourceUri, String targetUri) throws StorageException {
         PlaylistDocument source = files.load(sourceUri);
         PlaylistDocument target = files.load(targetUri);
         if (source.getDocumentUri().equals(target.getDocumentUri())) {

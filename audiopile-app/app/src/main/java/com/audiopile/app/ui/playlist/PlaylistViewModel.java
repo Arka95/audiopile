@@ -9,8 +9,8 @@ import androidx.lifecycle.MutableLiveData;
 
 import com.audiopile.app.AudiopileApplication;
 import com.audiopile.app.R;
-import com.audiopile.app.data.model.PlaylistDocument;
-import com.audiopile.app.data.model.PlaylistEntry;
+import com.audiopile.core.model.PlaylistDocument;
+import com.audiopile.core.model.PlaylistEntry;
 import com.audiopile.app.data.storage.PlaylistRepository;
 import com.audiopile.app.data.storage.StorageException;
 import com.audiopile.app.data.storage.RemotePlaylistRepository;
@@ -58,7 +58,7 @@ public final class PlaylistViewModel extends AndroidViewModel {
         if (documentUri == null || paths.isEmpty()) {
             return;
         }
-        runEdit(() -> repository.addTracks(documentUri, paths), getApplication().getString(R.string.songs_added));
+        runEdit(() -> repository.addTracks(documentUri, paths), getApplication().getString(R.string.tracks_added));
     }
 
     public void removeTrack(int index, String expectedPath) {
@@ -67,7 +67,7 @@ public final class PlaylistViewModel extends AndroidViewModel {
         }
         runEdit(
                 () -> repository.removeTrack(documentUri, index, expectedPath),
-                getApplication().getString(R.string.song_removed));
+                getApplication().getString(R.string.track_removed));
     }
 
     public void reorderTracks(List<PlaylistEntry> orderedEntries) {
@@ -79,7 +79,7 @@ public final class PlaylistViewModel extends AndroidViewModel {
                 "Playlist order saved");
     }
 
-    private void runEdit(PlaylistOperation operation, String message) {
+    private void runEdit(IPlaylistOperation operation, String message) {
         runMutation(() -> {
             java.util.concurrent.locks.ReentrantLock lock =
                     ((AudiopileApplication) getApplication()).getLibraryConfigurationLock();
@@ -94,7 +94,7 @@ public final class PlaylistViewModel extends AndroidViewModel {
         }, message);
     }
 
-    private void runMutation(PlaylistOperation operation, String successMessage) {
+    private void runMutation(IPlaylistOperation operation, String successMessage) {
         UiState<PlaylistDocument> current = playlist.getValue();
         PlaylistDocument currentData = current == null ? null : current.getData();
         playlist.setValue(UiState.loading(currentData));
@@ -117,7 +117,7 @@ public final class PlaylistViewModel extends AndroidViewModel {
         executor.shutdownNow();
     }
 
-    private interface PlaylistOperation {
+    private interface IPlaylistOperation {
         PlaylistDocument execute() throws StorageException;
     }
 }

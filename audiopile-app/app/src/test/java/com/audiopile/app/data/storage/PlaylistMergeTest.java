@@ -1,7 +1,7 @@
 package com.audiopile.app.data.storage;
 
-import com.audiopile.app.data.model.PlaylistDocument;
-import com.audiopile.app.data.model.PlaylistEntry;
+import com.audiopile.core.model.PlaylistDocument;
+import com.audiopile.core.model.PlaylistEntry;
 
 import org.junit.Test;
 
@@ -39,7 +39,7 @@ public class PlaylistMergeTest {
         assertEquals(List.of("save:target"), files.operations);
     }
 
-    @Test public void deleteFailureKeepsBothAndRetryDoesNotDuplicateSongs() throws Exception {
+    @Test public void deleteFailureKeepsBothAndRetryDoesNotDuplicateTracks() throws Exception {
         Fixture files = new Fixture();
         files.failDelete = true;
         StorageException failure = assertThrows(StorageException.class,
@@ -71,7 +71,7 @@ public class PlaylistMergeTest {
         assertFalse(files.documents.containsKey("source"));
     }
 
-    private static final class Fixture implements PlaylistMerge.Files {
+    private static final class Fixture implements PlaylistMerge.IFiles {
         final Map<String, PlaylistDocument> documents = new HashMap<>();
         final List<String> operations = new ArrayList<>();
         boolean failSave;

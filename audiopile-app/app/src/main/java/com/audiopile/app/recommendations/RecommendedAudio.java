@@ -5,14 +5,16 @@ import android.net.Uri;
 
 import com.audiopile.app.data.storage.LibraryPreferences;
 import com.audiopile.app.data.storage.PlaylistRepository;
-import com.audiopile.app.importing.ImportIds;
-import com.audiopile.app.importing.PlaylistType;
-import com.audiopile.app.importing.RemoteTrack;
-import com.audiopile.app.importing.SongRetryHandler;
-import com.audiopile.app.importing.audio.NewPipeDownloader;
+import com.audiopile.app.data.storage.StorageException;
+import com.audiopile.core.downloader.YouTubeAudioDownloaderFactory;
+import com.audiopile.core.importing.SingleTrackDownload;
+import com.audiopile.core.importing.providers.youtube.YouTubeLinks;
+import com.audiopile.core.interfaces.IAudioDownloaderFactory;
+import com.audiopile.core.interfaces.ICancellation;
+import com.audiopile.core.model.ProviderTrack;
+import com.audiopile.core.model.StableIds;
 
 import java.io.File;
-import java.nio.file.Files;
 import java.util.function.IntConsumer;
 import java.util.function.Consumer;
 import java.util.function.BooleanSupplier;
@@ -33,65 +35,81 @@ public final class RecommendedAudio {
         temporary = new TemporaryRecommendationAudio(new File(context.getCacheDir(), "recommendation-audio"));
     }
 
-    /** Check actual library-owned tracks first; private temporary recordings never participate in ownership. */
-    public String localAudio(OnlineSong song, String root) throws Exception {
+    /**
+     * Return the library's own Audio for this track, or null when the preview must be downloaded.
+     * Ownership comes from the song index; an indexed song whose file is gone counts as not owned.
+     */
+    public String localAudio(OnlineTrack track, String root) throws Exception {
         var current = new LibraryPreferences(context).getLibraryRoot();
         if (current == null || !current.toString().equals(root)) {
             throw new java.io.IOException("The selected library changed.");
         }
-        var owned = OnlineRecommender.findOwned(song, repository.loadLibraryTracks());
-        return owned == null ? null : repository.resolveAudio(Uri.parse(root),
-                owned.getRelativePlaylistPath()).audioUri().toString();
+        var owned = OnlineRecommender.findOwned(track, repository.getLibraryTracks(root));
+        if (owned == null) return null;
+        try {
+            return repository.resolveAudio(Uri.parse(root), owned.getRelativePlaylistPath()).audioUri().toString();
+        } catch (StorageException missing) {
+            return null;
+        }
     }
 
     /** Acquire reusable complete audio with explicit-action transfer priority and shared progress. */
-    public TemporaryRecommendationAudio.Lease acquire(OnlineSong song, SongRetryHandler.Cancellation stop,
+    public TemporaryRecommendationAudio.Lease acquire(OnlineTrack track, ICancellation stop,
                                                        IntConsumer progress,
-                                                       Consumer<NewPipeDownloader.Group> owner) throws Exception {
-        return acquire(song, stop, progress, owner, false, ignored -> {});
+                                                       Consumer<IAudioDownloaderFactory> owner) throws Exception {
+        return acquire(track, stop, progress, owner, false, ignored -> {});
     }
 
     /** Share bounded workers across screens; each warmer retains independent list/cancellation ownership. */
     public RecommendationPrefetch prefetch() {
-        return new RecommendationPrefetch(background, (song, control) -> {
-            try (var audio = acquire(song, control, ignored -> {},
-                    group -> control.owner(group == null ? null : group::cancel), true, control::protect)) {
+        return new RecommendationPrefetch(background, (track, control) -> {
+            try (var audio = acquire(track, control, ignored -> {},
+                    factory -> control.owner(factory == null ? null : factory::cancel), true, control::protect)) {
                 control.check();
             }
         });
     }
 
-    private TemporaryRecommendationAudio.Lease acquire(OnlineSong song, SongRetryHandler.Cancellation stop,
-            IntConsumer progress, Consumer<NewPipeDownloader.Group> owner, boolean warming,
+    /**
+     * Prepares the Audio of {@code track} in a private temporary directory and returns a lease on it. The identity of
+     * the preparation covers the URL, Track metadata and the Audio settings, so equal requests share one download.
+     * The download itself is {@link SingleTrackDownload}, which gives recommendations the same retry rules (including
+     * a new stream link after HTTP 403) as playlist imports. Blocks on a transfer slot, then on the transfer.
+     */
+    private TemporaryRecommendationAudio.Lease acquire(OnlineTrack track, ICancellation stop,
+            IntConsumer progress, Consumer<IAudioDownloaderFactory> owner, boolean warming,
             Consumer<BooleanSupplier> protect) throws Exception {
         var settings = new LibraryPreferences(context).getAudioSettings();
-        RemoteTrack track = track(song);
-        String identity = ImportIds.hash(song.url() + "\n" + ImportIds.metadataSignature(track)
+        ProviderTrack providerTrack = track(track);
+        String identity = StableIds.hash(track.url() + "\n" + StableIds.metadataSignature(providerTrack)
                 + "\n" + settings.format().extension() + "\n" + settings.bitrateKbps()
-                + "\n" + settings.downloadArtwork());
+                + "\n" + (settings.downloadCoverArt() ? providerTrack.coverArtUrl() : ""));
         stop.check();
         protect.accept(() -> temporary.hasOtherConsumers(identity));
         return temporary.acquire(identity, (directory, sharedProgress) -> {
-            try (var slot = transfers.enter(warming, stop);
-                 var group = new NewPipeDownloader.Group(new File(directory, "transfer"), identity, settings, stop);
-                 var downloader = group.open(track, sharedProgress)) {
-                owner.accept(group);
-                File staged = downloader.download(track, song.url(), true);
-                stop.check();
-                File complete = new File(directory, staged.getName());
-                Files.copy(staged.toPath(), complete.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                stop.check();
-                return complete;
+            try (var slot = transfers.enter(warming, stop)) {
+                var factory = new YouTubeAudioDownloaderFactory(new File(directory, "transfer"), identity,
+                        settings, stop, null);
+                owner.accept(factory);
+                try {
+                    File complete = new SingleTrackDownload(factory, stop)
+                            .download(providerTrack, track.url(), directory, sharedProgress);
+                    stop.check();
+                    return complete;
+                } finally {
+                    factory.close();
+                }
             } finally {
                 owner.accept(null);
             }
         }, progress, stop);
     }
 
-    /** Preserve the same provider identity and metadata contract used by permanent recommendation jobs. */
-    public static RemoteTrack track(OnlineSong song) {
-        String url = com.audiopile.app.importing.providers.youtube.YouTubeLinks.canonicalVideo(song.url());
-        return new RemoteTrack(ImportIds.providerSongId(PlaylistType.YOUTUBE, url.substring(url.length() - 11)),
-                song.title(), song.artist(), "", 0, song.durationSeconds(), url);
+    /** Build the Track used by previews and permanent recommendation jobs, with the video's thumbnail as its CoverArt. */
+    public static ProviderTrack track(OnlineTrack track) {
+        String url = YouTubeLinks.canonicalVideo(track.url());
+        String id = url.substring(url.length() - 11);
+        return new ProviderTrack(YouTubeLinks.trackId(id), track.title(), track.artist(), "", 0,
+                track.durationSeconds(), url, YouTubeLinks.coverArt(id), "");
     }
 }

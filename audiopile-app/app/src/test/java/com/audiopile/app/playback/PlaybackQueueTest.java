@@ -1,7 +1,7 @@
 package com.audiopile.app.playback;
 
 import com.audiopile.app.data.model.LibraryTrack;
-import com.audiopile.app.data.model.PlaylistEntry;
+import com.audiopile.core.model.PlaylistEntry;
 
 import org.junit.Test;
 
@@ -23,7 +23,7 @@ public class PlaybackQueueTest {
         assertEquals("Artist", queue.tracks().get(1).artist());
     }
 
-    @Test public void repeatedPlaylistSongsStartAtTheTappedOccurrence() {
+    @Test public void repeatedPlaylistTracksStartAtTheTappedOccurrence() {
         PlaylistEntry repeated = new PlaylistEntry("../Music/song.m4a", "Repeated", "Artist", 120);
         PlaybackQueue queue = PlaybackQueue.playlist(List.of(repeated, repeated), 1);
         assertEquals(1, queue.selectedIndex());
@@ -40,7 +40,7 @@ public class PlaybackQueueTest {
         assertEquals("one", queue.tracks().get(0).title());
     }
 
-    @Test public void missingSelectionCannotStartTheWrongSong() {
+    @Test public void missingSelectionCannotStartTheWrongTrack() {
         assertThrows(IllegalArgumentException.class, () -> PlaybackQueue.library(List.of(library("one")), library("other")));
         assertThrows(IllegalArgumentException.class, () -> PlaybackQueue.playlist(List.of(), 0));
     }

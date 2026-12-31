@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@+id/action_add_to_queue" android:title="@string/add_to_queue" />
+    <item android:id="@+id/action_add_to_playlist" android:title="@string/add_to_playlist" android:visible="false" />
+    <item android:id="@+id/action_share_audio" android:title="@string/share_audio" />
+    <item android:id="@+id/action_fill_details" android:title="@string/fill_details" />
+    <item android:id="@+id/action_delete_audio" android:title="@string/delete" />
+    <item android:id="@+id/action_remove_track" android:title="@string/remove_from_playlist" />
+</menu>
