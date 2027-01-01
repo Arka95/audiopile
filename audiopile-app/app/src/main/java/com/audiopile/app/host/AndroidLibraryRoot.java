@@ -81,9 +81,7 @@ public final class AndroidLibraryRoot implements ILibraryRoot {
     /** Walks {@code Music} recursively and returns the audio path of every non-empty mp3, m4a or webm file, skipping hidden staging files. */
     @Override public List<String> audioPaths() throws IOException {
         List<String> paths = new ArrayList<>();
-        for (LibraryFiles.AudioFile audio : files.audioFiles()) {
-            paths.add(AudioPaths.of(audio.path()));
-        }
+        for (String path : files.audioFiles()) paths.add(AudioPaths.of(path));
         return paths;
     }
 

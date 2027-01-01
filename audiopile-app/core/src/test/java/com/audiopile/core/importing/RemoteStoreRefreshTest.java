@@ -133,7 +133,7 @@ public class RemoteStoreRefreshTest {
                 return new ProviderPlaylist(source, "Empty", List.of(), true, 0);
             };
             assertThrows(InterruptedException.class, () ->
-                    new RemoteStoreRefresh(store, provider, fixture.blacklist, () -> {
+                    new RemoteStoreRefresh(fixture.saved(store), provider, () -> {
                         if (cancelled.get()) throw new InterruptedException();
                     }).run());
             assertEquals(1, store.tracks(URL).size());
@@ -159,6 +159,26 @@ public class RemoteStoreRefreshTest {
         }
     }
 
+    @Test public void savedPlaylistsAreFreeForOtherJobsWhileAProviderIsReadAndNewerChangesAreKept() throws Exception {
+        Fixture fixture = new Fixture();
+        try (IPlaylistStore store = fixture.open()) {
+            store.putPlaylist(new StoredPlaylist(OTHER, "Other", "", true, 1, 0));
+            store.putTrack(StoredTrack.pending("old", URL, track("old")));
+
+            var report = fixture.refresh(store, (source, cancellation) -> {
+                assertFalse(fixture.inUse);
+                if (source.url().equals(OTHER)) store.deletePlaylist(OTHER);
+                else store.putTrack(StoredTrack.pending("synced", URL, track("synced")));
+                return new ProviderPlaylist(source, "Read", List.of(track("old")), true, 1);
+            });
+
+            assertEquals(new RemoteStoreRefresh.Report(1, 0, 0), report);
+            assertNull(store.playlist(OTHER));
+            assertEquals(List.of("old", "synced"),
+                    store.tracks(URL).stream().map(track -> track.track().trackId()).toList());
+        }
+    }
+
     private static ProviderTrack track(String id) {
         return new ProviderTrack(id, id, "Artist", "", 1, 180, "");
     }
@@ -167,6 +187,7 @@ public class RemoteStoreRefreshTest {
         final Map<String, String> disk = new HashMap<>();
         final TrackBlacklist blacklist = new TrackBlacklist("");
         boolean failNextPlaylistWrite;
+        boolean inUse;
 
         Fixture() throws Exception {
             try (IPlaylistStore store = open()) {
@@ -189,7 +210,20 @@ public class RemoteStoreRefreshTest {
         }
 
         RemoteStoreRefresh.Report refresh(IPlaylistStore store, IPlaylistImporter provider) throws Exception {
-            return new RemoteStoreRefresh(store, provider, blacklist, () -> {}).run();
+            return new RemoteStoreRefresh(saved(store), provider, () -> {}).run();
+        }
+
+        /** Lends the test's Store for each step and records whether it is in use. */
+        RemoteStoreRefresh.IOpener saved(IPlaylistStore store) {
+            return () -> {
+                assertFalse(inUse);
+                inUse = true;
+                return new RemoteStoreRefresh.ISaved() {
+                    @Override public IPlaylistStore store() { return store; }
+                    @Override public TrackBlacklist blacklist() { return blacklist; }
+                    @Override public void close() { inUse = false; }
+                };
+            };
         }
     }
 }

@@ -93,7 +93,7 @@ public final class MultiPlaylistImportWorker extends Worker {
             List<String> links = linksToSync((AudiopileApplication) context);
             playlistCount = links.size();
             progress = new ImportProgress(READING, "", 0, 0, 0, 0, 0, "", 0, 0);
-            setForegroundAsync(foreground()).get();
+            ImportWorkerSupport.show(this, foreground());
             PlaylistImportJob.Host host = AndroidImportHost.create(context, root,
                     ((AudiopileApplication) context).getPlaylistRepository());
             MultiPlaylistImportJob job = new MultiPlaylistImportJob(host, new PlaylistImportJob.Options(

@@ -85,7 +85,7 @@ public final class PlaylistImportWorker extends Worker {
                 throw new IllegalArgumentException("The queued playlist type does not match its URL.");
             }
             progress = new ImportProgress(READING, "", 0, 0, 0, 0, 0, "", 0, 0);
-            setForegroundAsync(foreground()).get();
+            ImportWorkerSupport.show(this, foreground());
             PlaylistImportJob.Host host = AndroidImportHost.create(context, preferences.getLibraryRoot(),
                     ((AudiopileApplication) context).getPlaylistRepository());
             PlaylistImportJob job = new PlaylistImportJob(host, new PlaylistImportJob.Options(

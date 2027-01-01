@@ -23,8 +23,10 @@ import org.json.JSONObject;
 /**
  * Searches MusicBrainz and names covers in the Cover Art Archive.
  *
- * <p>MusicBrainz allows about one request per second, so requests are spaced out, and one that finds the service busy
- * is repeated a few times. Albums already read are remembered. One instance serves one run on one thread.
+ * <p>MusicBrainz allows about one request per second, so requests are spaced out. It shares one allowance among everyone,
+ * refills it every second and turns requests away once it is used up, so a busy answer is asked again about a second
+ * later. Connections stay open between requests, which makes a repeat cheap. Albums already read are remembered. One
+ * instance serves one run on one thread.
  */
 final class MusicBrainzSource implements IMetadataSource {
     /** Opens a connection to an address; tests supply canned answers. */
@@ -36,11 +38,10 @@ final class MusicBrainzSource implements IMetadataSource {
     private static final String USER_AGENT = "Audiopile/0.1.0";
     private static final int MAX_ANSWER = 8 * 1024 * 1024;
     private static final int LOST_CONNECTIONS = 3;
-    /** MusicBrainz turns away many requests at random under load, so a busy answer is worth repeating often. */
+    /** Most requests are turned away under load, whatever the song, so a busy answer is worth repeating often. */
     private static final int BUSY_ANSWERS = 20;
     private static final long INTERVAL = 1_100;
     private static final long BUSY_WAIT = 1_000;
-    private static final long LONGEST_BUSY_WAIT = 3_000;
     private static final long MAX_WAIT = 30_000;
 
     private final IConnections connections;
@@ -117,8 +118,9 @@ final class MusicBrainzSource implements IMetadataSource {
     }
 
     /**
-     * Reads one answer, repeating a request that failed on the way or found the service busy, at least one to three
-     * seconds later. An address the service does not know reads as an empty JSON object.
+     * Reads one answer, repeating a request that failed on the way or found the service busy. The wait after a busy
+     * answer does not grow: answering takes a moment too, so each repeat falls in a different part of the second and
+     * soon meets the refilled allowance. An address the service does not know reads as an empty JSON object.
      */
     private String get(String path) throws SourceUnavailableException, InterruptedException {
         int busy = 0;
@@ -137,27 +139,35 @@ final class MusicBrainzSource implements IMetadataSource {
                 connection.setRequestProperty("Accept", "application/json");
                 int status = connection.getResponseCode();
                 if (status == 200) return read(connection);
+                finish(connection);
                 if (status == 400 || status == 404) return "{}";
                 if (status == 401 || status == 403) throw new SourceUnavailableException(Reason.REFUSED, null);
                 if (status != 429 && status < 500) throw new SourceUnavailableException(Reason.UNREADABLE, null);
                 if (++busy == BUSY_ANSWERS) throw new SourceUnavailableException(Reason.BUSY, null);
-                nextRequest = clock.getAsLong()
-                        + Math.max(Math.min(LONGEST_BUSY_WAIT, busy * BUSY_WAIT), busyWait(connection.getHeaderField("Retry-After")));
+                nextRequest = Math.max(nextRequest,
+                        clock.getAsLong() + busyWait(connection.getHeaderField("Retry-After")));
             } catch (IOException unreachable) {
+                if (connection != null) connection.disconnect();
                 cancellation.check();
                 if (++lost == LOST_CONNECTIONS) throw new SourceUnavailableException(Reason.OFFLINE, unreachable);
-            } finally {
-                if (connection != null) connection.disconnect();
             }
         }
     }
 
-    /** Returns how long to wait after a busy answer: the seconds it names, within limits, or the usual interval. */
+    /** Reads an error answer to its end, which lets the next request use the same connection. */
+    private static void finish(HttpURLConnection connection) throws IOException {
+        try (InputStream rest = connection.getErrorStream()) {
+            byte[] buffer = new byte[1_024];
+            while (rest != null && rest.read(buffer) >= 0) { }
+        }
+    }
+
+    /** Returns how long to wait after a busy answer: the seconds it names, within limits, or one second. */
     private static long busyWait(String seconds) {
         try {
-            return Math.max(INTERVAL, Math.min(MAX_WAIT, Long.parseLong(seconds.strip()) * 1_000));
+            return Math.max(BUSY_WAIT, Math.min(MAX_WAIT, Long.parseLong(seconds.strip()) * 1_000));
         } catch (NumberFormatException | NullPointerException unnamed) {
-            return INTERVAL;
+            return BUSY_WAIT;
         }
     }
 

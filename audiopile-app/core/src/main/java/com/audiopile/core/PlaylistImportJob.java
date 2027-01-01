@@ -28,11 +28,14 @@ import com.audiopile.core.store.CsvPlaylistStore;
 import com.audiopile.core.store.InvalidStoreException;
 import com.audiopile.core.store.TrackBlacklist;
 import java.io.File;
+import java.io.IOException;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.Lock;
 import java.util.function.Consumer;
 
 /**
@@ -126,20 +129,42 @@ public final class PlaylistImportJob {
      * Refreshes the name, Tracks and completeness of every stored playlist from its provider without
      * downloading Audio or writing playlist files. The CSV Store writes each changed playlist straight to its
      * files. Provider failures are counted in the report, while cancellation and Store failures abort the run
-     * (invalid CSV fails with DRIVE_STORE_INVALID). Callers hold the library configuration lock.
+     * (invalid CSV fails with DRIVE_STORE_INVALID).
+     *
+     * @param libraryLock taken only while the playlist files are read or written, so callers must not hold it
      */
-    public RemoteStoreRefresh.Report refreshRemote(ICancellation cancellation, ImportMetrics metrics)
-            throws Exception {
-        try {
-            TrackBlacklist blacklist = new TrackBlacklist(host.root().csvFiles().read(TrackBlacklist.FILE));
-            try (IPlaylistStore store = metrics.measure("store_open",
-                         () -> new CsvPlaylistStore(host.root().csvFiles()));
-                 YouTubeAudioDownloaderFactory downloaders = new YouTubeAudioDownloaderFactory(
-                         host.workDirectory(), metrics.runId(), options.audio(), cancellation, metrics)) {
-                return new RemoteStoreRefresh(store, importers(downloaders), blacklist, cancellation).run();
-            }
+    public RemoteStoreRefresh.Report refreshRemote(Lock libraryLock, ICancellation cancellation,
+            ImportMetrics metrics) throws Exception {
+        try (YouTubeAudioDownloaderFactory downloaders = new YouTubeAudioDownloaderFactory(
+                host.workDirectory(), metrics.runId(), options.audio(), cancellation, metrics)) {
+            return new RemoteStoreRefresh(() -> openSaved(libraryLock, cancellation, metrics),
+                    importers(downloaders), cancellation).run();
         } catch (InvalidStoreException invalid) {
             throw invalidStoreFailure();
+        }
+    }
+
+    /**
+     * Takes the library lock, waiting in short steps so cancellation ends the wait, and opens the files until closed.
+     * Cancellation is checked again once the lock is held, because the user may have changed the library meanwhile.
+     */
+    private RemoteStoreRefresh.ISaved openSaved(Lock libraryLock, ICancellation cancellation, ImportMetrics metrics)
+            throws Exception {
+        do cancellation.check(); while (!libraryLock.tryLock(250, TimeUnit.MILLISECONDS));
+        try {
+            cancellation.check();
+            TrackBlacklist blacklist = new TrackBlacklist(host.root().csvFiles().read(TrackBlacklist.FILE));
+            IPlaylistStore store = metrics.measure("store_open", () -> new CsvPlaylistStore(host.root().csvFiles()));
+            return new RemoteStoreRefresh.ISaved() {
+                @Override public IPlaylistStore store() { return store; }
+                @Override public TrackBlacklist blacklist() { return blacklist; }
+                @Override public void close() throws IOException {
+                    try { store.close(); } finally { libraryLock.unlock(); }
+                }
+            };
+        } catch (Exception | Error failure) {
+            libraryLock.unlock();
+            throw failure;
         }
     }
 

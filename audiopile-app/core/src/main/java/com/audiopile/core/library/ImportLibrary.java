@@ -49,7 +49,7 @@ public final class ImportLibrary implements IImportLibrary {
         this.playlistLock = playlistLock;
         this.metrics = metrics;
         blacklist = new TrackBlacklist(root.csvFiles().read(TrackBlacklist.FILE));
-        index = new PortableAudioIndex(root);
+        index = metrics.measureIo("audio_index_open", () -> new PortableAudioIndex(root));
     }
 
     @Override public boolean blacklisted(ProviderTrack track) {

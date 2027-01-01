@@ -36,6 +36,7 @@ public class MusicBrainzSourceTest {
     private final List<FakeConnection> opened = new ArrayList<>();
     private final List<Long> waits = new ArrayList<>();
     private long now;
+    private String retryAfter = "7";
     private final MusicBrainzSource source = new MusicBrainzSource(url -> {
         FakeConnection connection = new FakeConnection(url, answers.remove());
         opened.add(connection);
@@ -71,6 +72,16 @@ public class MusicBrainzSourceTest {
         assertStops(Reason.BUSY);
     }
 
+    @Test public void waitsDoNotGrowWhileTheServiceStaysBusy() throws Exception {
+        retryAfter = "1";
+        answers.addAll(java.util.Collections.nCopies(5, 503));
+        answers.add(SEARCH);
+
+        assertEquals(1, source.recordings("Water", List.of("Band")).size());
+
+        assertEquals(java.util.Collections.nCopies(5, 1_100L), waits);
+    }
+
     @Test public void aRefusalStopsAtOnceAndUnknownAlbumsReadAsEmpty() throws Exception {
         answers.add(403);
         assertStops(Reason.REFUSED);
@@ -93,7 +104,7 @@ public class MusicBrainzSourceTest {
     }
 
     /** Answers with a body, a status code or a connection failure. */
-    private static final class FakeConnection extends HttpURLConnection {
+    private final class FakeConnection extends HttpURLConnection {
         private final Object answer;
         private String agent;
 
@@ -109,7 +120,7 @@ public class MusicBrainzSourceTest {
         @Override public InputStream getInputStream() {
             return new ByteArrayInputStream(((String) answer).getBytes(StandardCharsets.UTF_8));
         }
-        @Override public String getHeaderField(String name) { return name.equals("Retry-After") ? "7" : null; }
+        @Override public String getHeaderField(String name) { return name.equals("Retry-After") ? retryAfter : null; }
         @Override public void setRequestProperty(String name, String value) { if (name.equals("User-Agent")) agent = value; }
         @Override public void connect() {}
         @Override public void disconnect() {}

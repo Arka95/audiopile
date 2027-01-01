@@ -76,7 +76,8 @@ final class PublishPlaylistsAction
      * Merges the Store rows with the run's committed journal (the journal wins, so Tracks downloaded
      * in this run are included), then publishes the downloaded but unpublished Tracks. The
      * playlist document is created, or an existing one adopted, only while the playlist has none; its
-     * location is saved before the Tracks are marked published.
+     * location is saved before the Tracks are marked published. A playlist that had one is not looked up
+     * again, so a local playlist deleted since then neither fails the sync nor comes back.
      * The sync time is stamped only when all downloads completed with no failed Track of this playlist.
      */
     private Outcome publish(ImportStages.PublicationRequest request) throws Exception {
@@ -91,10 +92,9 @@ final class PublishPlaylistsAction
         List<StoredTrack> pending = tracks.stream()
                 .filter(track -> StoredTrack.DOWNLOADED.equals(track.status()) && !track.published()).toList();
         int published = 0;
-        String existing = pending.isEmpty() ? "" : library.existingPlaylist(playlist);
         if (!pending.isEmpty() && playlist.documentUri().isBlank()) {
             StoredPlaylist source = playlist;
-            String document = existing;
+            String document = library.existingPlaylist(playlist);
             if (document.isBlank()) {
                 document = run.metrics.measure("playlist_publish", () -> library.publish(source, tracks));
             }

@@ -72,7 +72,7 @@ public final class AudioImportWorker extends Worker {
         ImportMetrics metrics = new ImportMetrics(getId().toString());
         try {
             setProgressAsync(data(READING).build());
-            setForegroundAsync(foreground()).get();
+            ImportWorkerSupport.show(this, foreground());
             PlaylistRepository repository = ((AudiopileApplication) context).getPlaylistRepository();
             AudioImportJob job = new AudioImportJob(
                     AndroidImportHost.create(context, preferences.getLibraryRoot(), repository),

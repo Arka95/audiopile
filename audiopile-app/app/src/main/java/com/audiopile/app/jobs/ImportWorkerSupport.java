@@ -23,10 +23,10 @@ import com.audiopile.core.interfaces.ICancellation;
 import java.io.File;
 import java.io.IOException;
 import java.util.UUID;
+import java.util.concurrent.ExecutionException;
 
 /**
- * Android pieces that {@link PlaylistImportWorker}, {@link MultiPlaylistImportWorker} and {@link AudioImportWorker} share: the foreground data-sync
- * notification, the cancellation check that maps WorkManager's stop signal to core, and the diagnostics report.
+ * Android pieces the download and fill-details jobs share: the foreground data-sync notification, the cancellation check that maps WorkManager's stop signal to core, and the diagnostics report.
  *
  * <p>Stateless; each method takes what it needs from the calling worker so the workers differ only in what they run.
  */
@@ -58,6 +58,19 @@ final class ImportWorkerSupport {
         return Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
                 ? new ForegroundInfo(notificationId, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
                 : new ForegroundInfo(notificationId, notification);
+    }
+
+    /**
+     * Shows the job's notification and waits until it is up. Android can refuse it while the app is in the background
+     * or after its daily limit; that is logged and the job runs on without one.
+     */
+    static void show(Worker worker, ForegroundInfo notification) throws InterruptedException {
+        try {
+            worker.setForegroundAsync(notification).get();
+        } catch (ExecutionException refused) {
+            android.util.Log.w("AudiopileJobs", "The notification is unavailable: "
+                    + refused.getCause().getClass().getSimpleName());
+        }
     }
 
     /**

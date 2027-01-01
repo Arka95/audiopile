@@ -143,7 +143,7 @@ public final class RecommendedSongWorker extends Worker {
             PlaylistRepository repository = ((AudiopileApplication) context).getPlaylistRepository();
             // Validate the captured document before downloading; never fall back to a same-name replacement.
             PlaylistDocument target = repository.loadPlaylist(playlistUri);
-            setForegroundAsync(foreground(providerTrack.title(), -1)).get();
+            ImportWorkerSupport.show(this, foreground(providerTrack.title(), -1));
             RecommendedTrackProgress progress = new RecommendedTrackProgress(percent -> {
                 if (isStopped()) return;
                 downloadPercent = percent;

@@ -31,7 +31,6 @@ import java.util.UUID;
 
 /** SAF access to the selected Audiopile root: Music, Playlists and data, without broad storage access. */
 public final class LibraryFiles {
-    public record AudioFile(String path, DocumentFile document) {}
     /** Staged files older than this belong to a job whose process died; no running job keeps one this long. */
     private static final long ABANDONED_MILLIS = java.util.concurrent.TimeUnit.DAYS.toMillis(1);
     private final ContentResolver resolver;
@@ -273,18 +272,11 @@ public final class LibraryFiles {
         return fallback;
     }
 
-    public List<AudioFile> audioFiles() throws IOException {
-        List<AudioFile> result = new ArrayList<>();
-        collect(directory("Music"), "", result);
+    /** Returns the path inside Music of every non-empty mp3, m4a or webm file, including those in sub-folders. */
+    public List<String> audioFiles() throws IOException {
+        List<String> result = new ArrayList<>();
+        collect(directory("Music").getUri(), "", result);
         return result;
-    }
-
-    public InputStream open(AudioFile file) throws IOException {
-        InputStream input = resolver.openInputStream(file.document().getUri());
-        if (input == null) {
-            throw new IOException("The audio provider returned no content.");
-        }
-        return input;
     }
 
     /** Open an attributed relative audio path within the granted Music tree.
@@ -543,17 +535,15 @@ public final class LibraryFiles {
         });
     }
 
-    private void collect(DocumentFile directory, String prefix, List<AudioFile> output) {
-        for (DocumentFile file : directory.listFiles()) {
-            String name = file.getName();
-            if (name == null || name.startsWith(".")) {
-                continue;
-            }
-            String path = prefix + name;
-            if (file.isDirectory()) {
-                collect(file, path + "/", output);
-            } else if (file.length() > 0 && name.toLowerCase(java.util.Locale.ROOT).matches(".*\\.(mp3|m4a|webm)$")) {
-                output.add(new AudioFile(path, file));
+    /** Adds a folder's audio paths with one provider request per folder, then visits its sub-folders; hidden names are skipped. */
+    private void collect(Uri folder, String prefix, List<String> output) throws IOException {
+        for (FolderListing.Item item : FolderListing.read(resolver, folder)) {
+            if (item.name().startsWith(".")) continue;
+            String path = prefix + item.name();
+            if (item.isFolder()) {
+                collect(item.uri(), path + "/", output);
+            } else if (item.size() > 0 && item.name().toLowerCase(Locale.ROOT).matches(".*\\.(mp3|m4a|webm)$")) {
+                output.add(path);
             }
         }
     }

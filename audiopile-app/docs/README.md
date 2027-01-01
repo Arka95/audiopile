@@ -10,7 +10,7 @@ build the app and import your first playlist.
 
 Paste a link using **Downloads > +**, or share it to Audiopile. Multiple
 distinct links in one share create separate jobs. Jobs wait for folder access
-and network connectivity; jobs run one at a time.
+and network connectivity; downloads run one at a time.
 
 A playlist link imports the whole playlist. An audio link downloads that one
 audio, or reuses it when it is already in the library, and adds it to
@@ -251,7 +251,8 @@ Remote refresh removes missing occurrences only when the provider supplies a
 verified complete snapshot. Partial responses keep previously known songs;
 unavailable sources remain unchanged. The result reports refreshed, incomplete
 and failed source counts. Local M3Us, audio files and existing download records
-are preserved. Refresh waits behind ongoing downloads.
+are preserved. Downloads can run while providers are being read. A refresh that
+starts during a download waits for it before reading or saving playlists.
 
 ### Touch feedback
 
@@ -291,8 +292,8 @@ before editing or deleting playlists.
 
 After an interrupted import, retry reuses an existing same-name local playlist
 and restores its catalog reference without changing its contents. An unreadable
-drive or unavailable previously linked playlist stops publication instead of
-creating a numbered duplicate.
+drive stops publication instead of creating a numbered duplicate. Sync still
+downloads new songs when the local playlist was deleted, and does not recreate it.
 
 Blacklisted songs are excluded across remote playlists, including songs
 rediscovered from edited CSVs or retried jobs. IDs identify recordings; entries

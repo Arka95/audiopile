@@ -16,6 +16,7 @@ import com.audiopile.core.store.CsvPlaylistStore;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.concurrent.locks.ReentrantLock;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -56,7 +57,7 @@ public class PlaylistImportJobTest {
         }
 
         RemoteStoreRefresh.Report report = job(host)
-                .refreshRemote(() -> {}, new ImportMetrics("test"));
+                .refreshRemote(new ReentrantLock(), () -> {}, new ImportMetrics("test"));
 
         assertEquals(new RemoteStoreRefresh.Report(0, 0, 1), report);
     }
@@ -67,7 +68,7 @@ public class PlaylistImportJobTest {
         host.root().csvFiles().write(CsvPlaylistStore.TRACK_FILE, "song_title,playlist_url\nTrack,\n");
 
         ImportFailure failure = assertThrows(ImportFailure.class, () -> job(host)
-                .refreshRemote(() -> {}, new ImportMetrics("test")));
+                .refreshRemote(new ReentrantLock(), () -> {}, new ImportMetrics("test")));
 
         assertEquals(ImportFailure.Code.DRIVE_STORE_INVALID, failure.code());
     }

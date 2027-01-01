@@ -5,7 +5,7 @@ import android.net.Uri;
 
 import androidx.annotation.NonNull;
 import androidx.work.Data;
-import androidx.work.Worker;
+import androidx.work.ListenableWorker;
 import androidx.work.WorkerParameters;
 
 import com.audiopile.app.AudiopileApplication;
@@ -16,68 +16,91 @@ import com.audiopile.core.PlaylistImportJob;
 import com.audiopile.core.importing.ImportFailure;
 import com.audiopile.core.importing.ImportMetrics;
 import com.audiopile.core.importing.RemoteStoreRefresh;
+import com.google.common.util.concurrent.ListenableFuture;
+import com.google.common.util.concurrent.ListenableFutureTask;
+
+import java.util.concurrent.TimeUnit;
 
 /**
  * Refreshes local folders or remote playlist metadata in WorkManager without downloading or publishing Audio.
  *
  * <p>The local branch re-reads the library index; the remote branch delegates to core's
- * {@link PlaylistImportJob#refreshRemote}. Both run under the library configuration lock and stop through
+ * {@link PlaylistImportJob#refreshRemote}. It runs on its own thread, because the other jobs share one and would
+ * wait for the slowest provider. The local branch holds the library configuration lock; the remote branch takes it only
+ * to read or save playlists, and stops if the user chooses another library meanwhile. Both stop through
  * {@link #isStopped()}; the result's {@code message} output is the text the Playlists screen shows.
  */
-public final class PlaylistRefreshWorker extends Worker {
+public final class PlaylistRefreshWorker extends ListenableWorker {
     public PlaylistRefreshWorker(@NonNull Context context, @NonNull WorkerParameters parameters) {
         super(context, parameters);
     }
 
-    @NonNull @Override public Result doWork() {
+    /** Starts the refresh on its own thread and returns its future result. */
+    @NonNull @Override public ListenableFuture<Result> startWork() {
+        ListenableFutureTask<Result> refresh = ListenableFutureTask.create(this::refresh);
+        new Thread(refresh, "playlist-refresh").start();
+        return refresh;
+    }
+
+    /** Runs the requested refresh if the library is still the one it was asked for; problems become a message. */
+    private Result refresh() {
         var app = (AudiopileApplication) getApplicationContext();
-        var lock = app.getLibraryConfigurationLock();
         ImportMetrics metrics = new ImportMetrics(getId().toString(),
                 event -> android.util.Log.d("AudiopileMetrics", event.toString()));
         try {
-            lock.lockInterruptibly();
-            try {
-                var preferences = new LibraryPreferences(app);
-                Uri root = preferences.getLibraryRoot();
-                if (root == null || !root.toString().equals(getInputData().getString("root"))) {
-                    return failure(R.string.refresh_library_changed);
-                }
-                checkCancelled();
-                return metrics.measure("playlist_refresh", () -> {
-                    if (getInputData().getBoolean("remote", false)) {
-                        return refreshRemote(app, preferences, root, metrics);
-                    }
-                    app.getPlaylistRepository().loadPlaylistSummaries();
-                    app.getPlaylistRepository().loadLibraryTracks();
-                    long generation = app.getPlaylistRepository().getLibraryIndexGeneration();
-                    androidx.core.content.ContextCompat.getMainExecutor(app).execute(
-                            () -> app.getTrackCoverArt().updateLibraryGeneration(generation));
-                    checkCancelled();
-                    return success(app.getString(R.string.local_playlists_refreshed));
-                });
-            } finally {
-                lock.unlock();
-            }
+            return metrics.measure("playlist_refresh", () -> getInputData().getBoolean("remote", false)
+                    ? refreshRemote(app, metrics) : refreshLocal(app));
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-            return failure(R.string.refresh_cancelled);
+            return failure(requestedRoot(app) == null
+                    ? R.string.refresh_library_changed : R.string.refresh_cancelled);
         } catch (Exception failure) {
             android.util.Log.w("AudiopileRefresh", "Refresh failed: " + failure.getClass().getSimpleName());
             return failure(R.string.playlist_refresh_failed);
         }
     }
 
+    /** Re-reads local playlists and the music index while holding the library lock; waiting for it can be cancelled. */
+    private Result refreshLocal(AudiopileApplication app) throws Exception {
+        var lock = app.getLibraryConfigurationLock();
+        do checkCancelled(); while (!lock.tryLock(250, TimeUnit.MILLISECONDS));
+        try {
+            if (requestedRoot(app) == null) return failure(R.string.refresh_library_changed);
+            app.getPlaylistRepository().loadPlaylistSummaries();
+            app.getPlaylistRepository().loadLibraryTracks();
+            long generation = app.getPlaylistRepository().getLibraryIndexGeneration();
+            androidx.core.content.ContextCompat.getMainExecutor(app).execute(
+                    () -> app.getTrackCoverArt().updateLibraryGeneration(generation));
+            checkCancelled();
+            return success(app.getString(R.string.local_playlists_refreshed));
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /** Returns the selected library, or null when it is no longer the one this refresh was asked for. */
+    private Uri requestedRoot(AudiopileApplication app) {
+        Uri root = new LibraryPreferences(app).getLibraryRoot();
+        return root != null && root.toString().equals(getInputData().getString("root")) ? root : null;
+    }
+
     /**
      * Refreshes provider snapshots of every stored playlist through core, without downloading Audio or publishing
      * playlist files. Provider failures are counted in the message; an invalid drive Store fails with its own text.
      */
-    private Result refreshRemote(AudiopileApplication app, LibraryPreferences preferences, Uri root,
-            ImportMetrics metrics) throws Exception {
+    private Result refreshRemote(AudiopileApplication app, ImportMetrics metrics) throws Exception {
+        Uri root = requestedRoot(app);
+        if (root == null) return failure(R.string.refresh_library_changed);
+        var preferences = new LibraryPreferences(app);
         PlaylistImportJob.Host host = AndroidImportHost.create(app, root, app.getPlaylistRepository());
         PlaylistImportJob job = new PlaylistImportJob(host, new PlaylistImportJob.Options(
                 preferences.getAudioSettings(), preferences.getMaxParallelDownloads(), false));
         try {
-            RemoteStoreRefresh.Report report = job.refreshRemote(this::checkCancelled, metrics);
+            RemoteStoreRefresh.Report report = job.refreshRemote(
+                    app.getLibraryConfigurationLock(), () -> {
+                        checkCancelled();
+                        if (requestedRoot(app) == null) throw new InterruptedException();
+                    }, metrics);
             return success(app.getString(R.string.remote_playlists_refreshed,
                     report.refreshed(), report.incomplete(), report.failed()));
         } catch (ImportFailure failure) {

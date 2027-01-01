@@ -32,7 +32,6 @@ import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ExecutionException;
 
 /**
  * Fills the missing cover, genre, album and album artist of one audio or of a local playlist through core's
@@ -155,14 +154,12 @@ public final class FillDetailsWorker extends Worker {
         show(total == 1 ? title : getApplicationContext().getString(R.string.fill_details_progress, done + 1, total, title));
     }
 
-    /** Puts the text in the job's notification. Without one, which Android can refuse in the background, the job still runs. */
+    /** Puts the text in the job's notification; the job also runs without one. */
     private void show(String text) {
         ForegroundInfo notification = ImportWorkerSupport.foreground(
                 getApplicationContext(), getId(), R.string.fill_details_running, text);
         try {
-            setForegroundAsync(notification).get();
-        } catch (ExecutionException refused) {
-            android.util.Log.w("AudiopileDetails", "The notification is unavailable.");
+            ImportWorkerSupport.show(this, notification);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
         }

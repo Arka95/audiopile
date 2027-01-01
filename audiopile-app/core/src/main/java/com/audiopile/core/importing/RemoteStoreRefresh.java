@@ -14,6 +14,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -22,22 +23,35 @@ import java.util.Set;
  * Audio or touching local files. Each playlist is reconciled separately: provider failures are
  * counted and leave that playlist unchanged, successful snapshots replace the Store rows (keeping
  * downloaded Audio references), and the CSV Store writes each change through, with rollback on failure.
+ *
+ * <p>The saved playlists are open only while they are listed and while one playlist is replaced, so other jobs can use
+ * them while a provider is read.
  */
 public final class RemoteStoreRefresh {
     /** Result counts: playlists refreshed, refreshed ones whose provider snapshot was incomplete, and playlists that failed to load. */
     public record Report(int refreshed, int incomplete, int failed) {}
 
-    private final IPlaylistStore store;
+    /** The saved playlists and blacklist for one short step; closing lets other jobs use them again. */
+    public interface ISaved extends AutoCloseable {
+        /** The open Store. */
+        IPlaylistStore store();
+        /** The blacklist as it is now; it filters Tracks. */
+        TrackBlacklist blacklist();
+        @Override void close() throws IOException;
+    }
+
+    /** Opens the saved playlists as they are now, waiting while another job uses them. */
+    @FunctionalInterface
+    public interface IOpener { ISaved open() throws Exception; }
+
+    private final IOpener saved;
     private final IPlaylistImporter importer;
-    private final TrackBlacklist blacklist;
     private final ICancellation cancellation;
 
-    /** Creates a refresher over the Store; the blacklist filters Tracks. */
-    public RemoteStoreRefresh(IPlaylistStore store, IPlaylistImporter importer, TrackBlacklist blacklist,
-                                ICancellation cancellation) {
-        this.store = store;
+    /** Keeps the services; nothing is opened until {@link #run}. */
+    public RemoteStoreRefresh(IOpener saved, IPlaylistImporter importer, ICancellation cancellation) {
+        this.saved = saved;
         this.importer = importer;
-        this.blacklist = blacklist;
         this.cancellation = cancellation;
     }
 
@@ -45,17 +59,24 @@ public final class RemoteStoreRefresh {
      * Visits each stored playlist once: fetches it from the provider, verifies the response is for
      * the same playlist, then replaces the Store rows. A provider error or mismatched response only
      * counts as failed and leaves that playlist untouched, while cancellation and Store
-     * failures stop the whole run. Returns the refreshed, incomplete and failed counts.
+     * failures stop the whole run. A playlist deleted while it was read is left out of the counts.
+     * Returns the refreshed, incomplete and failed counts.
      */
     public Report run() throws Exception {
         int refreshed = 0;
         int incomplete = 0;
         int failed = 0;
-        for (StoredPlaylist playlist : store.playlists()) {
+        Map<String, List<String>> playlists = new LinkedHashMap<>();
+        try (ISaved open = saved.open()) {
+            for (StoredPlaylist playlist : open.store().playlists()) {
+                playlists.put(playlist.url(), identities(open.store().tracks(playlist.url())));
+            }
+        }
+        for (Map.Entry<String, List<String>> playlist : playlists.entrySet()) {
             cancellation.check();
             ProviderPlaylist remote;
             try {
-                PlaylistLink source = importer.canonical(new PlaylistLink(playlist.url()));
+                PlaylistLink source = importer.canonical(new PlaylistLink(playlist.getKey()));
                 remote = importer.importPlaylist(source, cancellation);
                 if (remote == null || !source.equals(remote.source())) {
                     throw new IllegalArgumentException("The provider returned a different playlist.");
@@ -68,7 +89,7 @@ public final class RemoteStoreRefresh {
                 continue;
             }
             cancellation.check();
-            replace(playlist, remote);
+            if (!replace(playlist.getKey(), playlist.getValue(), remote)) continue;
             refreshed++;
             if (!remote.countVerified()) incomplete++;
         }
@@ -77,15 +98,32 @@ public final class RemoteStoreRefresh {
 
     /**
      * Replaces one playlist and its Tracks with the reconciled provider snapshot in a single Store call, which
-     * restores the previous rows itself if a write fails.
+     * restores the previous rows itself if a write fails. When another job changed the Tracks since they were listed,
+     * that change is newer than the snapshot and is kept. Returns false when the playlist was deleted meanwhile.
      */
-    private void replace(StoredPlaylist original, ProviderPlaylist remote) throws IOException {
-        List<StoredTrack> previous = store.tracks(original.url());
-        List<StoredTrack> updated = reconcile(original.url(), previous, remote);
+    private boolean replace(String url, List<String> listed, ProviderPlaylist remote) throws Exception {
+        try (ISaved open = saved.open()) {
+            StoredPlaylist original = open.store().playlist(url);
+            if (original == null) return false;
+            List<StoredTrack> previous = open.store().tracks(url);
+            if (identities(previous).equals(listed)) replace(open, original, previous, remote);
+            return true;
+        }
+    }
+
+    /** Writes the reconciled Tracks with the provider's name and counts, keeping the local playlist and sync time. */
+    private void replace(ISaved open, StoredPlaylist original, List<StoredTrack> previous, ProviderPlaylist remote)
+            throws IOException {
+        List<StoredTrack> updated = reconcile(original.url(), previous, remote, open.blacklist());
         StoredPlaylist playlist = new StoredPlaylist(original.url(), remote.name(), original.documentUri(),
                 remote.countVerified(), remote.expectedCount(), System.currentTimeMillis(),
                 original.type(), original.lastSyncedAt());
-        store.replacePlaylist(playlist, updated);
+        open.store().replacePlaylist(playlist, updated);
+    }
+
+    /** Lists which Tracks a playlist holds, in order. */
+    private static List<String> identities(List<StoredTrack> tracks) {
+        return tracks.stream().map(track -> track.track().identity()).toList();
     }
 
     /**
@@ -95,7 +133,8 @@ public final class RemoteStoreRefresh {
      * blacklisted ones are skipped. When the snapshot is not verified complete, stored rows missing
      * from it are kept after the provider's Tracks, so a partial read never deletes Tracks.
      */
-    private List<StoredTrack> reconcile(String url, List<StoredTrack> previous, ProviderPlaylist remote) {
+    private static List<StoredTrack> reconcile(String url, List<StoredTrack> previous, ProviderPlaylist remote,
+            TrackBlacklist blacklist) {
         Map<String, ArrayDeque<StoredTrack>> occurrences = new HashMap<>();
         for (StoredTrack stored : previous) {
             occurrences.computeIfAbsent(stored.track().identity(), ignored -> new ArrayDeque<>()).add(stored);

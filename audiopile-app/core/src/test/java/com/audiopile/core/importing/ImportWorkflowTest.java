@@ -357,6 +357,21 @@ public class ImportWorkflowTest {
         }
     }
 
+    @Test public void syncSucceedsAndLeavesADeletedLocalPlaylistDeleted() throws Exception {
+        try (IPlaylistStore store = new CsvPlaylistStore(new MemoryFiles())) {
+            store.putPlaylist(new StoredPlaylist(URL, "Playlist", "content://deleted", true, 1, 0));
+            FakeLibrary library = new FakeLibrary();
+            library.failLookup = true;
+
+            workflow(store, library, new FakeDownloader(), List.of(FIRST), () -> {}).run(URL, false);
+
+            assertEquals(0, library.publications);
+            assertEquals("content://deleted", store.playlist(URL).documentUri());
+            assertEquals(StoredTrack.DOWNLOADED, store.tracks(URL).get(0).status());
+            assertTrue(store.playlist(URL).lastSyncedAt() > 0);
+        }
+    }
+
     @Test public void unavailablePlaylistLookupDoesNotCreateAnotherFile() throws Exception {
         try (IPlaylistStore store = new CsvPlaylistStore(new MemoryFiles())) {
             FakeLibrary library = new FakeLibrary();
