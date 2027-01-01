@@ -48,7 +48,7 @@ public final class MiniPlayer {
         var metadata = player.getMediaMetadata();
         if (!android.text.TextUtils.equals(view.title.getText(), metadata.title)) view.title.setText(metadata.title);
         view.artist.setText(player.getPlayerError() == null ? metadata.artist
-                : view.getRoot().getContext().getString(R.string.playback_file_error));
+                : view.getRoot().getContext().getString(PlaybackConnection.errorMessage(player)));
         coverArt.load(view.coverArt, PlayingTrackRows.libraryPath(view.getRoot().getContext(), player));
         PlayerViews.playButton(view.playPause, player);
         view.next.setEnabled(player.hasNextMediaItem());

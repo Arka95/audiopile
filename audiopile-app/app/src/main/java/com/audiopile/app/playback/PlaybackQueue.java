@@ -7,13 +7,23 @@ import java.util.List;
 
 /** Snapshots visible track order and the selected occurrence independently of Android playback. */
 public record PlaybackQueue(List<Track> tracks, int selectedIndex) {
-    public record Track(String path, String title, String artist) {}
+    /** One queued song: a library path, or the watch URL of an online song (then the path is empty). */
+    public record Track(String path, String title, String artist, String onlineUrl) {
+        public Track(String path, String title, String artist) { this(path, title, artist, ""); }
+
+        public boolean isOnline() { return !onlineUrl.isEmpty(); }
+    }
 
     public PlaybackQueue {
         tracks = List.copyOf(tracks);
         if (selectedIndex < 0 || selectedIndex >= tracks.size()) {
             throw new IllegalArgumentException("The selected song must belong to the queue.");
         }
+    }
+
+    /** Creates a queue with one online song, which plays from its source without being saved. */
+    public static PlaybackQueue online(String url, String title, String artist) {
+        return new PlaybackQueue(List.of(new Track("", title, artist, url)), 0);
     }
 
     /** Capture the displayed library results without discarding the user's filtered order.

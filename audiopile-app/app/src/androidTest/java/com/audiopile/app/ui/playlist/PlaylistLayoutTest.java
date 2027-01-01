@@ -11,7 +11,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 
 import com.audiopile.app.R;
-import com.audiopile.app.databinding.ActivityMainBinding;
+import com.audiopile.app.databinding.ActivityDownloadsBinding;
 import com.audiopile.app.databinding.ActivityPlaylistBinding;
 import com.audiopile.app.databinding.ItemPlaylistCoverArtBinding;
 import com.audiopile.app.databinding.ItemTrackBinding;
@@ -57,7 +57,7 @@ public class PlaylistLayoutTest {
         instrumentation.runOnMainSync(() -> {
             var context = new ContextThemeWrapper(instrumentation.getTargetContext(), R.style.Theme_Audiopile);
             var binding = ActivityPlaylistBinding.inflate(LayoutInflater.from(context));
-            var downloadsButton = ActivityMainBinding.inflate(LayoutInflater.from(context)).addDownloadButton;
+            var downloadsButton = ActivityDownloadsBinding.inflate(LayoutInflater.from(context)).addDownloadButton;
             binding.playlistName.setText("A very long playlist title that must stay on a single line "
                     + "without pushing the artwork or action buttons out of the header");
             binding.trackCount.setText("100 songs");
@@ -146,7 +146,7 @@ public class PlaylistLayoutTest {
             var context = new ContextThemeWrapper(instrumentation.getTargetContext(), R.style.Theme_Audiopile);
             int[][] samples = {
                     {R.layout.activity_main, R.id.new_playlist_button},
-                    {R.layout.activity_main, R.id.add_download_button},
+                    {R.layout.activity_downloads, R.id.add_download_button},
                     {R.layout.activity_main, R.id.sort_button},
                     {R.layout.item_track, R.id.card},
                     {R.layout.item_playlist, R.id.card},

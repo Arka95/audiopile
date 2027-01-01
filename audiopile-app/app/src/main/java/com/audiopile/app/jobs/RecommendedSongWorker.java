@@ -61,6 +61,10 @@ public final class RecommendedSongWorker extends Worker {
     private static final String TARGET_TAG = "target:";
     private static final String ROOT_TAG = "root:";
     private static final String ORIGIN_TAG = "origin:";
+    private static final String TITLE_TAG = "title:";
+    private static final String ARTIST_TAG = "artist:";
+    private static final String SECONDS_TAG = "seconds:";
+    private static final String PLAYLIST_URI_TAG = "playlist-uri:";
     private volatile IAudioDownloaderFactory downloader;
     private volatile int downloadPercent = -1;
 
@@ -76,24 +80,50 @@ public final class RecommendedSongWorker extends Worker {
     /** Use the chosen document as destination and retain source attribution solely for screen progress/results. */
     public static void enqueue(Context context, OnlineTrack track, PlaylistDocument playlist,
                                String libraryRoot, String originName) {
+        enqueue(context, track, playlist.getName(), playlist.getDocumentUri(), libraryRoot, originName,
+                java.util.UUID.randomUUID().toString(), System.currentTimeMillis());
+    }
+
+    /** Whether a failed job can be attempted again; jobs queued by older versions lack the playlist to retry with. */
+    static boolean canRetry(WorkInfo job) {
+        return job.getState() == WorkInfo.State.FAILED && !tag(job, PLAYLIST_URI_TAG).isEmpty();
+    }
+
+    /** Queues a failed job again under its visible identity, rebuilding the request from its tags because
+     * WorkManager does not give back the input of a job.
+     */
+    static void retry(Context context, WorkInfo job, String identity, long created) {
+        OnlineTrack track = new OnlineTrack(trackUrl(job), title(job), tag(job, ARTIST_TAG),
+                Long.parseLong(tag(job, SECONDS_TAG)));
+        enqueue(context, track, playlist(job), tag(job, PLAYLIST_URI_TAG), libraryRoot(job), origin(job),
+                identity, created);
+    }
+
+    /** Builds and queues the request. What the Downloads screen shows or retries is repeated in the tags. */
+    private static void enqueue(Context context, OnlineTrack track, String playlistName, String playlistUri,
+                                String libraryRoot, String originName, String identity, long created) {
         Data input = new Data.Builder().putString(KEY_URL, track.url()).putString(KEY_TITLE, track.title())
                 .putString("artist", track.artist()).putLong("duration", track.durationSeconds())
-                .putString(KEY_PLAYLIST, playlist.getName()).putString(KEY_PLAYLIST_URI, playlist.getDocumentUri())
+                .putString(KEY_PLAYLIST, playlistName).putString(KEY_PLAYLIST_URI, playlistUri)
                 .putString(KEY_ROOT, libraryRoot).build();
         OneTimeWorkRequest request = new OneTimeWorkRequest.Builder(RecommendedSongWorker.class)
                 .setInputData(input).addTag(TAG).addTag(TRACK_TAG + track.url())
-                .addTag(TARGET_TAG + playlist.getName()).addTag(ROOT_TAG + libraryRoot)
-                .addTag(ORIGIN_TAG + originName)
+                .addTag(TARGET_TAG + playlistName).addTag(ROOT_TAG + libraryRoot)
+                .addTag(ORIGIN_TAG + originName).addTag(TITLE_TAG + track.title())
+                .addTag(ARTIST_TAG + track.artist()).addTag(SECONDS_TAG + track.durationSeconds())
+                .addTag(PLAYLIST_URI_TAG + playlistUri).addTag(ImportJobs.JOB_TAG + identity)
+                .addTag(ImportJobs.CREATED_TAG + created)
                 .setConstraints(new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .setBackoffCriteria(androidx.work.BackoffPolicy.LINEAR, 10, TimeUnit.SECONDS).build();
         WorkManager.getInstance(context).enqueueUniqueWork(
                 "audiopile-recommended:" + StableIds.hash(libraryRoot + "\n"
-                        + playlist.getName() + "\n" + track.url()),
+                        + playlistName + "\n" + track.url()),
                 ExistingWorkPolicy.KEEP, request);
     }
 
     /** Read the track URL / target playlist a job was queued with, from its tags (available in every state). */
     public static String trackUrl(WorkInfo job) { return tag(job, TRACK_TAG); }
+    public static String title(WorkInfo job) { return tag(job, TITLE_TAG); }
     public static String playlist(WorkInfo job) { return tag(job, TARGET_TAG); }
     public static String libraryRoot(WorkInfo job) { return tag(job, ROOT_TAG); }
     public static String origin(WorkInfo job) {
@@ -235,6 +265,9 @@ public final class RecommendedSongWorker extends Worker {
                 .setSmallIcon(R.drawable.ic_sync).setContentTitle(context.getString(R.string.recommendation_downloading))
                 .setContentText(title).setProgress(100, Math.max(0, percent), percent < 0)
                 .setOnlyAlertOnce(true).setOngoing(true)
+                .setContentIntent(android.app.PendingIntent.getActivity(context, 0,
+                        com.audiopile.app.ui.home.DownloadsActivity.createIntent(context, null),
+                        android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE))
                 .addAction(0, context.getString(R.string.cancel),
                         WorkManager.getInstance(context).createCancelPendingIntent(getId()))
                 .build();

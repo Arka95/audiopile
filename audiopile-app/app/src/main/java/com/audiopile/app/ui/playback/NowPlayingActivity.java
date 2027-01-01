@@ -25,6 +25,8 @@ import com.audiopile.app.ui.common.AudioFileActions;
 import com.audiopile.app.ui.common.AddToPlaylistViewModel;
 import com.audiopile.app.ui.common.AddToPlaylistSheet;
 import com.audiopile.app.data.storage.LibraryPreferences;
+import com.audiopile.app.jobs.ImportJobs;
+import com.audiopile.app.ui.home.DownloadsActivity;
 import androidx.lifecycle.ViewModelProvider;
 import com.audiopile.app.ui.common.UiPrompts;
 import com.google.android.material.snackbar.Snackbar;
@@ -35,6 +37,8 @@ public final class NowPlayingActivity extends AppCompatActivity {
     private LocalCoverArtLoader coverArt;
     private Player player;
     private boolean seeking;
+    /** The online song whose download was requested from this screen, so that it is queued once. */
+    private String requestedDownload = "";
     private PlaybackQueueDialog queue;
     private PopupMenu audioOptions;
     private LibraryTracksViewModel files;
@@ -115,6 +119,10 @@ public final class NowPlayingActivity extends AppCompatActivity {
             }
         });
         view.share.setOnClickListener(ignored -> {
+            if (!onlineUrl().isEmpty()) {
+                downloadOnlineSong();
+                return;
+            }
             if (currentLibraryTrack()) {
                 var track = player.getCurrentMediaItem();
                 files.performFileAction(PlaybackConnection.path(track), LocalAudioMenu.Action.SHARE,
@@ -200,6 +208,7 @@ public final class NowPlayingActivity extends AppCompatActivity {
             favourites.check(null, null);
         }
         renderFavourite();
+        renderOnlineSong();
         view.seek.setEnabled(available && player.isCurrentMediaItemSeekable() && PlaybackConnection.duration(player) > 0);
         PlayerViews.playButton(view.playPause, player);
         if (!available) {
@@ -221,7 +230,7 @@ public final class NowPlayingActivity extends AppCompatActivity {
         boolean failed = player.getPlayerError() != null;
         boolean buffering = player.getPlaybackState() == Player.STATE_BUFFERING;
         view.status.setVisibility(failed ? View.VISIBLE : View.GONE);
-        if (failed) view.status.setText(R.string.playback_file_error);
+        if (failed) view.status.setText(PlaybackConnection.errorMessage(player));
         view.buffering.setVisibility(buffering && !failed ? View.VISIBLE : View.GONE);
         view.shuffle.setSelected(player.getShuffleModeEnabled());
         view.shuffle.setContentDescription(getString(player.getShuffleModeEnabled()
@@ -237,6 +246,40 @@ public final class NowPlayingActivity extends AppCompatActivity {
                     : (int) Math.min(1000, player.getCurrentPosition() * 1000 / duration));
             showTime(player.getCurrentPosition());
         }
+    }
+
+    /** Returns the link of the playing song when it is streamed, or "" for a library song. */
+    private String onlineUrl() {
+        return player == null ? "" : PlaybackConnection.onlineUrl(player.getCurrentMediaItem());
+    }
+
+    /** A streamed song has no file, so the file actions are hidden and Share becomes Download. */
+    private void renderOnlineSong() {
+        String url = onlineUrl();
+        boolean online = !url.isEmpty();
+        view.favourite.setVisibility(online ? View.INVISIBLE : View.VISIBLE);
+        ((View) view.options.getParent()).setVisibility(online ? View.GONE : View.VISIBLE);
+        view.toolbar.getMenu().findItem(R.string.open_external_player).setVisible(!online);
+        view.share.setImageResource(online ? R.drawable.ic_download : R.drawable.ic_share);
+        int label = online ? R.string.download : R.string.share_audio;
+        view.share.setContentDescription(getString(label));
+        view.shareLabel.setText(label);
+        if (online) view.share.setEnabled(!url.equals(requestedDownload));
+    }
+
+    /** Queues the streamed song like a download from Search, which also adds it to Favourites. */
+    private void downloadOnlineSong() {
+        if (new LibraryPreferences(this).getLibraryRoot() == null) {
+            Snackbar.make(view.getRoot(), R.string.library_not_configured, Snackbar.LENGTH_LONG).show();
+            return;
+        }
+        requestedDownload = onlineUrl();
+        ImportJobs.enqueue(this, ((AudiopileApplication) getApplication()).getPlaylistImporters()
+                .sharedLinks(java.util.List.of(requestedDownload)));
+        renderOnlineSong();
+        Snackbar.make(view.getRoot(), getResources().getQuantityString(R.plurals.downloads_queued, 1, 1),
+                Snackbar.LENGTH_LONG).setAction(R.string.downloads_tab, clicked ->
+                startActivity(DownloadsActivity.createIntent(this, null))).show();
     }
 
     private void showTime(long position) {

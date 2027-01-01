@@ -131,7 +131,7 @@ public final class OnlineRecommender {
         if ((NARRATIVE_UPLOAD.matcher(fold(name)).find()
                 || NARRATIVE_CHANNEL.matcher(fold(raw.artist())).find())
                 && !musicPresentation) return null;
-        String artist = raw.artist().replaceAll("(?i)\\s*-\\s*topic$|vevo$|\\s+official$", "").strip();
+        String artist = channelArtist(raw.artist());
         String title = name;
         int dash = name.indexOf(" - ");
         if (dash > 0) {
@@ -143,6 +143,24 @@ public final class OnlineRecommender {
         return new OnlineTrack(raw.url(), title, artist, raw.durationSeconds(),
                 musicPresentation && (NARRATIVE_CHANNEL.matcher(fold(artist)).find()
                         || NARRATIVE_UPLOAD.matcher(fold(title)).find()));
+    }
+
+    /** Presents an upload as a song: removes "(Official Video)"-style decoration, the channel's "- Topic"/"VEVO"
+     * ending and a leading "Artist - " that repeats the channel name. Unlike normalize it rejects nothing.
+     */
+    public static OnlineTrack asSong(OnlineTrack raw) {
+        String artist = channelArtist(raw.artist());
+        String title = cleanTitle(raw.title());
+        String prefix = artist + " - ";
+        if (!artist.isEmpty() && title.regionMatches(true, 0, prefix, 0, prefix.length())) {
+            title = title.substring(prefix.length()).strip();
+        }
+        return new OnlineTrack(raw.url(), title.isBlank() ? raw.title() : title, artist, raw.durationSeconds(),
+                raw.musicPresentation());
+    }
+
+    private static String channelArtist(String channel) {
+        return channel.replaceAll("(?i)\\s*-\\s*topic$|vevo$|\\s+official$", "").strip();
     }
 
     public static Set<String> artists(String value) {

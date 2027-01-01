@@ -131,11 +131,16 @@ public final class NewPipeClient implements YouTubeAudioDownloader.IExtractor {
      * Search results carry canonical watch URLs and source attribution rather than media/CDN URLs.
      */
     @Override public List<AudioCandidate> search(String query, ICancellation stop) throws Exception {
+        return search(query, 5, stop);
+    }
+
+    /** Runs the same search and returns at most {@code limit} results from YouTube's first page, in its order. */
+    public List<AudioCandidate> search(String query, int limit, ICancellation stop) throws Exception {
         stop.check();
         initialize();
         var handler = ServiceList.YouTube.getSearchQHFactory().fromQuery(query, List.of("videos"), "");
         SearchInfo info = SearchInfo.getInfo(ServiceList.YouTube, handler);
-        return videoCandidates(info.getRelatedItems(), 5, stop);
+        return videoCandidates(info.getRelatedItems(), limit, stop);
     }
 
     /**

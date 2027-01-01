@@ -10,9 +10,13 @@ import androidx.annotation.Nullable;
 import androidx.annotation.OptIn;
 import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.C;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.Player;
 import androidx.media3.common.audio.AudioProcessor;
 import androidx.media3.common.util.UnstableApi;
+import androidx.media3.datasource.DataSource;
 import androidx.media3.datasource.DefaultDataSource;
+import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.datasource.ResolvingDataSource;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
@@ -28,11 +32,12 @@ import com.audiopile.app.audio.eq.EqualizerAudioProcessor;
 import com.audiopile.app.audio.eq.EqualizerController;
 import com.audiopile.app.data.storage.LibraryPreferences;
 import com.audiopile.app.data.storage.StorageException;
+import com.audiopile.app.importing.providers.youtube.YouTubeRelatedTracks;
 import com.audiopile.app.ui.playback.NowPlayingActivity;
 
 import java.io.IOException;
 
-/** Owns local audio, audio focus and the media session behind background/system controls. */
+/** Owns library and online audio, audio focus and the media session behind background/system controls. */
 @OptIn(markerClass = UnstableApi.class)
 public final class PlaybackService extends MediaSessionService {
     private MediaSession session;
@@ -43,7 +48,7 @@ public final class PlaybackService extends MediaSessionService {
     @Override public void onCreate() {
         super.onCreate();
         var application = (AudiopileApplication) getApplication();
-        var sources = new ResolvingDataSource.Factory(new DefaultDataSource.Factory(this), data -> {
+        var files = new ResolvingDataSource.Factory(new DefaultDataSource.Factory(this), data -> {
             Uri uri = data.uri;
             if (!"audiopile".equals(uri.getScheme())) {
                 throw new IOException("Only Audiopile library audio is supported.");
@@ -60,12 +65,23 @@ public final class PlaybackService extends MediaSessionService {
                 throw new IOException("The local audio file is unavailable.", unavailable);
             }
         });
+        var network = new DefaultHttpDataSource.Factory().setUserAgent("Mozilla/5.0 (Android)");
+        var links = new StreamLinks(new YouTubeRelatedTracks()::previewStream);
+        DataSource.Factory sources = () -> new SongDataSource(
+                files.createDataSource(), network.createDataSource(), links);
         ExoPlayer player = new ExoPlayer.Builder(this, equalizedRenderers(application.getEqualizer()))
                 .setMediaSourceFactory(new DefaultMediaSourceFactory(sources))
                 .setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
                         .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
                 .setHandleAudioBecomingNoisy(true).build();
         player.setWakeMode(C.WAKE_MODE_LOCAL);
+        player.addListener(new Player.Listener() {
+            /** Keep Wi-Fi awake with the screen off only while the current song is read from the network. */
+            @Override public void onMediaItemTransition(@Nullable MediaItem item, int reason) {
+                player.setWakeMode(PlaybackConnection.onlineUrl(item).isEmpty()
+                        ? C.WAKE_MODE_LOCAL : C.WAKE_MODE_NETWORK);
+            }
+        });
         PendingIntent openPlayer = PendingIntent.getActivity(this, 0,
                 new Intent(this, NowPlayingActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);

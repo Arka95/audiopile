@@ -24,6 +24,16 @@ public class OnlineRecommenderTest {
         return new LibraryTrack(path, artist + " - " + title, path, title, artist, 1, 1);
     }
 
+    @Test public void searchResultsLoseUploadDecorationButAreNeverRejected() {
+        OnlineTrack official = OnlineRecommender.asSong(
+                upload("AAAAAAAAAAA", "Coldplay - Yellow (Official Video)", "ColdplayVEVO"));
+        assertEquals("Yellow", official.title());
+        assertEquals("Coldplay", official.artist());
+        OnlineTrack lyrics = OnlineRecommender.asSong(upload("BBBBBBBBBBB", "Coldplay - Yellow", "Lyrics Channel"));
+        assertEquals("Coldplay - Yellow", lyrics.title());
+        assertEquals("Lyrics Channel", lyrics.artist());
+    }
+
     @Test public void excludesLibraryTracksByVideoIdAndByTitleArtist() {
         Map<String, List<OnlineTrack>> related = Map.of("seed", List.of(
                 upload("AAAAAAAAAAA", "Owned By Id", "Someone"),

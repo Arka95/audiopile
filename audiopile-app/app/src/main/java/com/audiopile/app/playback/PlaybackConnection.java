@@ -18,15 +18,21 @@ import androidx.media3.session.SessionToken;
 import com.audiopile.app.R;
 import com.audiopile.app.data.storage.LibraryPreferences;
 import com.audiopile.app.ui.common.Event;
+import com.audiopile.core.importing.providers.youtube.YouTubeLinks;
 import com.google.common.util.concurrent.ListenableFuture;
 
 import java.util.ArrayList;
 import java.util.UUID;
 
-/** Shares one app-scoped controller; the service, rather than any screen, owns playback. */
+/**
+ * Shares one app-scoped controller; the service, rather than any screen, owns playback. It also defines how a queued
+ * song is addressed: "audiopile://local/..." for a library file and "audiopile://youtube/ID" for an online song.
+ */
 public final class PlaybackConnection {
     public static final String EXTRA_PATH = "playback_path";
     private static final String EXTRA_ROOT = "playback_root";
+    private static final String EXTRA_ONLINE_URL = "playback_online_url";
+    private static final String ONLINE_AUTHORITY = "youtube";
     private final Context context;
     private final MutableLiveData<MediaController> controller = new MutableLiveData<>();
     private final MutableLiveData<Event<String>> messages = new MutableLiveData<>();
@@ -121,7 +127,7 @@ public final class PlaybackConnection {
 
     private void start(MediaController player, PlaybackQueue queue) {
         Uri root = new LibraryPreferences(context).getLibraryRoot();
-        if (root == null) {
+        if (root == null && !queue.tracks().stream().allMatch(PlaybackQueue.Track::isOnline)) {
             messages.setValue(new Event<>(context.getString(R.string.playback_unavailable)));
             return;
         }
@@ -147,7 +153,11 @@ public final class PlaybackConnection {
         }
     }
 
+    /** Describe a queued song to the player. An online song carries its watch URL and artwork address and has no
+     * library path or root, so library actions never apply to it.
+     */
     private static MediaItem createMediaItem(PlaybackQueue.Track track, Uri root, String id) {
+        if (track.isOnline()) return createOnlineItem(track, id);
         Bundle extras = new Bundle();
         extras.putString(EXTRA_PATH, track.path());
         extras.putString(EXTRA_ROOT, root.toString());
@@ -156,6 +166,35 @@ public final class PlaybackConnection {
         return new MediaItem.Builder().setMediaId(id).setUri(uri)
                 .setMediaMetadata(new MediaMetadata.Builder().setTitle(track.title())
                         .setArtist(track.artist()).setExtras(extras).build()).build();
+    }
+
+    private static MediaItem createOnlineItem(PlaybackQueue.Track track, String id) {
+        String url = YouTubeLinks.canonicalVideo(track.onlineUrl());
+        String songId = url.substring(url.length() - 11);
+        Bundle extras = new Bundle();
+        extras.putString(EXTRA_ONLINE_URL, url);
+        Uri uri = new Uri.Builder().scheme("audiopile").authority(ONLINE_AUTHORITY).appendPath(songId).build();
+        return new MediaItem.Builder().setMediaId(id).setUri(uri)
+                .setMediaMetadata(new MediaMetadata.Builder().setTitle(track.title()).setArtist(track.artist())
+                        .setArtworkUri(Uri.parse(YouTubeLinks.coverArt(songId))).setExtras(extras).build()).build();
+    }
+
+    /** Return the watch URL of an online song's player address, or null when the address is a library file. */
+    static String onlineUrl(Uri uri) {
+        if (!"audiopile".equals(uri.getScheme()) || !ONLINE_AUTHORITY.equals(uri.getAuthority())) return null;
+        return YouTubeLinks.canonicalVideo("https://www.youtube.com/watch?v=" + uri.getLastPathSegment());
+    }
+
+    /** Return the watch URL when the queued item is an online song, otherwise an empty text. */
+    public static String onlineUrl(MediaItem item) {
+        Bundle extras = item == null ? null : item.mediaMetadata.extras;
+        return extras == null ? "" : extras.getString(EXTRA_ONLINE_URL, "");
+    }
+
+    /** Return the message that explains why the current item stopped: a file problem or a streaming problem. */
+    public static int errorMessage(Player player) {
+        return onlineUrl(player.getCurrentMediaItem()).isEmpty()
+                ? R.string.playback_file_error : R.string.playback_stream_error;
     }
 
     /** Restart an ended or failed queue before playing; otherwise toggle the current pause state.

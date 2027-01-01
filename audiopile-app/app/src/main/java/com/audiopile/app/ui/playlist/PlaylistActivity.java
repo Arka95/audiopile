@@ -42,7 +42,7 @@ import com.audiopile.app.playback.PlaybackQueue;
 import com.audiopile.app.recommendations.OnlineTrack;
 import com.audiopile.app.playback.PlaybackConnection;
 import com.audiopile.app.playback.PlaybackObserver;
-import com.audiopile.app.ui.home.MainActivity;
+import com.audiopile.app.ui.home.DownloadsActivity;
 import com.audiopile.app.ui.songpicker.SongPickerActivity;
 import com.google.android.material.snackbar.Snackbar;
 import com.audiopile.app.ui.common.UiPrompts;
@@ -398,8 +398,7 @@ public final class PlaylistActivity extends NavigationActivity implements TrackA
                 } else {
                     Snackbar.make(binding.getRoot(), PlaylistActionsViewModel.message(outcome), Snackbar.LENGTH_LONG)
                             .setAction(R.string.downloads_tab, view -> startActivity(
-                                    new Intent(this, MainActivity.class).putExtra("show_downloads", true)
-                                            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP)))
+                                    DownloadsActivity.createIntent(this, null)))
                             .show();
                 }
             } else if (state.getStatus() == UiState.Status.ERROR) {

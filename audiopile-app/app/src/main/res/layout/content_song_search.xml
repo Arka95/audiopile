@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical">
+    <com.google.android.material.textfield.TextInputLayout android:id="@+id/song_search_box"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginHorizontal="20dp" android:layout_marginTop="12dp"
+        android:hint="@string/search_online"
+        style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
+        app:boxCornerRadiusTopStart="24dp" app:boxCornerRadiusTopEnd="24dp"
+        app:boxCornerRadiusBottomStart="24dp" app:boxCornerRadiusBottomEnd="24dp"
+        app:startIconDrawable="@drawable/ic_globe" app:endIconMode="clear_text">
+        <com.google.android.material.textfield.TextInputEditText
+            android:id="@+id/song_search_input" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:inputType="text"
+            android:imeOptions="actionSearch" android:singleLine="true"
+            android:textAppearance="?attr/textAppearanceBodyLarge" />
+    </com.google.android.material.textfield.TextInputLayout>
+    <ProgressBar android:id="@+id/song_search_progress" style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent" android:layout_height="4dp"
+        android:layout_marginTop="8dp" android:indeterminate="true" android:visibility="invisible" />
+    <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+        <androidx.recyclerview.widget.RecyclerView android:id="@+id/song_results"
+            android:layout_width="match_parent" android:layout_height="match_parent"
+            android:clipToPadding="false" android:padding="12dp" />
+        <LinearLayout android:id="@+id/song_search_message"
+            android:layout_width="match_parent" android:layout_height="match_parent"
+            android:gravity="center" android:orientation="vertical" android:padding="32dp">
+            <TextView android:id="@+id/song_search_message_text"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:gravity="center" android:text="@string/search_intro"
+                android:textAppearance="?attr/textAppearanceBodyMedium"
+                android:textColor="@color/audiopile_outline" />
+            <com.google.android.material.button.MaterialButton android:id="@+id/song_search_retry"
+                style="@style/Widget.Audiopile.Button.Outlined"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginTop="16dp" android:text="@string/search_again" android:visibility="gone" />
+        </LinearLayout>
+    </FrameLayout>
+</LinearLayout>

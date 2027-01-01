@@ -8,7 +8,9 @@ build the app and import your first playlist.
 
 ## Import playlists and audio
 
-Paste a link using **Downloads > +**, or share it to Audiopile. Multiple
+Open **Downloads** with the arrow icon at the top of the Playlists screen, tap
+**+** and paste a link, or share a link to Audiopile. The icon blinks green while
+a download is queued or running. Multiple
 distinct links in one share create separate jobs. Jobs wait for folder access
 and network connectivity; downloads run one at a time.
 
@@ -33,6 +35,24 @@ Audiopile reuses audio by source ID, or by title and artist when no ID is
 available. YouTube playlist videos use their original video first; other sources
 initially use the top search result. Check the recording if accuracy matters.
 
+## Search online
+
+Open **Search** (the globe in the bottom navigation), type a song name and press
+the keyboard's search key. The five best YouTube matches appear. Live versions,
+remixes, covers and uploads longer than 15 minutes are listed after the others
+unless you type that word, for example `yellow live`.
+
+| Action on a result | Behavior |
+|---|---|
+| Tap it | Streams the full song through the mini-player and Now Playing, with seeking, the equalizer and background playback. Nothing is saved. |
+| Download | Saves the song and adds it to **Favourites**. |
+| Add to playlist | Saves the song and adds it to the local playlist you choose. |
+
+Streaming needs a connection and uses mobile data when Wi-Fi is off. Now Playing
+shows **Download** in place of **Share** for a streamed song. The row shows when
+a song is downloading, failed or already in your library; a failed song can be
+retried in Downloads.
+
 ## Find songs
 
 Open **All Songs** to browse the Music folder. Search matches names and paths
@@ -53,9 +73,9 @@ path, mini-player and navigation stay left while results scroll on the right.
 Song rows show embedded artwork or the Audiopile icon. Bottom navigation stays
 pinned on playlist, folder and song-picker screens.
 The Audiopile header and menu appear on the Playlists home screen;
-All Songs, Folders and Downloads use that space for their content.
-The menu contains Settings and About; bottom navigation switches between
-Playlists, All Songs, Folders and Downloads.
+All Songs, Folders and Search use that space for their content.
+The header contains Downloads, Settings and About; bottom navigation switches
+between Playlists, All Songs, Folders and Search.
 
 ## Play music
 
@@ -63,6 +83,7 @@ Playlists, All Songs, Folders and Downloads.
 |---|---|---|
 | Song in All Songs | Starts the tapped song and queues the displayed search results in order. | Background audio and a mini-player above bottom navigation |
 | Song in a local playlist | Starts at the tapped occurrence, retaining duplicate songs and the current playlist order. | A separate playback queue; queue edits leave the M3U unchanged |
+| Search result | Streams the tapped song without saving it. | A queue with that one song |
 | Mini-player | Previous, play/pause or next; tap its artwork or song details to expand. | Full-screen Now Playing with square artwork, seek, previous/next, shuffle and repeat |
 | Play queue | Hold and drag to rearrange with shuffle off; swipe left to remove. Tap a song to jump to it with a light haptic response. TalkBack exposes equivalent accessibility actions. | The active service queue updates immediately |
 | Notification, lock screen or headset | Uses Android media-session controls without reopening a song in another app. | Playback continues while browsing or with the screen locked |
@@ -277,7 +298,7 @@ Audiopile vibrates directly, so feedback works even with Android touch feedback 
 
 Use **Remote Playlists > Sync** to download from all supported remote playlists,
 or the **Sync** header button in an open remote playlist for that source.
-Syncing all remote playlists runs as one job in the Downloads tab ("Syncing N
+Syncing all remote playlists runs as one job in Downloads ("Syncing N
 playlists"): songs shared by several playlists are downloaded once, a playlist
 that cannot be read is skipped and counted, and cancelling still publishes the
 playlists already imported.

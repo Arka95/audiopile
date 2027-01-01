@@ -17,7 +17,32 @@ public final class AudioMatcher {
     private static final Set<String> VERSIONS = Set.of(
             "live", "remix", "cover", "karaoke", "slowed", "reverb", "instrumental");
 
+    private static final long LONGEST_SONG_SECONDS = 15 * 60;
+
     private AudioMatcher() {}
+
+    /**
+     * Builds the search text for words typed by the user. It asks for official audio, the same wording the
+     * second download attempt uses, so the artist's own recording is usually listed first.
+     */
+    public static String typedQuery(String text) {
+        return text.strip() + " official audio";
+    }
+
+    /**
+     * Orders typed-search results, keeping the search engine's own order. Results that are another version
+     * (live, remix, ...) the user did not type, or longer than 15 minutes, move after the rest; live broadcasts,
+     * which report no duration, are dropped. Returns at most {@code limit} results.
+     */
+    public static List<AudioCandidate> songsFirst(String text, List<AudioCandidate> candidates, int limit) {
+        Set<String> typed = words(text);
+        return candidates.stream()
+                .filter(candidate -> candidate.durationSeconds() > 0)
+                .sorted(Comparator.comparing(candidate -> candidate.durationSeconds() > LONGEST_SONG_SECONDS
+                        || words(candidate.title()).stream()
+                                .anyMatch(word -> VERSIONS.contains(word) && !typed.contains(word))))
+                .limit(limit).toList();
+    }
 
     /**
      * Builds the audio search text for a search variant: 0 is "title artist", 1 appends "official audio",

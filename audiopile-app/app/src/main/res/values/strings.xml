@@ -34,6 +34,7 @@
         <item quantity="other">%d folders</item>
     </plurals>
     <string name="playback_unavailable">Unable to start the audio player.</string>
+    <string name="playback_stream_error">Unable to play this song online. Check your connection, try again or download it.</string>
     <string name="playback_file_error">Unable to play this file. Check file access and audio format.</string>
     <string name="now_playing">Now Playing</string>
     <string name="open_now_playing">Open Now Playing</string>
@@ -202,6 +203,25 @@
     <string name="back">Back</string>
     <string name="playlists_tab">Playlists</string>
     <string name="downloads_tab">Downloads</string>
+    <string name="downloads_in_progress">Downloads, in progress</string>
+    <string name="search_tab">Search</string>
+    <string name="search_online">Search songs online</string>
+    <string name="search_intro">Type a song name, with the artist for the best matches. Tap a result to play it.</string>
+    <string name="search_no_songs">No songs found for “%1$s”</string>
+    <string name="search_failed">Search failed. Check your connection and try again.</string>
+    <string name="search_again">Try again</string>
+    <string name="search_song_detail">%1$s · %2$s</string>
+    <string name="search_downloading">Downloading</string>
+    <string name="search_in_library">In your library</string>
+    <string name="search_download_failed">Download failed</string>
+    <string name="search_play_song">Play %1$s, %2$s</string>
+    <string name="search_pause_song">Pause %1$s, %2$s</string>
+    <string name="search_download_song">Download %1$s</string>
+    <string name="search_add_song">Download %1$s and add it to a playlist</string>
+    <string name="job_song_adding">Adding to %1$s</string>
+    <string name="job_song_added">Added to %1$s</string>
+    <string name="job_song_percent">Downloading audio, %1$d%%</string>
+    <string name="job_song_failed">Failed. Check your connection and try again.</string>
     <string name="share_playlist_hint">Add a public Amazon Music, Apple Music, Spotify or YouTube Music playlist or audio link with +, or share it to Audiopile. Single audio is added to Favourites.</string>
     <string name="add_download">Add download</string>
     <string name="playlist_link">Playlist or audio link</string>

@@ -7,6 +7,7 @@ import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.inputmethod.InputMethodManager;
+import android.widget.ImageButton;
 
 import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultLauncher;
@@ -15,10 +16,8 @@ import androidx.annotation.NonNull;
 import androidx.appcompat.widget.PopupMenu;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.lifecycle.Lifecycle;
-import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.work.WorkInfo;
-import androidx.work.WorkManager;
 
 import com.audiopile.app.AudiopileApplication;
 import com.audiopile.app.R;
@@ -31,6 +30,7 @@ import com.audiopile.core.model.LinkType;
 import com.audiopile.core.model.PlaylistLink;
 import com.audiopile.core.model.SharedLink;
 import com.audiopile.app.jobs.ImportJobs;
+import com.audiopile.app.recommendations.OnlineTrack;
 import com.audiopile.app.ui.common.AddDownloadDialog;
 import com.audiopile.app.ui.common.PlaylistActionsViewModel;
 import com.audiopile.app.ui.common.PlaylistRefreshControl;
@@ -43,6 +43,7 @@ import com.audiopile.app.ui.common.NavigationActivity;
 import com.audiopile.app.ui.common.AudioFileActions;
 import com.audiopile.app.ui.folders.LibraryFoldersContent;
 import com.audiopile.app.ui.playlist.PlaylistActivity;
+import com.audiopile.app.ui.search.SongSearchContent;
 import com.audiopile.app.ui.settings.SettingsActivity;
 import com.google.android.material.snackbar.Snackbar;
 import com.audiopile.app.ui.common.UiPrompts;
@@ -62,8 +63,9 @@ public final class MainActivity extends NavigationActivity {
     private AddToPlaylistSheet playlistSheet;
     private PlaylistAdapter adapter;
     private PlaylistRefreshControl playlistRefresh;
-    private DownloadJobAdapter downloadJobs;
-    private List<WorkInfo> downloadWork = List.of();
+    private DownloadsIcon downloadsIcon;
+    private SongSearchContent songSearch;
+    private int activeDownloads;
     private boolean jobsLoaded;
     private boolean unfinishedJobs;
     private int selectedDestination = R.id.nav_home;
@@ -71,9 +73,6 @@ public final class MainActivity extends NavigationActivity {
     private LibraryFoldersContent folders;
     private final ArrayList<String> pendingDownloadUrls = new ArrayList<>();
     private boolean pickingDirectory;
-    private final ActivityResultLauncher<String> notificationPermission = registerForActivityResult(
-            new ActivityResultContracts.RequestPermission(), granted -> {});
-
     private final ActivityResultLauncher<Uri> directoryPicker = registerForActivityResult(
             new ActivityResultContracts.OpenDocumentTree(),
             this::onDirectorySelected);
@@ -99,16 +98,13 @@ public final class MainActivity extends NavigationActivity {
         observePlaylists();
         setupBackNavigation();
         renderPlaylistHeader();
-        setupDownloads();
+        setupSearch();
+        observeDownloads();
         observeRemoteSync();
         observePlaylistActions();
-        int initialDestination = getIntent().getBooleanExtra("show_downloads", false)
-                ? R.id.nav_downloads : R.id.nav_home;
-        initialDestination = getIntent().getIntExtra(EXTRA_DESTINATION, initialDestination);
+        int initialDestination = getIntent().getIntExtra(EXTRA_DESTINATION, R.id.nav_home);
         if (savedInstanceState != null) {
-            initialDestination = savedInstanceState.getInt("destination",
-                    savedInstanceState.getBoolean("show_downloads", false)
-                            ? R.id.nav_downloads : initialDestination);
+            initialDestination = savedInstanceState.getInt("destination", initialDestination);
             var pending = savedInstanceState.getStringArrayList(STATE_PENDING_DOWNLOADS);
             if (pending != null) pendingDownloadUrls.addAll(pending);
             pickingDirectory = savedInstanceState.getBoolean(STATE_PICKING_DIRECTORY);
@@ -147,6 +143,12 @@ public final class MainActivity extends NavigationActivity {
 
     @Override public boolean onCreateOptionsMenu(Menu menu) {
         getMenuInflater().inflate(R.menu.main_menu, menu);
+        downloadsIcon = new DownloadsIcon(this, (ImageButton) menu.findItem(R.id.action_downloads).getActionView(),
+                view -> {
+                    com.audiopile.app.ui.common.TapFeedback.click(view);
+                    openDownloads(null);
+                });
+        downloadsIcon.setActive(activeDownloads > 0);
         return true;
     }
 
@@ -193,6 +195,8 @@ public final class MainActivity extends NavigationActivity {
             public void handleOnBackPressed() {
                 if (selectedDestination == R.id.nav_folders) {
                     if (!folders.goUp()) showDestination(R.id.nav_home);
+                } else if (selectedDestination == R.id.nav_search) {
+                    showDestination(R.id.nav_home);
                 } else {
                     finish();
                 }
@@ -341,7 +345,7 @@ public final class MainActivity extends NavigationActivity {
                     Snackbar.make(binding.getRoot(), R.string.library_not_configured, Snackbar.LENGTH_LONG).show();
                 } else {
                     ImportJobs.syncAll(this, new LibraryPreferences(this).getLibraryRoot());
-                    showQueuedDownloads(getString(R.string.remote_sync_queued));
+                    openDownloads(getString(R.string.remote_sync_queued));
                 }
             } else if (state.getStatus() == UiState.Status.ERROR) {
                 Snackbar.make(binding.getRoot(), state.getMessage(), Snackbar.LENGTH_LONG).show();
@@ -393,7 +397,7 @@ public final class MainActivity extends NavigationActivity {
                     Snackbar.make(binding.getRoot(), PlaylistActionsViewModel.message(outcome),
                             Snackbar.LENGTH_SHORT).show();
                 } else {
-                    showQueuedDownloads(getString(PlaylistActionsViewModel.message(outcome)));
+                    openDownloads(getString(PlaylistActionsViewModel.message(outcome)));
                 }
             } else if (state.getStatus() == UiState.Status.ERROR) {
                 viewModel.refresh();
@@ -413,37 +417,56 @@ public final class MainActivity extends NavigationActivity {
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        if (intent.getBooleanExtra("show_downloads", false)) showDownloads(true);
-        else if (intent.hasExtra(EXTRA_DESTINATION)) {
+        if (intent.hasExtra(EXTRA_DESTINATION)) {
             showDestination(intent.getIntExtra(EXTRA_DESTINATION, R.id.nav_home));
         }
         acceptShare(intent);
     }
 
-    private void setupDownloads() {
-        WorkManager manager = WorkManager.getInstance(this);
-        LibraryPreferences preferences = new LibraryPreferences(this);
-        DownloadJobAdapter.IActions actions = new DownloadJobAdapter.IActions() {
-            @Override public void cancel(WorkInfo job) { manager.cancelWorkById(job.getId()); }
-            @Override public void retry(WorkInfo job) {
-                ImportJobs.retry(MainActivity.this, job);
-            }
-            @Override public void remove(WorkInfo job) { removeDownload(job, preferences); }
-        };
-        downloadJobs = new DownloadJobAdapter(actions);
-        binding.jobsList.setLayoutManager(new LinearLayoutManager(this));
-        binding.jobsList.setAdapter(downloadJobs);
-        binding.addDownloadButton.setOnClickListener(view -> showAddDownloadDialog(this::queueDownloads));
-        new ItemTouchHelper(new DownloadJobSwipeCallback(downloadJobs, actions,
-                job -> ImportJobs.canRemove(downloadWork, job))).attachToRecyclerView(binding.jobsList);
-        manager.getWorkInfosByTagLiveData(ImportJobs.TAG).observe(this, work -> {
-            downloadWork = List.copyOf(work);
+    /** Follows the download jobs for what depends on them here: the blinking toolbar icon, the lock on changing the
+     * library folder, and the playlists, which are read again when downloads finish.
+     */
+    private void observeDownloads() {
+        ImportJobs.downloads(this).observe(this, work -> {
+            List<WorkInfo> active = work.stream().filter(job -> !job.getState().isFinished()).toList();
+            boolean finished = activeDownloads > active.size();
+            activeDownloads = active.size();
             jobsLoaded = true;
-            boolean previouslyActive = unfinishedJobs;
-            unfinishedJobs = work.stream().anyMatch(job -> !job.getState().isFinished());
-            renderDownloadJobs(preferences);
-            if (previouslyActive && !unfinishedJobs && viewModel.isConfigured()) viewModel.refresh();
+            unfinishedJobs = active.stream().anyMatch(job -> !ImportJobs.isSongForPlaylist(job));
+            if (downloadsIcon != null) downloadsIcon.setActive(activeDownloads > 0);
+            if (finished && viewModel.isConfigured()) viewModel.refresh();
         });
+    }
+
+    /** Opens the Downloads screen; a message such as "2 downloads queued" is shown there. */
+    private void openDownloads(String message) {
+        startActivity(DownloadsActivity.createIntent(this, message));
+    }
+
+    /** Creates the Search page with the library folder and download queue it needs from this screen. */
+    private void setupSearch() {
+        songSearch = new SongSearchContent(this, binding.songSearch, new SongSearchContent.IHost() {
+            @Override public boolean download(OnlineTrack song) { return downloadSong(song); }
+            @Override public boolean requireLibrary() {
+                if (!viewModel.isConfigured()) showDirectoryPrompt(R.string.library_not_configured);
+                return viewModel.isConfigured();
+            }
+        });
+    }
+
+    /** Queues one search result and stays on the page. Without a library folder the link waits for the folder. */
+    private boolean downloadSong(OnlineTrack song) {
+        List<SharedLink> link = ((AudiopileApplication) getApplication()).getPlaylistImporters()
+                .sharedLinks(List.of(song.url()));
+        if (!viewModel.isConfigured()) {
+            queueDownloads(link);
+            return false;
+        }
+        ImportJobs.enqueue(this, link);
+        Snackbar.make(binding.getRoot(), getResources().getQuantityString(R.plurals.downloads_queued, 1, 1),
+                Snackbar.LENGTH_LONG).setAnchorView(R.id.bottom_navigation)
+                .setAction(R.string.downloads_tab, view -> openDownloads(null)).show();
+        return true;
     }
 
     /** Bind searchable local audio independently of playlist-source selection.
@@ -475,10 +498,6 @@ public final class MainActivity extends NavigationActivity {
         startActivity(com.audiopile.app.ui.library.LibraryBrowseActivity.createIntent(this, kind));
     }
 
-    private void showDownloads(boolean downloads) {
-        showDestination(downloads ? R.id.nav_downloads : R.id.nav_home);
-    }
-
     private String libraryRoot() {
         Uri root = new LibraryPreferences(this).getLibraryRoot();
         return root == null ? null : root.toString();
@@ -488,12 +507,13 @@ public final class MainActivity extends NavigationActivity {
      * Hidden track search state is retained; visible library rows refresh on entry.
      */
     private void showDestination(int destination) {
-        if (destination != R.id.nav_all_tracks && destination != R.id.nav_downloads
+        if (destination != R.id.nav_all_tracks && destination != R.id.nav_search
                 && destination != R.id.nav_folders) destination = R.id.nav_home;
         if (destinationShown && destination == selectedDestination) return;
         if (destination != selectedDestination && (selectedDestination == R.id.nav_all_tracks
-                || selectedDestination == R.id.nav_folders)) {
+                || selectedDestination == R.id.nav_folders || selectedDestination == R.id.nav_search)) {
             binding.allTracksLibrary.searchInput.clearFocus();
+            songSearch.clearFocus();
             if (folders != null) folders.clearSearchFocus();
             ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE))
                     .hideSoftInputFromWindow(binding.getRoot().getWindowToken(), 0);
@@ -509,7 +529,7 @@ public final class MainActivity extends NavigationActivity {
                 destination == R.id.nav_folders ? folders.header() : null);
         binding.toolbar.setVisibility(destination == R.id.nav_home ? View.VISIBLE : View.GONE);
         binding.playlistsContent.setVisibility(destination == R.id.nav_home ? View.VISIBLE : View.GONE);
-        binding.downloadsContent.setVisibility(destination == R.id.nav_downloads ? View.VISIBLE : View.GONE);
+        binding.songSearch.getRoot().setVisibility(destination == R.id.nav_search ? View.VISIBLE : View.GONE);
         binding.allTracksContent.setVisibility(destination == R.id.nav_all_tracks ? View.VISIBLE : View.GONE);
         binding.foldersContent.setVisibility(destination == R.id.nav_folders ? View.VISIBLE : View.GONE);
         selectNavigationDestination(destination);
@@ -526,33 +546,7 @@ public final class MainActivity extends NavigationActivity {
         super.onSaveInstanceState(outState);
     }
 
-    private void renderDownloadJobs(LibraryPreferences preferences) {
-        List<WorkInfo> sorted = new ArrayList<>(ImportJobs.visibleAttempts(
-                downloadWork, preferences.getRemovedDownloadJobs()));
-        sorted.sort(java.util.Comparator.comparing((WorkInfo job) -> job.getState().isFinished())
-                .thenComparing(ImportJobs::created, java.util.Comparator.reverseOrder()));
-        downloadJobs.submitList(sorted);
-    }
-
-    /** Remove a finished logical record from the UI while retaining work history and all files.
-     * Persist the choice immediately and allow the snackbar action to restore its tile.
-     */
-    private void removeDownload(WorkInfo job, LibraryPreferences preferences) {
-        if (!ImportJobs.canRemove(downloadWork, job)) {
-            renderDownloadJobs(preferences);
-            return;
-        }
-        String identity = ImportJobs.identity(job);
-        preferences.setDownloadJobRemoved(identity, true);
-        renderDownloadJobs(preferences);
-        Snackbar.make(binding.downloadsContent, R.string.download_record_removed, Snackbar.LENGTH_LONG)
-                .setAction(R.string.undo, view -> {
-                    preferences.setDownloadJobRemoved(identity, false);
-                    renderDownloadJobs(preferences);
-                }).show();
-    }
-
-    /** Handle links added from remote playlists: playlists are added or synced there, audio goes to Downloads. */
+    /** Handle links added from remote playlists: playlists are added or synced there, audio is downloaded. */
     private void addRemoteLinks(List<SharedLink> links) {
         List<SharedLink> audio = links.stream().filter(link -> link.type() == LinkType.AUDIO).toList();
         if (!viewModel.isConfigured() || audio.size() == links.size()) {
@@ -564,7 +558,7 @@ public final class MainActivity extends NavigationActivity {
         if (!audio.isEmpty()) queueDownloads(audio);
     }
 
-    /** Use the same link prompt from either tab, keeping each queue action at its caller. */
+    /** Asks for playlist or song links; the caller decides how they are queued. */
     private void showAddDownloadDialog(java.util.function.Consumer<List<SharedLink>> submit) {
         AddDownloadDialog.show(this, ((AudiopileApplication) getApplication()).getPlaylistImporters(), submit);
     }
@@ -601,12 +595,11 @@ public final class MainActivity extends NavigationActivity {
     private void queueDownloads(List<SharedLink> links) {
         if (!viewModel.isConfigured()) {
             for (SharedLink link : links) pendingDownloadUrls.add(link.url());
-            showDownloads(true);
             launchDirectoryPicker();
             return;
         }
         ImportJobs.enqueue(this, links);
-        showQueuedDownloads(getResources().getQuantityString(R.plurals.downloads_queued, links.size(), links.size()));
+        openDownloads(getResources().getQuantityString(R.plurals.downloads_queued, links.size(), links.size()));
     }
 
     /** Submit the deferred links once the selected folder is accessible.
@@ -636,15 +629,4 @@ public final class MainActivity extends NavigationActivity {
         Snackbar.make(binding.getRoot(), message, Snackbar.LENGTH_INDEFINITE)
                 .setAction(R.string.choose_directory, view -> launchDirectoryPicker()).show();
     }
-
-    private void showQueuedDownloads(String message) {
-        showDownloads(true);
-        Snackbar.make(binding.downloadsContent, message, Snackbar.LENGTH_LONG).show();
-        if (android.os.Build.VERSION.SDK_INT >= 33
-                && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
-                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS);
-        }
-    }
-
 }

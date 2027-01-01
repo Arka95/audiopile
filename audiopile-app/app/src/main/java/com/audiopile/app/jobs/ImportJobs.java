@@ -3,6 +3,7 @@ package com.audiopile.app.jobs;
 import android.content.Context;
 import android.net.Uri;
 
+import androidx.lifecycle.LiveData;
 import androidx.work.BackoffPolicy;
 import androidx.work.Constraints;
 import androidx.work.Data;
@@ -11,6 +12,7 @@ import androidx.work.NetworkType;
 import androidx.work.OneTimeWorkRequest;
 import androidx.work.WorkInfo;
 import androidx.work.WorkManager;
+import androidx.work.WorkQuery;
 import com.audiopile.app.data.storage.LibraryPreferences;
 import com.audiopile.app.data.storage.PlaylistActions;
 import com.audiopile.core.model.StableIds;
@@ -32,15 +34,33 @@ import java.util.stream.Collectors;
  */
 public final class ImportJobs {
     public static final String TAG = "audiopile-playlist-import";
-    /** Marks the all-playlists sync job; the Downloads tab and retry use it to tell it from a single-playlist job. */
+    /** Marks the all-playlists sync job; the Downloads screen and retry use it to tell it from a single-playlist job. */
     static final String MULTIPLE_TAG = "sync-all";
     /** Marks a job that imports one audio; its link is still stored under {@link #SOURCE_TAG}. */
     static final String AUDIO_TAG = "single-audio";
     /** Stands in {@link #pendingSources} for "every stored remote playlist", because a sync-all job names no link. */
     public static final String ALL_SOURCES = PlaylistActions.IJobs.ALL_SOURCES;
+    static final String CREATED_TAG = "created:";
     private static final String SOURCE_TAG = "playlist:";
-    private static final String JOB_TAG = "job:";
+    static final String JOB_TAG = "job:";
     private ImportJobs() {}
+
+    /** Follows everything the Downloads screen lists: import jobs and songs being added to a playlist. */
+    public static LiveData<List<WorkInfo>> downloads(Context context) {
+        return WorkManager.getInstance(context).getWorkInfosLiveData(
+                WorkQuery.fromTags(List.of(TAG, RecommendedSongWorker.TAG)));
+    }
+
+    /** Whether the job downloads one song into a chosen playlist, from recommendations or from Search. */
+    public static boolean isSongForPlaylist(WorkInfo job) {
+        return job.getTags().contains(RecommendedSongWorker.TAG);
+    }
+
+    /** Returns the link of the one song a job downloads, or "" for a job that imports playlists. */
+    public static String songUrl(WorkInfo job) {
+        if (isSongForPlaylist(job)) return RecommendedSongWorker.trackUrl(job);
+        return isAudio(job) ? source(job) : "";
+    }
 
     /** Queues one independent job per link: a playlist import or an audio import, as the link's type says. */
     public static void enqueue(Context context, List<SharedLink> links) {
@@ -55,7 +75,7 @@ public final class ImportJobs {
     }
 
     /**
-     * Queues one job that syncs every stored remote playlist of {@code libraryRoot} (Downloads tab: one item).
+     * Queues one job that syncs every stored remote playlist of {@code libraryRoot} (Downloads screen: one item).
      * The unique name is per library root and the policy KEEP, so repeated Sync taps while one is queued or running
      * add nothing; a finished sync does not block the next one. The links are not passed here (WorkManager Data is
      * limited to 10 KB); the worker reads them from the Store when it starts.
@@ -125,6 +145,10 @@ public final class ImportJobs {
         if (!canRetry(job)) return;
         String identity = identity(job);
         long created = Math.max(System.currentTimeMillis(), created(job) + 1);
+        if (isSongForPlaylist(job)) {
+            RecommendedSongWorker.retry(context, job, identity, created);
+            return;
+        }
         OneTimeWorkRequest attempt;
         if (isMultiple(job)) {
             Uri root = new LibraryPreferences(context).getLibraryRoot();
@@ -141,6 +165,7 @@ public final class ImportJobs {
 
     /** Whether a finished job can be attempted again: it failed, or it finished with failed Tracks or playlists. */
     public static boolean canRetry(WorkInfo job) {
+        if (isSongForPlaylist(job)) return RecommendedSongWorker.canRetry(job);
         return job.getState() == WorkInfo.State.FAILED
                 || (job.getState() == WorkInfo.State.SUCCEEDED && (job.getOutputData().getInt("failed", 0) > 0
                 || job.getOutputData().getInt("playlists_failed", 0) > 0));
@@ -201,7 +226,7 @@ public final class ImportJobs {
     private static OneTimeWorkRequest.Builder job(Class<? extends androidx.work.ListenableWorker> worker, Data input,
             String identity, long created) {
         return new OneTimeWorkRequest.Builder(worker).setInputData(input)
-                .addTag(TAG).addTag(JOB_TAG + identity).addTag("created:" + created)
+                .addTag(TAG).addTag(JOB_TAG + identity).addTag(CREATED_TAG + created)
                 .setConstraints(new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .setBackoffCriteria(BackoffPolicy.LINEAR, 10, TimeUnit.SECONDS);
     }
@@ -220,8 +245,8 @@ public final class ImportJobs {
 
     public static Long created(androidx.work.WorkInfo job) {
         for (String tag : job.getTags()) {
-            if (tag.startsWith("created:")) {
-                try { return Long.parseLong(tag.substring(8)); } catch (NumberFormatException ignored) { return 0L; }
+            if (tag.startsWith(CREATED_TAG)) {
+                try { return Long.parseLong(tag.substring(CREATED_TAG.length())); } catch (NumberFormatException ignored) { return 0L; }
             }
         }
         return 0L;

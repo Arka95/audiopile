@@ -50,6 +50,10 @@
             android:name=".ui.playlist.PlaylistActivity"
             android:exported="false" />
         <activity
+            android:name=".ui.home.DownloadsActivity"
+            android:label="@string/downloads_tab"
+            android:exported="false" />
+        <activity
             android:name=".ui.home.MainActivity"
             android:exported="true"
             android:launchMode="singleTop">

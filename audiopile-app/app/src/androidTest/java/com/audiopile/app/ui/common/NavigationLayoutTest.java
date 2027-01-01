@@ -153,7 +153,7 @@ public class NavigationLayoutTest {
                 tracks.setQuery("all songs search");
                 assertTrue(!tracks.isFolderBrowsing());
             });
-            for (int destination : new int[] {R.id.nav_downloads, R.id.nav_all_tracks,
+            for (int destination : new int[] {R.id.nav_search, R.id.nav_all_tracks,
                     R.id.nav_home, R.id.nav_folders, R.id.nav_folders}) {
                 scenario.onActivity(activity -> {
                     var navigation = (com.google.android.material.bottomnavigation.BottomNavigationView)

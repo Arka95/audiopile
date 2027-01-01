@@ -16,6 +16,7 @@ import com.audiopile.app.R;
 import com.audiopile.app.databinding.ItemImportJobBinding;
 import com.audiopile.app.jobs.ImportErrorCodes;
 import com.audiopile.app.jobs.ImportJobs;
+import com.audiopile.app.jobs.RecommendedSongWorker;
 import com.audiopile.core.importing.ImportFailure;
 
 /** Renders WorkManager state and persisted progress without owning background work. */
@@ -45,6 +46,10 @@ public final class DownloadJobAdapter extends ListAdapter<WorkInfo, DownloadJobA
 
     @Override public void onBindViewHolder(@NonNull Holder holder, int position) {
         WorkInfo job = getItem(position);
+        if (ImportJobs.isSongForPlaylist(job)) {
+            bindSongForPlaylist(holder.binding, job);
+            return;
+        }
         ItemImportJobBinding view = holder.binding;
         Context context = view.getRoot().getContext();
         Data data = job.getState().isFinished() ? job.getOutputData() : job.getProgress();
@@ -106,11 +111,37 @@ public final class DownloadJobAdapter extends ListAdapter<WorkInfo, DownloadJobA
         view.jobProgress.setIndeterminate(!playlistBar && total == 0 && !job.getState().isFinished());
         view.jobProgress.setProgress(playlistBar ? Math.min(100, data.getInt("playlists_done", 0) * 100 / playlists)
                 : total == 0 ? 0 : Math.min(100, (completed * 100 + data.getInt("percent", 0)) / total));
-        boolean retry = ImportJobs.canRetry(job);
-        boolean failedOnly = !audio && ImportJobs.hasImportedTracks(job);
-        view.jobAction.setVisibility(!job.getState().isFinished() || retry ? View.VISIBLE : View.GONE);
-        view.jobAction.setText(job.getState().isFinished()
-                ? failedOnly ? R.string.retry_failed : R.string.retry_import : R.string.cancel);
+        bindAction(view, job, !audio && ImportJobs.hasImportedTracks(job) ? R.string.retry_failed : R.string.retry_import);
+    }
+
+    /** Fills the row of a song that is downloaded into a chosen playlist: its title, progress and that playlist. */
+    private void bindSongForPlaylist(ItemImportJobBinding view, WorkInfo job) {
+        Context context = view.getRoot().getContext();
+        boolean finished = job.getState().isFinished();
+        String title = RecommendedSongWorker.title(job);
+        int percent = job.getProgress().getInt(RecommendedSongWorker.KEY_PROGRESS, -1);
+        view.jobName.setText(title.isEmpty() ? RecommendedSongWorker.trackUrl(job) : title);
+        view.jobStatus.setText(switch (job.getState()) {
+            case CANCELLED -> context.getString(R.string.job_cancelled);
+            case FAILED -> context.getString(R.string.job_song_failed);
+            case SUCCEEDED -> context.getString(R.string.job_completed);
+            case RUNNING -> percent < 0 ? context.getString(R.string.job_downloading)
+                    : context.getString(R.string.job_song_percent, percent);
+            default -> context.getString(R.string.job_queued);
+        });
+        view.jobDetail.setText(context.getString(job.getState() == WorkInfo.State.SUCCEEDED
+                ? R.string.job_song_added : R.string.job_song_adding, RecommendedSongWorker.playlist(job)));
+        view.jobDetail.setVisibility(finished && job.getState() != WorkInfo.State.SUCCEEDED ? View.GONE : View.VISIBLE);
+        view.jobProgress.setIndeterminate(!finished && percent < 0);
+        view.jobProgress.setProgress(job.getState() == WorkInfo.State.SUCCEEDED ? 100 : Math.max(0, percent));
+        bindAction(view, job, R.string.retry_import);
+    }
+
+    /** Offers Cancel while the job is unfinished and the given retry afterwards, when it can be retried. */
+    private void bindAction(ItemImportJobBinding view, WorkInfo job, int retryLabel) {
+        boolean finished = job.getState().isFinished();
+        view.jobAction.setVisibility(!finished || ImportJobs.canRetry(job) ? View.VISIBLE : View.GONE);
+        view.jobAction.setText(finished ? retryLabel : R.string.cancel);
         view.jobAction.setOnClickListener(ignored -> {
             if (job.getState().isFinished()) actions.retry(job); else actions.cancel(job);
         });

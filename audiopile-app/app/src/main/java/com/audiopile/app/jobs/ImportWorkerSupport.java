@@ -4,7 +4,6 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
-import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
 
@@ -16,7 +15,7 @@ import androidx.work.Worker;
 
 import com.audiopile.app.R;
 import com.audiopile.app.data.storage.ImportMetricReports;
-import com.audiopile.app.ui.home.MainActivity;
+import com.audiopile.app.ui.home.DownloadsActivity;
 import com.audiopile.core.importing.ImportMetrics;
 import com.audiopile.core.interfaces.ICancellation;
 
@@ -37,7 +36,7 @@ final class ImportWorkerSupport {
 
     /**
      * Builds the ongoing low-importance data-sync notification of a job: {@code title} and {@code text} describe it,
-     * tapping it opens the Downloads tab, and its Cancel action cancels the work {@code id} through WorkManager. The
+     * tapping it opens the Downloads screen, and its Cancel action cancels the work {@code id} through WorkManager. The
      * notification channel is created on first use; the notification id is derived from the work id so concurrent
      * jobs never share one.
      */
@@ -49,7 +48,7 @@ final class ImportWorkerSupport {
                 .setSmallIcon(R.drawable.ic_sync).setContentTitle(context.getString(title))
                 .setContentText(text).setOnlyAlertOnce(true).setOngoing(true)
                 .setContentIntent(PendingIntent.getActivity(context, 0,
-                        new Intent(context, MainActivity.class).putExtra("show_downloads", true),
+                        DownloadsActivity.createIntent(context, null),
                         PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE))
                 .addAction(0, context.getString(R.string.cancel),
                         WorkManager.getInstance(context).createCancelPendingIntent(id))

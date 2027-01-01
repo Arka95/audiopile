@@ -12,7 +12,8 @@ and play your files with background audio, rich metadata and a powerful equalize
 
 Share or paste public **Amazon Music, Apple Music, Spotify and YouTube Music**
 playlist links into Audiopile. Browse the remote catalog, sync new or missing
-songs and follow background downloads from the Downloads tab. Playlist services
+songs and follow background downloads on the Downloads screen. Use Search to find,
+stream or download a single song. Playlist services
 supply the track list; audio is sourced from YouTube through NewPipe.
 
 | Share a playlist | Sync a playlist | Follow downloads |
@@ -63,7 +64,8 @@ Gradle 8.9 and Android SDK 35**; follow the
 1. In **Settings > Library location**, choose a writable Audiopile folder on
    internal storage or a supported external drive.
 2. Share a public playlist link to Audiopile, or paste it into **Downloads > +**.
-3. Open **Playlists**, **All Songs** or **Folders** to browse and play your library.
+3. Open **Playlists**, **All Songs** or **Folders** to browse and play your library,
+   or **Search** to find, stream and download a song online.
 4. Open **Now Playing > Equalizer** to customize the sound.
 
 See the [user guide](audiopile-app/docs/README.md) for provider availability,
@@ -222,7 +224,7 @@ that parent directory as the library root.
 
 The Android app also accepts shared public Amazon Music, Apple Music, Spotify
 and YouTube Music playlist links and
-queues background imports in its **Downloads** tab. Select or create
+queues background imports on its **Downloads** screen. Select or create
 `Internal storage/Audiopile` once; new audio, playlists and portable metadata go
 under its `Music`, `Playlists` and `data` folders. Import state is kept in the
 two catalog CSVs.

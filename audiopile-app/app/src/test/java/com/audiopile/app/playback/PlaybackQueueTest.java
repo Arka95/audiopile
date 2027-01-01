@@ -45,6 +45,14 @@ public class PlaybackQueueTest {
         assertThrows(IllegalArgumentException.class, () -> PlaybackQueue.playlist(List.of(), 0));
     }
 
+    @Test public void onlineSongKeepsItsLinkAndHasNoLibraryPath() {
+        PlaybackQueue queue = PlaybackQueue.online("https://www.youtube.com/watch?v=abcdefghijk", "Song", "Artist");
+        PlaybackQueue.Track song = queue.tracks().get(queue.selectedIndex());
+        assertTrue(song.isOnline());
+        assertEquals("", song.path());
+        assertFalse(new PlaybackQueue.Track("../Music/one.m4a", "One", "Artist").isOnline());
+    }
+
     private static LibraryTrack library(String name) {
         return new LibraryTrack("../Music/" + name + ".m4a", name, name, name, "Artist");
     }
