@@ -13,7 +13,6 @@ import com.audiopile.app.AudiopileApplication;
 import com.audiopile.app.R;
 import com.audiopile.app.data.model.PlaylistSummary;
 import com.audiopile.app.data.storage.LibraryPreferences;
-import com.audiopile.core.library.PlaylistNames;
 import com.audiopile.app.data.storage.StorageException;
 import com.audiopile.app.jobs.ImportJobs;
 
@@ -54,7 +53,7 @@ public final class AddToPlaylistViewModel extends AndroidViewModel {
                 var playlists = new java.util.ArrayList<>(application().getLibraryAccess().run(root,
                         () -> application().getPlaylistRepository().loadPlaylistSummaries()));
                 playlists.sort(java.util.Comparator.comparing(
-                        playlist -> !playlist.getName().equalsIgnoreCase(PlaylistNames.FAVOURITES)));
+                        playlist -> !playlist.isFavourites()));
                 result = UiState.success(new Selection(root, path, List.copyOf(playlists)));
             } catch (StorageException failure) {
                 result = UiState.error(null, failure.getMessage());

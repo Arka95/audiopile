@@ -99,7 +99,7 @@ public final class MainViewModel extends AndroidViewModel {
                 mainExecutor.execute(() -> {
                     if (generation != loadGeneration) return;
                     sourcePlaylists = loaded;
-                    playlists.setValue(UiState.success(sortedPlaylists()));
+                    playlists.setValue(UiState.success(sorted(sourcePlaylists, ascending)));
                 });
             } catch (StorageException exception) {
                 mainExecutor.execute(() -> {
@@ -137,14 +137,18 @@ public final class MainViewModel extends AndroidViewModel {
 
     public void toggleSort() {
         ascending = !ascending;
-        playlists.setValue(UiState.success(sortedPlaylists()));
+        playlists.setValue(UiState.success(sorted(sourcePlaylists, ascending)));
     }
 
-    private List<PlaylistSummary> sortedPlaylists() {
-        List<PlaylistSummary> sorted = new ArrayList<>(sourcePlaylists);
+    /** Orders playlists by file name in the chosen direction, with local Favourites always first.
+     * The given list is left unchanged.
+     */
+    static List<PlaylistSummary> sorted(List<PlaylistSummary> source, boolean ascending) {
+        List<PlaylistSummary> sorted = new ArrayList<>(source);
         Comparator<PlaylistSummary> comparator =
                 Comparator.comparing(PlaylistSummary::getFileName, String.CASE_INSENSITIVE_ORDER);
-        sorted.sort(ascending ? comparator : comparator.reversed());
+        sorted.sort(Comparator.comparing((PlaylistSummary playlist) -> !playlist.isFavourites())
+                .thenComparing(ascending ? comparator : comparator.reversed()));
         return sorted;
     }
 

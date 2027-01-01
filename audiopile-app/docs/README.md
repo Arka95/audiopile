@@ -196,6 +196,8 @@ Choose **Local Playlists** or **Remote Playlists** from the home dropdown.
 Local M3Us can be edited; remote catalog playlists display provider metadata and include
 undownloaded songs.
 
+**Favourites** is always the first local playlist, whichever way the list is sorted.
+
 Hold a song tile, then drag it to reorder a local playlist.
 The playing song uses the same primary-green outline and title as All Songs.
 Starting a song brings its row into view; mini-player play/pause returns focus
@@ -212,15 +214,14 @@ Local and remote playlists use matching square-cover rows and header styling,
 with artwork on the left and a single-line title above the song count beside it;
 long titles scroll horizontally. Back floats over the artwork corner without
 reserving a navigation row. Local playlists receive a saved random cover on
-first display. Compact actions sit directly below the count, right-aligned beside
+first display; **Favourites** starts with the red pixel heart. Compact actions sit directly below the count, right-aligned beside
 the artwork, using Downloads' green styling. Their 36dp faces retain 48dp touch
 targets and 12dp visual gaps. Back uses a plain, unfilled arrow.
 **Add songs (+)** and **Change artwork** locally; **Sync** and **Share** remotely.
 The artwork button opens a black, green-outlined popup with a scrollable
 three-column photo grid. Artwork fills each square tile; the selected cover has
-a green border. Choose from the ten generated covers:
-Carnival, Dance, Depression, EDM, Explosion, Gym, Underwater, Vinyl,
-Trance hippie and Royal opera. The current choice is highlighted. Remote rows and
+a green border. Choose from the bundled covers, such as Carnival, Vinyl,
+Royal opera and Pixel heart. The current choice is highlighted. Remote rows and
 headers display square provider icons directly. Local playlist menus contain
 **Rename playlist** immediately above **Delete playlist**. Renaming retains
 artwork, song order and audio files; existing playlist names cannot be overwritten.

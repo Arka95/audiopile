@@ -1,5 +1,6 @@
 package com.audiopile.app.data.model;
 
+import com.audiopile.core.library.PlaylistNames;
 import com.audiopile.core.model.StoredPlaylist;
 
 import java.util.Objects;
@@ -37,6 +38,10 @@ public final class PlaylistSummary {
     }
 
     public boolean isRemote() { return remotePlaylist != null; }
+
+    /** Whether this is the local Favourites playlist, matched by name in any letter case like the repository does. */
+    public boolean isFavourites() { return !isRemote() && name.equalsIgnoreCase(PlaylistNames.FAVOURITES); }
+
     public StoredPlaylist getRemotePlaylist() { return remotePlaylist; }
     public String getIdentity() { return isRemote() ? "remote:" + remotePlaylist.url() : "local:" + documentUri; }
 

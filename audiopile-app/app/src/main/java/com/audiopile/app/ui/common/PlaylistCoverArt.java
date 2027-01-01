@@ -15,6 +15,7 @@ import com.audiopile.app.R;
 import com.audiopile.app.data.storage.LibraryPreferences;
 import com.audiopile.app.databinding.DialogPlaylistCoverArtBinding;
 import com.audiopile.app.databinding.ItemPlaylistCoverArtBinding;
+import com.audiopile.core.library.PlaylistNames;
 
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.IntConsumer;
@@ -31,12 +32,15 @@ public final class PlaylistCoverArt {
             R.drawable.indian_lofi_art, R.drawable.mind_storm_art, R.drawable.neon_drift_art,
             R.drawable.nitro_jump_art, R.drawable.racer_queen_art, R.drawable.street_racer_art,
             R.drawable.veiled_voice_art, R.drawable.wanderlust_compass_art, R.drawable.wildflower_dream_art,
-            R.drawable.winter_cabin_art};
+            R.drawable.winter_cabin_art, R.drawable.pixel_heart_art};
+    /** The heart, last in the gallery: Favourites starts with it and other playlists never receive it at random. */
+    private static final int HEART = COVER_ART.length - 1;
 
     private PlaylistCoverArt() {}
 
     /** Bind a stable local cover using library/name identity rather than a replaceable SAF URI.
-     * Missing choices receive one of the bundled generated covers, saved in app-private preferences.
+     * Favourites shows the heart until another cover is chosen; other playlists without a choice receive
+     * one of the bundled covers, saved in app-private preferences.
      */
     public static void bindLocal(ImageView view, String name) {
         var root = new LibraryPreferences(view.getContext()).getLibraryRoot();
@@ -47,10 +51,10 @@ public final class PlaylistCoverArt {
     public static void bindLocal(ImageView view, String root, String name) {
         Context context = view.getContext();
         SharedPreferences preferences = preferences(context);
-        String key = "cover:" + root + "\n" + name;
-        int choice = preferences.getInt(key, -1);
+        String key = key(root, name);
+        int choice = preferences.getInt(key, defaultCover(name));
         if (choice < 0 || choice >= COVER_ART.length) {
-            choice = ThreadLocalRandom.current().nextInt(COVER_ART.length);
+            choice = ThreadLocalRandom.current().nextInt(HEART);
             preferences.edit().putInt(key, choice).apply();
         }
         view.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -78,7 +82,7 @@ public final class PlaylistCoverArt {
         var dialog = builder
                 .setTitle(R.string.change_playlist_cover_art)
                 .setView(binding.getRoot()).setNegativeButton(R.string.cancel, null).create();
-        int selected = preferences(context).getInt(key(context, name), 0);
+        int selected = preferences(context).getInt(key(context, name), Math.max(0, defaultCover(name)));
         binding.coverArtGallery.setLayoutManager(new GridLayoutManager(context, 3));
         binding.coverArtGallery.setAdapter(new CoverArtAdapter(selected, which -> {
             preferences(context).edit().putInt(key(context, name), which).apply();
@@ -139,10 +143,9 @@ public final class PlaylistCoverArt {
     public static void rename(Context context, String root, String oldName, String newName) {
         if (oldName.equals(newName)) return;
         SharedPreferences preferences = preferences(context);
-        String oldKey = "cover:" + root + "\n" + oldName;
-        String newKey = "cover:" + root + "\n" + newName;
-        if (preferences.contains(oldKey)) preferences.edit()
-                .putInt(newKey, preferences.getInt(oldKey, 0)).remove(oldKey).apply();
+        String oldKey = key(root, oldName);
+        int choice = preferences.getInt(oldKey, defaultCover(oldName));
+        if (choice >= 0) preferences.edit().remove(oldKey).putInt(key(root, newName), choice).apply();
     }
 
     private static SharedPreferences preferences(Context context) {
@@ -150,6 +153,18 @@ public final class PlaylistCoverArt {
     }
 
     private static String key(Context context, String name) {
-        return "cover:" + new LibraryPreferences(context).getLibraryRoot() + "\n" + name;
+        return key(String.valueOf(new LibraryPreferences(context).getLibraryRoot()), name);
     }
+
+    /** Names the saved choice for one playlist in one library. Favourites has its own prefix so a cover it was
+     * given at random before the heart existed is not mistaken for the user's choice.
+     */
+    private static String key(String root, String name) {
+        return (isFavourites(name) ? "favourites-cover:" : "cover:") + root + "\n" + name;
+    }
+
+    /** The cover shown before anything is saved: the heart for Favourites, or -1 when one should be picked. */
+    private static int defaultCover(String name) { return isFavourites(name) ? HEART : -1; }
+
+    private static boolean isFavourites(String name) { return name.equalsIgnoreCase(PlaylistNames.FAVOURITES); }
 }

@@ -110,7 +110,7 @@ public class AddToPlaylistCoverArtTest {
     }
 
     private static String key(String root, PlaylistSummary playlist) {
-        return "cover:" + root + "\n" + playlist.getName();
+        return (playlist.isFavourites() ? "favourites-cover:" : "cover:") + root + "\n" + playlist.getName();
     }
 
     /** Compare rendered cover art rather than resource identifiers or drawable implementation details. */
