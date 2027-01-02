@@ -132,13 +132,16 @@ public final class PlaylistImportJob {
      * (invalid CSV fails with DRIVE_STORE_INVALID).
      *
      * @param libraryLock taken only while the playlist files are read or written, so callers must not hold it
+     * @param since when the refresh was asked for, in epoch milliseconds; playlists updated since are not read again
+     * @param progress hears the name of a playlist being read and how many are done
      */
-    public RemoteStoreRefresh.Report refreshRemote(Lock libraryLock, ICancellation cancellation,
-            ImportMetrics metrics) throws Exception {
+    public RemoteStoreRefresh.Report refreshRemote(Lock libraryLock, long since, ICancellation cancellation,
+            RemoteStoreRefresh.IProgress progress, ImportMetrics metrics) throws Exception {
         try (YouTubeAudioDownloaderFactory downloaders = new YouTubeAudioDownloaderFactory(
                 host.workDirectory(), metrics.runId(), options.audio(), cancellation, metrics)) {
             return new RemoteStoreRefresh(() -> openSaved(libraryLock, cancellation, metrics),
-                    importers(downloaders), cancellation).run();
+                    importers(downloaders), cancellation, progress,
+                    options.parallelDownloads(), downloaders::cancel).run(since);
         } catch (InvalidStoreException invalid) {
             throw invalidStoreFailure();
         }

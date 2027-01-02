@@ -1,14 +1,11 @@
-[Back to Audiopile](../../README.md) |
-[User guide](../../audiopile-app/docs/README.md#playlist-recommendations) |
-[Implementation guide](../../audiopile-app/docs/dev.readme.md#online-recommendations)
+[Back to Audiopile](../../README.md) | [Recommender in the app](../audiopile-app/recommender.md)
 
-# Playlist recommender research and outcome
+# Recommender research
 
-Status: implemented for local Android playlists. Audiopile combines online
-related-song discovery with an on-device, playlist-aware ranking function.
-Saved suggestions, previews, dismissals and permanent playlist additions are
-integrated into the app. Recommendation quality has not been quantitatively
-benchmarked.
+The app finds related songs online and ranks them on the phone for each playlist;
+[Recommender](../audiopile-app/recommender.md) explains how to use it and how it
+works. This page covers the alternatives, the ranking formula, the Python
+experiments and what is still unmeasured.
 
 ## Goal and design alternatives
 
@@ -40,7 +37,7 @@ trains a model. Read the diagram clockwise.
 `PlaylistRecommendationLoader.java:40-70`, `YouTubeRelatedTracks.java:54-81`,
 `RecommendationBatches.java:139-165`,
 `PlaylistRecommendationsViewModel.java:178-322`, and the
-[audio/job lifecycle](../../audiopile-app/docs/dev.readme.md#online-recommendations).
+[audio/job lifecycle](../audiopile-app/recommender.md#how-it-works).
 Important boundaries: reopening restores the saved order and prunes newly owned
 songs locally; it does not rerank or contact the provider automatically. Failed
 refreshes retain the previous list, and unreadable library metadata blocks new
@@ -100,22 +97,6 @@ title/artist metadata. Alternate uploads merge by cleaned recording metadata.
 These heuristics can miss duplicates with incomplete tags or conflate versions.
 The first search result is also an approximate seed match.
 
-## Product outcome
-
-| Area | Implemented outcome |
-|---|---|
-| Continuity | Ordered suggestions, seen history and dismissals persist per library root and exact playlist document; reopening restores them without an automatic provider refresh |
-| User control | Recommendations default on; Settings controls enablement and the 3–8 count. Refresh advances unseen candidates, and left swipe dismisses a recording for that playlist |
-| Preview | Displayed suggestions warm in the background. A tap plays up to 30 seconds from prepared local audio, starting one-third into the recording, capped at a 60-second start |
-| Temporary audio | Up to 20 complete recordings are retained separately from the permanent library; compatible audio is shared across preparation, replay and adding, with in-use recordings protected from eviction |
-| Permanent additions | **+** targets the current playlist; the adjacent destination action targets another selected local playlist. Compatible temporary bytes or existing library audio are reused |
-| Failure handling | Partial seed successes remain usable; an unreadable library blocks ranking, failed refreshes retain the prior batch, and background warming failures allow an explicit retry |
-
-Preparation downloads full recordings, including background warming; the
-30-second preview limit does not limit transfer size. Android can clear temporary
-cache files. Permanent audio publication and playlist append are separate steps,
-so an append failure can leave saved library audio.
-
 ## Python research code
 
 `src/recommender` tries out models that are not in the app. It reads the playlists and `downloaded.json` of an
@@ -168,4 +149,4 @@ savings or comparative model-quality measurements are claimed here.
 - [Partial-result handling and seed metadata reuse](../../audiopile-app/app/src/main/java/com/audiopile/app/recommendations/PlaylistRecommendationLoader.java)
 - [Batch diversity, seen history and dismissals](../../audiopile-app/app/src/main/java/com/audiopile/app/recommendations/RecommendationBatches.java)
 - [Ranking and non-music regression cases](../../audiopile-app/app/src/test/java/com/audiopile/app/recommendations/OnlineRecommenderTest.java)
-- [Module tests](../../audiopile-app/app/src/test/java/com/audiopile/app/recommendations) and [implementation/lifecycle details](../../audiopile-app/docs/dev.readme.md#online-recommendations)
+- [Module tests](../../audiopile-app/app/src/test/java/com/audiopile/app/recommendations) and [implementation/lifecycle details](../audiopile-app/recommender.md#how-it-works)

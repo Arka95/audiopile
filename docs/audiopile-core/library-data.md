@@ -1,9 +1,25 @@
 # The Audiopile folder and its data
 
-An Audiopile library is one ordinary folder. It holds the music, the playlists and everything Audiopile knows about
-them, so copying the folder moves the whole library to another phone, drive or computer.
+An Audiopile library is one ordinary folder that holds the music, the playlists and everything Audiopile knows about them.
 
 Related documents: [project README](../../README.md) | [core guide](README.md) | [core developer guide](dev.readme.md)
+
+## Plug and play from any storage
+
+The library is a convention: fixed folder names, CSV files and relative paths. Any storage that follows it is a complete
+library. Keep `Audiopile` on a USB (OTG) drive, plug it into another phone, choose the folder in
+**Settings > Library location**, and its playlists, songs and sync history are there without an import or conversion.
+
+| Choice | What it makes possible |
+|---|---|
+| Fixed `Music`, `Playlists` and `data` folders | Audiopile finds everything once you choose the folder, and creates any folder that is missing |
+| CSV files for playlists and songs | The data travels with the music, needs no database or server, and opens in any spreadsheet or text editor |
+| M3U playlists and tags inside the audio | Other players can use the same drive |
+| Paths relative to the folder | Nothing changes when the drive gets another name or letter |
+
+The app and the [command-line program](README.md#try-it-with-the-command-line) follow the same convention, so a library filled
+on a computer plays on the phone. The storage must be writable. Use a library from one device at a time, because two devices
+writing to it can overwrite each other's changes.
 
 ## Folder structure
 
@@ -27,16 +43,12 @@ folder.
 
 ### Example files
 
-[`docs/data`](../data) holds copies of the CSV files from a real library, taken on 2 January 2027. Use them to see what
-each column looks like; Audiopile does not read them.
-
-| Example | Contents |
-|---|---|
-| [`amazonmusic.playlists.csv`](../data/amazonmusic.playlists.csv) | 43 remote playlists: 42 from Amazon Music, 1 from Apple Music |
-| [`all_songs.partial.csv`](../data/all_songs.partial.csv) | 1,633 songs: 1,632 downloaded, 1 failed |
-| [`blacklisted.csv`](../data/blacklisted.csv) | 7 blocked songs |
+[`docs/data`](../data) holds the CSV files of a real library from 2 January 2027: 43 remote playlists, their 1,633 songs and
+7 blocked songs.
 
 ## How the files connect
+
+The [entity relationship diagram](metadata.md#entity-relationship-diagram) shows these links as a picture.
 
 | From | Link | To |
 |---|---|---|
@@ -119,8 +131,7 @@ One row per song per playlist. `song_title` and `playlist_url` are required colu
 ## Blocked songs: `blacklisted.csv`
 
 One row per song, with the columns `song_id`, `song_title` and `artist_name`. Deleting a song with **Prevent future
-downloads** checked adds a row. A row without an ID blocks by title and artist. The list applies to songs in every
-playlist; playlists themselves are never blocked.
+downloads** checked adds a row, and removing the row allows the song again. A row without an ID blocks by title and artist.
 
 ## Downloaded audio: `downloaded.json`
 
@@ -149,7 +160,7 @@ found. Existing records are trusted without checking that the file is still ther
 
 ## Local playlists: `Playlists/*.m3u`
 
-Playlists are UTF-8 text, placed directly in `Playlists`:
+Playlists are standard M3U files placed directly in `Playlists`, with one extra line for each synced song:
 
 ```m3u
 #EXTM3U
@@ -158,14 +169,8 @@ Playlists are UTF-8 text, placed directly in `Playlists`:
 ../Music/Rondo Alla Turca (Piano) [e11ylXxhHoE] [989bf6795857].mp3
 ```
 
-| Line | Meaning |
-|---|---|
-| `#EXTM3U` | Marks the file as an extended M3U playlist |
-| `#AUDIOPILE-KEY` | The `song_key` this entry came from, so an interrupted sync does not add it twice. Songs you add yourself have none |
-| `#EXTINF` | Length in seconds, artist and title |
-| Last line | Path to the audio, relative to the playlist file |
-
-Other players ignore the Audiopile line. Lines written by other programs are kept when Audiopile edits the file.
+`#AUDIOPILE-KEY` is the `song_key` the entry came from, so an interrupted sync does not add it twice. Songs you add yourself
+have none. Other players ignore the line, and Audiopile keeps the lines other programs write.
 
 ## Audio names: `Music`
 
@@ -175,8 +180,7 @@ yourself can have any name and can be in subfolders.
 
 ## Working on any filesystem
 
-Nothing in the folder records where the folder is. The program that opens the library knows its location; everything
-inside is relative to it. The library therefore works on internal storage, an SD card, a USB-C drive or a computer disk.
+These rules keep a library valid on Android, Windows, Linux and macOS, whatever format the drive uses:
 
 | Rule | Reason |
 |---|---|
@@ -189,32 +193,27 @@ inside is relative to it. The library therefore works on internal storage, an SD
 | Playlist names that differ only in letter case count as the same playlist | Some filesystems treat them as one file |
 | Text is UTF-8. CSV files are written with a byte-order mark and Windows line endings; files without them are read too | Names in every script survive, and spreadsheets recognise the encoding |
 
-**When copying a library**
+Two limits matter when copying to another filesystem:
 
-- Finish or cancel downloads, then copy the whole `Audiopile` folder.
-- Keep file names and letter case unchanged. Linux and some drives treat `Song.mp3` and `song.mp3` as different files.
-- Most filesystems limit a name to 255 characters, but Linux and Android count 255 bytes. Hindi and Japanese
-  letters take three bytes each, so a very long title in those scripts can exceed the limit. The longest name in the
-  example library is 231 bytes.
+- **Letter case:** Linux and some drives treat `Song.mp3` and `song.mp3` as different files, so keep names unchanged.
+- **Long names:** most filesystems allow 255 characters, but Linux and Android count 255 bytes. Hindi and Japanese letters
+  take three bytes each.
 
 ### Safe writing
 
-A file is written completely under a temporary name and then replaces the old one, so an interrupted write leaves a
-complete old or new file. Names starting with a dot, such as `.download-….part` or `.audiopile-previous-…`, are these
-temporary files and backups. Audiopile does not list them as music or playlists.
+Files are written under a temporary name and then replace the old one, so an interrupted write leaves a complete old or new
+file. Names such as `.download-….part` and `.audiopile-previous-…` are these temporary files and backups.
 
 A program that supplies the library folder on another platform implements `ILibraryRoot`; see
 [Extension points](dev.readme.md#extension-points). `core-cli` has an implementation for ordinary folders.
 
 ## Editing the files yourself
 
-Finish or cancel downloads first, because Audiopile rewrites whole files, and keep a copy.
+Finish or cancel downloads first, because Audiopile rewrites whole files and would undo your change.
 
 | Change | Result |
 |---|---|
-| Remove a row from `blacklisted.csv` | The song can be downloaded at the next sync |
 | Change `local_playlist` | New songs go to that local playlist, which is created if it does not exist |
-| Edit, reorder or delete an M3U file | The remote playlist is unchanged. Sync recreates a deleted local playlist |
 | Add a playlist row with a name and link, leaving the other cells empty | The playlist appears under Remote Playlists and its songs arrive at the next sync |
 
 Every row needs the same number of cells as the header. Extra columns are accepted but removed at the next write. A
@@ -228,7 +227,6 @@ text, or use a text editor.
 | Missing | Effect |
 |---|---|
 | `amazonmusic.playlists.csv` and `all_songs.partial.csv` | Remote playlists are gone until you import their links again. Music and local playlists stay, and existing audio is reused |
-| `blacklisted.csv` | No song is blocked |
 | `downloaded.json` | Rebuilt from audio tags and the song list at the next import |
 | A file in `Playlists` | Recreated at the next sync when a remote playlist belongs to it |
-| A file in `Music` | Its entries stay but do not play. Put the file back from a copy: Audiopile does not notice that it is missing, so a sync does not download it again. [Recovery is planned](../todo/android-recovery.md#recovery) |
+| A file in `Music` | Its entries stay but do not play. Put the file back from a copy: Audiopile does not notice that it is missing, so a sync does not download it again. [Recovery is planned](../todo/planned-work.md#recovery) |

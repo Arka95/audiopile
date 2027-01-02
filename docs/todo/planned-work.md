@@ -1,9 +1,8 @@
-# Android follow-up
+# Planned work
 
-[Audiopile](../../README.md) | [Android user guide](../../audiopile-app/docs/README.md) |
-[Android development](../../audiopile-app/docs/dev.readme.md)
+[Back to Audiopile](../../README.md) | [App guide](../audiopile-app/README.md) | [Project development](../dev.readme.md)
 
-## Planned product enhancements
+## Features
 
 | Feature | Scope and acceptance |
 |---|---|
@@ -11,6 +10,7 @@
 | Remote playlist UI revamp | Show the last successful sync time and whether each song and playlist is downloaded, using a small download icon beside the item, similar to Amazon Music. Distinguish complete, partial, pending and failed states, and base availability on accessible local audio rather than catalog membership alone. |
 | Chromecast in Now Playing | Add receiver discovery/selection and casting controls to Now Playing, with clear connected, disconnected and reconnecting states. Verify supported audio formats and receiver access to the selected source. |
 | Google Drive playlist upload and streaming | Add an upload-icon action to send a playlist to Google Drive and support streaming authorized audio from Drive. Define whether uploads include referenced audio or only the playlist, how playlist paths resolve, and how sign-in, access loss and interrupted transfers are handled. |
+| Equalizer extensions | The proposed parts listed in [equalizer research](../research/equalizer.md), starting with ReplayGain. |
 
 ## Recovery
 

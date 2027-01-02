@@ -17,6 +17,7 @@ import com.audiopile.app.databinding.ItemImportJobBinding;
 import com.audiopile.app.jobs.FillDetailsJobs;
 import com.audiopile.app.jobs.ImportErrorCodes;
 import com.audiopile.app.jobs.ImportJobs;
+import com.audiopile.app.jobs.PlaylistRefreshJobs;
 import com.audiopile.app.jobs.RecommendedSongWorker;
 import com.audiopile.core.importing.ImportFailure;
 
@@ -53,6 +54,10 @@ public final class DownloadJobAdapter extends ListAdapter<WorkInfo, DownloadJobA
         }
         if (FillDetailsJobs.isPlaylist(job)) {
             bindFilledPlaylist(holder.binding, job);
+            return;
+        }
+        if (PlaylistRefreshJobs.isRemote(job)) {
+            bindRefresh(holder.binding, job);
             return;
         }
         ItemImportJobBinding view = holder.binding;
@@ -165,6 +170,32 @@ public final class DownloadJobAdapter extends ListAdapter<WorkInfo, DownloadJobA
         view.jobDetail.setVisibility(detail.isEmpty() ? View.GONE : View.VISIBLE);
         view.jobProgress.setIndeterminate(!finished && total == 0);
         view.jobProgress.setProgress(job.getState() == WorkInfo.State.SUCCEEDED && !ImportJobs.canRetry(job) ? 100
+                : total == 0 ? 0 : done * 100 / total);
+        bindAction(view, job, R.string.fill_details_retry);
+    }
+
+    /** Fills the row of a refresh of the remote playlists: how many playlists are done and one being read, then the result. */
+    private void bindRefresh(ItemImportJobBinding view, WorkInfo job) {
+        Context context = view.getRoot().getContext();
+        boolean finished = job.getState().isFinished();
+        int done = job.getProgress().getInt("done", 0);
+        int total = job.getProgress().getInt("total", 0);
+        view.jobName.setText(R.string.refresh_remote_playlists);
+        view.jobStatus.setText(switch (job.getState()) {
+            case CANCELLED -> R.string.job_cancelled;
+            case FAILED -> R.string.fill_details_stopped;
+            case SUCCEEDED -> ImportJobs.canRetry(job) ? R.string.job_partial_sync : R.string.job_completed;
+            case RUNNING -> R.string.updating_song_lists;
+            default -> R.string.job_queued;
+        });
+        String message = job.getOutputData().getString("message");
+        String detail = finished ? message == null ? "" : message
+                : total == 0 ? "" : context.getString(R.string.refresh_progress,
+                        done, total, job.getProgress().getString("name"));
+        view.jobDetail.setText(detail);
+        view.jobDetail.setVisibility(detail.isEmpty() ? View.GONE : View.VISIBLE);
+        view.jobProgress.setIndeterminate(!finished && total == 0);
+        view.jobProgress.setProgress(job.getState() == WorkInfo.State.SUCCEEDED ? 100
                 : total == 0 ? 0 : done * 100 / total);
         bindAction(view, job, R.string.fill_details_retry);
     }

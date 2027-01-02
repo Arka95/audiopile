@@ -1,102 +1,24 @@
 # Audiopile core
 
-`core` is a platform-independent Java 17 library that imports a playlist or audio link into a music library. It reads the
-playlist from its provider, downloads and tags each Track's Audio, records the Track in a playlist Store and
-publishes an M3U playlist file. It has no Android, JDBC or desktop-graphics dependency, so the same code runs on a
-desktop JVM (through [`core-cli`](#try-it-with-the-command-line)) and inside the Android app.
+[Back to Audiopile](../../README.md) | [Core development](dev.readme.md) | [Android app](../audiopile-app/README.md)
 
-**Start with [The Audiopile folder and its data](library-data.md)** to understand what a library contains, how its files
-refer to each other and how to move it between devices.
+Core is a Java 17 library that turns a playlist or song link into tagged audio files and playlists in an ordinary folder.
+The Android app and the [command-line program](#try-it-with-the-command-line) both use it.
 
-Related documents: [project README](../../README.md) | [core developer guide](dev.readme.md) |
-[Android app guide](../../audiopile-app/docs/README.md)
+| Guide | Explains |
+|---|---|
+| [The Audiopile folder and its data](library-data.md) | Every file and column, how they refer to each other, and moving a library. **Start here** |
+| [Playlists and audio tags](metadata.md) | Entity relationship diagram, playlist, sync and merge rules, ID3 and other tags, and filling missing details |
+| [Importing](importing.md) | How links are read and audio is downloaded, retries, and several playlists |
+| [Core development](dev.readme.md) | Packages, adding a provider, and tests |
 
 ## What it does
 
 | Input | Step and responsibility | Output |
 |---|---|---|
-| Playlist link (Spotify, Apple Music, Amazon Music or YouTube) | **Import playlist**: choose the provider importer, read the playlist and its Tracks, validate them, save the playlist and add newly found Tracks to the Store. A retry-only run skips the provider and reuses the stored Tracks. | Playlist and Track rows in the Store |
-| Tracks that have no Audio yet | **Download audio**: find a matching YouTube Audio candidate for each Track, download it, repackage it as a single-track M4A (or keep WebM), write the title, artist, album, album artist, genre and CoverArt tags that are known, and save the file in the library. Each Track's result is saved as soon as it is known, so an interrupted run can resume. | Audio files in the library's `Music` folder; per-Track outcome in the Store |
-| Downloaded Tracks | **Publish playlists**: write the playlist's M3U file, reconcile the audio index with the Store, and record the sync time when every Track succeeded. This step also runs after a failure or cancellation, so Audio that was downloaded is never left unpublished. | `Playlists/<name>.m3u` file |
-
-The run returns an `ImportWorkflow.Report` with counts of downloaded, reused and failed Tracks, and calls an
-`IProgressListener` and a metric-event consumer while it works.
-
-A Track whose download is refused with HTTP 403 (`access_denied`) is retried with a newly extracted stream link for the
-same video (a 403 is usually a bad link, not a bad video); if the same video is refused again, another search result is
-used. A Track that needs sign-in (`auth_required`) is retried with another search result. Each Track gets up to three
-attempts before it is reported as failed.
-
-### Details each provider gives
-
-| Provider | Album | Album artist | Genre |
-|---|---|---|---|
-| Amazon Music | Yes | No | No |
-| Apple Music | Yes | Yes | Yes |
-| Spotify | Yes | No | No |
-| YouTube | Official audio only | No | No |
-
-A Track without an album gets the one named by the YouTube video it is downloaded from, when that video is official
-audio. `EnrichmentJob` can fill what is still missing.
-
-### Import one audio
-
-`AudioImportJob` imports a link to a single Audio. The provider importer decides whether a link names a playlist or one
-Audio (`LinkType`).
-
-| Input | Step and responsibility | Output |
-|---|---|---|
-| Audio link | Read the title, artist and provider ID, then look for the same Audio in the library by the rules playlist imports use. Existing Audio without CoverArt gets it when CoverArt is enabled. | The existing file, or none |
-| Audio that is not in the library | Download it with the same retries as a playlist Track, tag it and save it | Audio file in `Music` |
-
-The result holds the Track details, the library path and whether the file was reused. The playlist Store is unchanged.
-
-### Fill missing details
-
-`EnrichmentJob` completes audio that is already in the library with details from
-[MusicBrainz](https://musicbrainz.org/) and the [Cover Art Archive](https://coverartarchive.org/).
-
-| Input | Step and responsibility | Output |
-|---|---|---|
-| Audio files in the library | Look up each file by title, artist and length, then add its cover, genre, album and album artist where they are blank. Tags that already have a value are kept. | Updated files and a count per outcome |
-
-The host decides whether covers are added; the text details are always filled. M4A and MP3 files can hold all four
-details; WebM files get the text tags. FLAC, OGG, Opus and WAV files are reported as
-unsupported. The run stops with a reason when MusicBrainz cannot be reached or refuses the lookup.
-
-### Import several playlists as one job
-
-`MultiPlaylistImportJob` imports a list of playlist links as one job. A Track that appears in several playlists is
-downloaded once, and every playlist that contains it is published with that Audio.
-
-| Input | Step and responsibility | Output |
-|---|---|---|
-| Playlist links | **Parse**: read each link in order and stage its playlist and Tracks with the time it took. A link that cannot be read is recorded and skipped; the other links continue. | Staged playlists, per-playlist parse time |
-| Staged playlists | **Store**: save each playlist and its new Tracks through the same step as a single import. | Playlist and Track rows in the Store |
-| Distinct Tracks | **Download**: page through the distinct Tracks of all playlists, download each once and save the result for every occurrence. | Audio files; per-Track outcome in the Store |
-| Stored playlists | **Publish**: write each playlist's M3U file, even after a failure or cancellation. | `Playlists/<name>.m3u` files |
-
-```java
-MultiPlaylistImportJob.Report report = new MultiPlaylistImportJob(host, options, developerOptions)
-        .run(urls, cancellation, progressListener, metricEvents::add);
-```
-
-The report holds the job status, one outcome per playlist, the distinct Track and occurrence counts, and the parse,
-download and total times. The status is `COMPLETED`; `PARTIAL` when a playlist could not be imported or a Track
-failed to download; a cancelled or failed job throws (after publishing what was downloaded) and is recorded as
-`CANCELLED` or `FAILED` when performance stats are on.
-
-### Developer options
-
-`DeveloperOptions` holds two opt-in switches, both off by default.
-
-| Switch | Effect when on | Databases it opens |
-|---|---|---|
-| Database staging (`databaseStaging`) | Keep the parsed playlists in a database instead of in memory, so very large jobs need little memory. The job's rows are deleted when it ends, also after a failure or cancellation. | `import-staging.sqlite` |
-| Performance stats (`recordPerformance`) | Record one summary per job and one row per download attempt, including the full failure trace of a failed job. Stats are kept for 7 days and then deleted. | `performance-stats.sqlite` |
-
-When a switch is off its database is never opened. When either is on, the start of a job also recovers earlier jobs
-that were interrupted: a job still `RUNNING` after 24 hours is marked `ABANDONED` and its staged rows are deleted.
+| Spotify, Apple Music, Amazon Music or YouTube link | Read the playlist and save it with its new Tracks | Rows in the CSV files |
+| Tracks without audio | Find each one on YouTube, download it and write its tags | Audio in `Music` |
+| Downloaded Tracks | Add them to the local playlist | M3U file in `Playlists` |
 
 ## Vocabulary
 
@@ -109,15 +31,9 @@ that were interrupted: a job still `RUNNING` after 24 hours is marked `ABANDONED
 | Library root | The folder that holds `Music`, `Playlists` and `data`; see [its structure](library-data.md#folder-structure) |
 | Host | The application that embeds core and supplies the platform pieces |
 
-## Prerequisites
-
-- JDK 17 and Gradle 8.9 (the project has no Gradle wrapper).
-- Network access to the playlist provider and to YouTube for real imports. The tests use fakes and need no network.
-
 ## Use it from code
 
-`PlaylistImportJob` is the single entry point. A host creates it with its platform pieces and the per-run options,
-then calls `run`.
+Create a job with the host's pieces and the options for this run, then call `run`. This imports one playlist:
 
 ```java
 PlaylistImportJob.Host host = new PlaylistImportJob.Host(
@@ -136,7 +52,17 @@ ImportWorkflow.Report report = new PlaylistImportJob(host, options)
 | Browser | `IBrowserSession.IFactory` | Render Amazon Music pages; pass `Host.NO_BROWSER` to reject Amazon links |
 | Work folder | `File` | Temporary files for downloads |
 
-`core-cli` contains complete reference implementations of these pieces for a desktop.
+| Job | What it does |
+|---|---|
+| `PlaylistImportJob` | Imports or syncs one playlist |
+| `MultiPlaylistImportJob` | Imports [several playlists](importing.md#several-playlists) and downloads a shared Track once |
+| `AudioImportJob` | Imports a link to one song, or returns the file already in the library. Playlists stay unchanged |
+| `EnrichmentJob` | [Fills missing details](metadata.md#fill-missing-details) of audio in the library |
+
+`core-cli` contains complete examples of the host pieces for a desktop.
+
+To add core to your own project, from source or as a jar, follow
+[Use core in another project](../dev.readme.md#use-core-in-another-project).
 
 ## Try it with the command line
 
@@ -183,13 +109,4 @@ core-cli\build\install\core-cli\bin\core-cli.bat import-many <url> <url> --file 
 | `--record-performance` | Record job and download timings in the `performance-stats` database for 7 days |
 
 It prints the status, one line per playlist and the totals, and exits with 0 only when the job is `COMPLETED`.
-Both databases are created in `--state-dir`.
-
-## Run the tests
-
-From the `audiopile-core` folder, this runs the unit tests of both modules and the two build guards (no Android SDK
-and no package cycles):
-
-```
-gradle :core:test :core-cli:test :core:checkPlatformNeutral :core:checkPackageDependencies
-```
+Both [databases](importing.md#developer-databases) are created in `--state-dir`.

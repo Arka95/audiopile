@@ -45,10 +45,11 @@ public final class ImportJobs {
     static final String JOB_TAG = "job:";
     private ImportJobs() {}
 
-    /** Follows everything Downloads lists: imports, songs being added to a playlist and playlists being filled. */
+    /** Follows everything Downloads lists: imports, songs being added to a playlist, playlists being filled and remote refreshes. */
     public static LiveData<List<WorkInfo>> downloads(Context context) {
         return WorkManager.getInstance(context).getWorkInfosLiveData(
-                WorkQuery.fromTags(List.of(TAG, RecommendedSongWorker.TAG, FillDetailsJobs.PLAYLIST_TAG)));
+                WorkQuery.fromTags(List.of(TAG, RecommendedSongWorker.TAG, FillDetailsJobs.PLAYLIST_TAG,
+                        PlaylistRefreshJobs.REMOTE_TAG)));
     }
 
     /** Whether the job downloads one song into a chosen playlist, from recommendations or from Search. */
@@ -158,6 +159,11 @@ public final class ImportJobs {
         if (FillDetailsJobs.isPlaylist(job)) {
             Uri root = new LibraryPreferences(context).getLibraryRoot();
             if (root != null) FillDetailsJobs.retry(context, root.toString(), job, created);
+            return;
+        }
+        if (PlaylistRefreshJobs.isRemote(job)) {
+            Uri root = new LibraryPreferences(context).getLibraryRoot();
+            if (root != null) PlaylistRefreshJobs.retry(context, root.toString(), job, created);
             return;
         }
         OneTimeWorkRequest attempt;

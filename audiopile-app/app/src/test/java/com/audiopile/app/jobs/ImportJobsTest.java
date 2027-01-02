@@ -111,6 +111,19 @@ public class ImportJobsTest {
         assertFalse(ImportJobs.isAudio(job(UUID.randomUUID(), WorkInfo.State.FAILED, "", 1, 0)));
     }
 
+    @Test public void aRemoteRefreshIsRetriableOnlyWhenItOrAPlaylistFailed() {
+        assertTrue(ImportJobs.canRetry(refresh(WorkInfo.State.FAILED, 0)));
+        assertTrue(ImportJobs.canRetry(refresh(WorkInfo.State.SUCCEEDED, 1)));
+        assertFalse(ImportJobs.canRetry(refresh(WorkInfo.State.SUCCEEDED, 0)));
+        assertEquals("", ImportJobs.songUrl(refresh(WorkInfo.State.RUNNING, 0)));
+    }
+
+    private static WorkInfo refresh(WorkInfo.State state, int failed) {
+        return new WorkInfo(UUID.randomUUID(), state,
+                Set.of(PlaylistRefreshJobs.TAG, PlaylistRefreshJobs.REMOTE_TAG, "job:" + UUID.randomUUID(), "created:1"),
+                new Data.Builder().putInt("failed", failed).build());
+    }
+
     private static WorkInfo multiple(WorkInfo.State state, Data output) {
         return new WorkInfo(UUID.randomUUID(), state,
                 Set.of(ImportJobs.TAG, ImportJobs.MULTIPLE_TAG, "job:" + UUID.randomUUID(), "created:1"), output);

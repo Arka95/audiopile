@@ -1,6 +1,12 @@
-# Default Album Art Prompt
+# Playlist cover art
 
-Use this reusable prompt for future playlist-theme artwork. Replace the bracketed fields for each image.
+[App guide](README.md) | [App development](dev.readme.md)
+
+How to make and add the playlist covers that come with the app.
+
+## Image prompt
+
+Replace the bracketed parts for each picture.
 
 > Create square 1:1 original album-cover art for **[PLAYLIST THEME]**. The unmistakable main subject is **[CENTRAL SUBJECT]**, centered and occupying roughly 55–70% of the image. Keep the subject clear and visually dominant at 256×256; use smaller secondary motifs only to frame it.
 >
@@ -18,11 +24,11 @@ Use this reusable prompt for future playlist-theme artwork. Replace the brackete
 | Underwater | Jellyfish above a visible seabed | Deep teal/cobalt water, filtered sunlight, coral and sea plants |
 | Gym | Metallic dumbbell | Gunmetal, silver and chrome with orange-red flames and ember reflections |
 
-## App resources
+## Add a cover
 
-Bundled covers are 256×256 lossless WebP images in `app/src/main/res/drawable-nodpi`,
-named `<name>_art.webp`. `PlaylistArtwork` and `playlist_artwork_choices`
-share the same ordering; retain existing slots when replacing or renaming covers
-so saved playlist selections continue to resolve to their corresponding artwork.
-The jellyfish cover is `underwater_art.webp`, the record is `vinyl_art.webp`,
-and the crowned theatrical mask is `royal_opera_art.webp`.
+1. Save the picture as a 256x256 lossless WebP named `<name>_art.webp` in
+   `audiopile-app/app/src/main/res/drawable-nodpi`.
+2. Add it to the end of `PlaylistCoverArt` and its name to the end of `playlist_cover_art_choices` in
+   `res/values/strings.xml`. Both lists must have the same order.
+
+Keep existing positions when replacing or renaming a cover, because playlists remember their choice by position.

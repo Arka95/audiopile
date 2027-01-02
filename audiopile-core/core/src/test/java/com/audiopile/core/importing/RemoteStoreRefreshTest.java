@@ -13,7 +13,10 @@ import java.io.IOException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.ReentrantLock;
 import org.junit.Test;
 
 import static org.junit.Assert.*;
@@ -99,6 +102,7 @@ public class RemoteStoreRefreshTest {
                 return new ProviderPlaylist(source, "Other updated", List.of(track("two")), true, 1);
             });
             assertEquals(new RemoteStoreRefresh.Report(1, 0, 1), report);
+            assertEquals(List.of("Original 0/2", "Other 1/2"), fixture.progress);
             assertEquals("one", store.tracks(URL).get(0).key());
             assertEquals("Other updated", store.playlist(OTHER).name());
             var wrongSource = fixture.refresh(store, (source, cancellation) ->
@@ -135,7 +139,7 @@ public class RemoteStoreRefreshTest {
             assertThrows(InterruptedException.class, () ->
                     new RemoteStoreRefresh(fixture.saved(store), provider, () -> {
                         if (cancelled.get()) throw new InterruptedException();
-                    }).run());
+                    }, (name, done, total) -> {}, 1, () -> {}).run(Long.MAX_VALUE));
             assertEquals(1, store.tracks(URL).size());
         }
     }
@@ -179,6 +183,41 @@ public class RemoteStoreRefreshTest {
         }
     }
 
+    @Test public void aStoppedRefreshContinuesWithThePlaylistsNotUpdatedSinceItWasAskedFor() throws Exception {
+        Fixture fixture = new Fixture();
+        try (IPlaylistStore store = fixture.open()) {
+            store.putPlaylist(new StoredPlaylist(URL, "Done", false, 1, 100));
+            store.putPlaylist(new StoredPlaylist(OTHER, "Left", true, 1, 99));
+
+            var report = fixture.refresh(store, 100, 1, (source, cancellation) -> {
+                assertEquals(OTHER, source.url());
+                return new ProviderPlaylist(source, "Left", List.of(track("one")), true, 1);
+            });
+
+            assertEquals(new RemoteStoreRefresh.Report(2, 1, 0), report);
+            assertEquals(List.of("Left 1/2"), fixture.progress);
+        }
+    }
+
+    @Test public void playlistsAreReadAtTheSameTimeButSavedOneAfterAnother() throws Exception {
+        Fixture fixture = new Fixture();
+        CountDownLatch bothReading = new CountDownLatch(2);
+        try (IPlaylistStore store = fixture.open()) {
+            store.putPlaylist(new StoredPlaylist(OTHER, "Other", true, 1, 0));
+
+            var report = fixture.refresh(store, Long.MAX_VALUE, 2, (source, cancellation) -> {
+                bothReading.countDown();
+                assertTrue(bothReading.await(10, TimeUnit.SECONDS));
+                return new ProviderPlaylist(source, "Read", List.of(track("one")), true, 1);
+            });
+
+            assertEquals(new RemoteStoreRefresh.Report(2, 0, 0), report);
+            assertEquals(1, store.tracks(URL).size());
+            assertEquals(1, store.tracks(OTHER).size());
+            assertTrue(fixture.progress.get(2).endsWith(" 1/2"));
+        }
+    }
+
     private static ProviderTrack track(String id) {
         return new ProviderTrack(id, id, "Artist", "", 1, 180, "");
     }
@@ -188,6 +227,8 @@ public class RemoteStoreRefreshTest {
         final TrackBlacklist blacklist = new TrackBlacklist("");
         boolean failNextPlaylistWrite;
         boolean inUse;
+        final ReentrantLock saving = new ReentrantLock();
+        final List<String> progress = new java.util.ArrayList<>();
 
         Fixture() throws Exception {
             try (IPlaylistStore store = open()) {
@@ -209,18 +250,28 @@ public class RemoteStoreRefreshTest {
         }
 
         RemoteStoreRefresh.Report refresh(IPlaylistStore store, IPlaylistImporter provider) throws Exception {
-            return new RemoteStoreRefresh(saved(store), provider, () -> {}).run();
+            return refresh(store, Long.MAX_VALUE, 1, provider);
+        }
+
+        RemoteStoreRefresh.Report refresh(IPlaylistStore store, long since, int parallelism, IPlaylistImporter provider)
+                throws Exception {
+            return new RemoteStoreRefresh(saved(store), provider, () -> {},
+                    (name, done, total) -> progress.add(name + " " + done + "/" + total), parallelism, () -> {}).run(since);
         }
 
         /** Lends the test's Store for each step and records whether it is in use. */
         RemoteStoreRefresh.IOpener saved(IPlaylistStore store) {
             return () -> {
+                saving.lock();
                 assertFalse(inUse);
                 inUse = true;
                 return new RemoteStoreRefresh.ISaved() {
                     @Override public IPlaylistStore store() { return store; }
                     @Override public TrackBlacklist blacklist() { return blacklist; }
-                    @Override public void close() { inUse = false; }
+                    @Override public void close() {
+                        inUse = false;
+                        saving.unlock();
+                    }
                 };
             };
         }

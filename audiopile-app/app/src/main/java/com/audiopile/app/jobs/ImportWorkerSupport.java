@@ -10,6 +10,7 @@ import android.os.Build;
 import androidx.annotation.StringRes;
 import androidx.core.app.NotificationCompat;
 import androidx.work.ForegroundInfo;
+import androidx.work.ListenableWorker;
 import androidx.work.WorkManager;
 import androidx.work.Worker;
 
@@ -25,7 +26,7 @@ import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 
 /**
- * Android pieces the download and fill-details jobs share: the foreground data-sync notification, the cancellation check that maps WorkManager's stop signal to core, and the diagnostics report.
+ * Android pieces the download, fill-details and refresh jobs share: the foreground data-sync notification, the cancellation check that maps WorkManager's stop signal to core, and the diagnostics report.
  *
  * <p>Stateless; each method takes what it needs from the calling worker so the workers differ only in what they run.
  */
@@ -63,7 +64,7 @@ final class ImportWorkerSupport {
      * Shows the job's notification and waits until it is up. Android can refuse it while the app is in the background
      * or after its daily limit; that is logged and the job runs on without one.
      */
-    static void show(Worker worker, ForegroundInfo notification) throws InterruptedException {
+    static void show(ListenableWorker worker, ForegroundInfo notification) throws InterruptedException {
         try {
             worker.setForegroundAsync(notification).get();
         } catch (ExecutionException refused) {

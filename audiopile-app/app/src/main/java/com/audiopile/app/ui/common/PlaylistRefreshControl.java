@@ -11,6 +11,7 @@ import androidx.work.WorkManager;
 import com.audiopile.app.R;
 import com.audiopile.app.data.storage.LibraryPreferences;
 import com.audiopile.app.jobs.PlaylistRefreshJobs;
+import com.audiopile.app.ui.home.DownloadsActivity;
 import com.google.android.material.snackbar.Snackbar;
 
 import java.util.HashSet;
@@ -19,7 +20,10 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 
-/** Shares lifecycle-aware pull animation and durable refresh observation across playlist screens. */
+/**
+ * Starts a refresh when a playlist screen is pulled down, and reloads the screen when it ends. A local refresh is short
+ * and shows the spinner; a remote one shows its progress in Downloads, which the message shown here opens.
+ */
 public final class PlaylistRefreshControl {
     private final AppCompatActivity owner;
     private final SwipeRefreshLayout swipe;
@@ -69,12 +73,13 @@ public final class PlaylistRefreshControl {
             boolean currentMode = PlaylistRefreshJobs.isRemote(job) == remoteMode.getAsBoolean();
             if (!job.getState().isFinished()) {
                 observed.add(job.getId());
-                refreshing |= currentMode;
+                refreshing |= currentMode && !remoteMode.getAsBoolean();
             } else if (observed.remove(job.getId())) {
                 completed = true;
                 if (currentMode) {
                     message = job.getOutputData().getString("message");
-                    if (message == null) message = owner.getString(R.string.playlist_refresh_failed);
+                    if (message == null) message = owner.getString(job.getState() == WorkInfo.State.CANCELLED
+                            ? R.string.refresh_cancelled : R.string.playlist_refresh_failed);
                 }
             }
         }
@@ -97,7 +102,10 @@ public final class PlaylistRefreshControl {
         update();
         if (confirmation != null || latest.stream().anyMatch(job -> !job.getState().isFinished()
                 && job.getTags().contains(PlaylistRefreshJobs.rootTag(root.toString()))
-                && PlaylistRefreshJobs.isRemote(job) == remote)) return;
+                && PlaylistRefreshJobs.isRemote(job) == remote)) {
+            if (remote && confirmation == null) showStarted();
+            return;
+        }
         confirmation = UiPrompts.confirm(owner, R.string.refresh_playlists,
                 owner.getString(remote ? R.string.refresh_remote_playlists_question
                         : R.string.refresh_local_playlists_question), R.string.refresh, () -> {
@@ -105,12 +113,19 @@ public final class PlaylistRefreshControl {
                         Snackbar.make(swipe, R.string.refresh_library_changed, Snackbar.LENGTH_LONG).show();
                         return;
                     }
-                    swipe.setRefreshing(true);
+                    if (remote) showStarted(); else swipe.setRefreshing(true);
                     observed.add(PlaylistRefreshJobs.enqueue(owner, root.toString(), remote).getId());
                 });
         confirmation.setOnDismissListener(ignored -> {
             confirmation = null;
             if (!owner.isDestroyed()) update();
         });
+    }
+
+    /** Says that the song lists are being updated, with a button that opens the progress in Downloads. */
+    private void showStarted() {
+        Snackbar.make(swipe, R.string.updating_song_lists, Snackbar.LENGTH_LONG)
+                .setAction(R.string.view_progress,
+                        view -> owner.startActivity(DownloadsActivity.createIntent(owner, null))).show();
     }
 }

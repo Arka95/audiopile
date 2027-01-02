@@ -31,6 +31,7 @@ import com.audiopile.core.model.PlaylistLink;
 import com.audiopile.core.model.SharedLink;
 import com.audiopile.app.jobs.FillDetailsJobs;
 import com.audiopile.app.jobs.ImportJobs;
+import com.audiopile.app.jobs.PlaylistRefreshJobs;
 import com.audiopile.app.recommendations.OnlineTrack;
 import com.audiopile.app.ui.common.AddDownloadDialog;
 import com.audiopile.app.ui.common.PlaylistActionsViewModel;
@@ -434,7 +435,7 @@ public final class MainActivity extends NavigationActivity {
             activeDownloads = active.size();
             jobsLoaded = true;
             unfinishedJobs = active.stream().anyMatch(job -> !ImportJobs.isSongForPlaylist(job)
-                    && !FillDetailsJobs.isPlaylist(job));
+                    && !FillDetailsJobs.isPlaylist(job) && !PlaylistRefreshJobs.isRemote(job));
             if (downloadsIcon != null) downloadsIcon.setActive(activeDownloads > 0);
             if (finished && viewModel.isConfigured()) viewModel.refresh();
         });

@@ -57,7 +57,7 @@ public class PlaylistImportJobTest {
         }
 
         RemoteStoreRefresh.Report report = job(host)
-                .refreshRemote(new ReentrantLock(), () -> {}, new ImportMetrics("test"));
+                .refreshRemote(new ReentrantLock(), Long.MAX_VALUE, () -> {}, (name, done, total) -> {}, new ImportMetrics("test"));
 
         assertEquals(new RemoteStoreRefresh.Report(0, 0, 1), report);
     }
@@ -68,7 +68,7 @@ public class PlaylistImportJobTest {
         host.root().csvFiles().write(CsvPlaylistStore.TRACK_FILE, "song_title,playlist_url\nTrack,\n");
 
         ImportFailure failure = assertThrows(ImportFailure.class, () -> job(host)
-                .refreshRemote(new ReentrantLock(), () -> {}, new ImportMetrics("test")));
+                .refreshRemote(new ReentrantLock(), Long.MAX_VALUE, () -> {}, (name, done, total) -> {}, new ImportMetrics("test")));
 
         assertEquals(ImportFailure.Code.DRIVE_STORE_INVALID, failure.code());
     }

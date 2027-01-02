@@ -1,11 +1,14 @@
-[Back to audiopile](../../README.md)
+[Back to Audiopile](../../README.md) | [Equalizer in the app](../audiopile-app/equalizer.md)
 
-# Equalizer research and design proposal
+# Equalizer research
 
-Status: partly implemented. Done: in-app DSP chain (preamp, parametric bands, tone,
-loudness, stereo, limiter), presets, AutoEQ import, per-output profiles. Still proposed:
-ReplayGain, dynamic EQ, device volume compensation, matched (cramping-free) filters,
-per-channel/Mid-Side bands and selectable pass-filter slopes.
+Background and the original design for the equalizer. [Equalizer](../audiopile-app/equalizer.md) describes what the app does
+today; where its ranges or presets differ from this page, that guide is right.
+
+| Part | Status |
+|---|---|
+| Preamp, parametric bands, bass and treble, loudness, stereo, limiter, presets, AutoEQ import, a profile for each output | In the app |
+| ReplayGain, dynamic EQ, device volume compensation, matched filters, separate left/right or mid/side bands, selectable filter slopes | Proposed |
 
 ## 1. How mobile equalizers work
 
@@ -116,23 +119,6 @@ Parametric building blocks:
 | Mud cut | Peak 300 Hz, −3 dB, Q 1.2 |
 
 AutoEQ presets: import per-headphone `ParametricEQ.txt` for the user's actual headphones.
-
-## 7. Implementation outline
-
-| Module | Responsibility |
-|---|---|
-| `audio.dsp.BiquadDesigner` | Pure functions: filter type, sample rate, frequency, gain, Q → coefficients (RBJ and matched variants) |
-| `audio.dsp.BiquadCascade` | Per-channel 64-bit transposed direct form II state and processing |
-| `audio.dsp.Limiter`, `Crossfeed`, `LoudnessCurve` | Independent DSP stages |
-| `audio.eq.EqualizerAudioProcessor` | Media3 `BaseAudioProcessor` running the chain, swapping coefficients atomically with smoothing |
-| `audio.eq.EqPreset`, `EqProfileStore` | Preset model, JSON persistence, output-device bindings |
-| `audio.eq.AutoEqImporter` | Parses AutoEQ / Equalizer APO text into `EqPreset` |
-| `ui.equalizer.EqualizerActivity` | Response curve with draggable nodes, band list, presets, tone, limiter, profile selector |
-| `PlaybackService` | Installs the processor in `DefaultAudioSink`; switches profiles on output-device change |
-
-UI essentials: live frequency-response curve, draggable nodes (x = frequency, y = gain, pinch = Q), numeric entry per field, A/B bypass, clipping indicator, undo.
-
-Testing: offline unit tests for coefficient magnitude responses, cascade stability at high Q/low frequency, limiter ceiling, and AutoEQ parsing using synthetic buffers.
 
 ## Sources
 

@@ -28,7 +28,8 @@ import java.util.concurrent.TimeUnit;
  * {@link PlaylistImportJob#refreshRemote}. It runs on its own thread, because the other jobs share one and would
  * wait for the slowest provider. The local branch holds the library configuration lock; the remote branch takes it only
  * to read or save playlists, and stops if the user chooses another library meanwhile. Both stop through
- * {@link #isStopped()}; the result's {@code message} output is the text the Playlists screen shows.
+ * {@link #isStopped()}; the result's {@code message} output is the text the Playlists and Downloads screens show. The
+ * remote branch also reports the playlist being read, for its row in Downloads.
  */
 public final class PlaylistRefreshWorker extends ListenableWorker {
     public PlaylistRefreshWorker(@NonNull Context context, @NonNull WorkerParameters parameters) {
@@ -86,23 +87,28 @@ public final class PlaylistRefreshWorker extends ListenableWorker {
 
     /**
      * Refreshes provider snapshots of every stored playlist through core, without downloading Audio or publishing
-     * playlist files. Provider failures are counted in the message; an invalid drive Store fails with its own text.
+     * playlist files. The notification keeps Android from stopping it after a few minutes, for example when the phone
+     * is warm; a run that is stopped anyway continues where it ended. Provider failures are counted in the message; an invalid drive Store fails with its own text.
      */
     private Result refreshRemote(AudiopileApplication app, ImportMetrics metrics) throws Exception {
         Uri root = requestedRoot(app);
         if (root == null) return failure(R.string.refresh_library_changed);
+        ImportWorkerSupport.show(this, ImportWorkerSupport.foreground(app, getId(),
+                R.string.refresh_remote_playlists, app.getString(R.string.updating_song_lists)));
         var preferences = new LibraryPreferences(app);
         PlaylistImportJob.Host host = AndroidImportHost.create(app, root, app.getPlaylistRepository());
         PlaylistImportJob job = new PlaylistImportJob(host, new PlaylistImportJob.Options(
                 preferences.getAudioSettings(), preferences.getMaxParallelDownloads(), false));
         try {
             RemoteStoreRefresh.Report report = job.refreshRemote(
-                    app.getLibraryConfigurationLock(), () -> {
+                    app.getLibraryConfigurationLock(), getInputData().getLong("since", Long.MAX_VALUE), () -> {
                         checkCancelled();
                         if (requestedRoot(app) == null) throw new InterruptedException();
-                    }, metrics);
-            return success(app.getString(R.string.remote_playlists_refreshed,
-                    report.refreshed(), report.incomplete(), report.failed()));
+                    }, (name, done, total) -> setProgressAsync(new Data.Builder()
+                            .putString("name", name).putInt("done", done).putInt("total", total).build()), metrics);
+            return Result.success(new Data.Builder().putInt("failed", report.failed())
+                    .putString("message", app.getString(R.string.remote_playlists_refreshed,
+                            report.refreshed(), report.incomplete(), report.failed())).build());
         } catch (ImportFailure failure) {
             if (failure.code() == ImportFailure.Code.DRIVE_STORE_INVALID) {
                 return failure(R.string.drive_store_invalid);
