@@ -4,7 +4,7 @@ import java.util.List;
 
 /**
  * Named band set that can be applied to any output profile.
- * A null preamp means "use automatic headroom"; AutoEQ imports carry an explicit value.
+ * A null preamp means "use automatic volume"; AutoEQ imports carry an explicit value.
  */
 public record EqPreset(String name, List<EqBand> bands, Double preampDb, boolean builtIn) {
     public EqPreset {

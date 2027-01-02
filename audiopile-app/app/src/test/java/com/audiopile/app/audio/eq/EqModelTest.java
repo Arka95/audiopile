@@ -14,10 +14,50 @@ import java.util.List;
 import java.util.Map;
 
 public class EqModelTest {
-    @Test public void autoPreampCancelsTheLargestBoost() {
-        EqSettings settings = EqSettings.defaults().withBands(List.of(EqBand.peak(1000, 6, 1.41)));
-        assertEquals(-6, EqFilterPlan.build(settings, 48_000).preampDb(), 0.05);
-        assertEquals(-2.5, EqFilterPlan.build(settings.withPreamp(false, -2.5), 48_000).preampDb(), 0);
+    @Test public void automaticVolumeOffsetsAddedLoudnessInsteadOfTheWholeBoost() {
+        EqSettings everything = EqSettings.defaults().withBands(List.of(
+                new EqBand(FilterType.LOW_SHELF, 1000, 5, 0.707, true),
+                new EqBand(FilterType.HIGH_SHELF, 1000, 5, 0.707, true)));
+        assertEquals(-5, preamp(everything), 0.1);
+        double bass = preamp(EqSettings.defaults().withTone(6, 0, 0));
+        assertTrue("bass " + bass, bass < 0 && bass > -2);
+        assertEquals(-2.5, preamp(everything.withPreamp(false, -2.5)), 0);
+    }
+
+    @Test public void automaticVolumeNeverAmplifiesAndLimitsVeryLargeBoosts() {
+        assertEquals(0, preamp(EqSettings.defaults()), 1e-9);
+        assertEquals(0, preamp(EqSettings.defaults().withTone(-12, -12, 0)), 0);
+        EqSettings narrow = EqSettings.defaults().withBands(List.of(EqBand.peak(50, 20, 4)));
+        EqFilterPlan plan = EqFilterPlan.build(narrow, 48_000);
+        assertEquals(6, plan.responseDb(50, 48_000) + plan.preampDb(), 0.2);
+    }
+
+    @Test public void musicalPresetsSoundClearlyDifferent() {
+        List<EqPreset> musical = EqPresets.builtIn().stream()
+                .filter(p -> p.bands().size() == EqPresets.GRAPHIC_FREQUENCIES.length
+                        && !p.name().equals("De-harsh")).toList();
+        for (int a = 0; a < musical.size(); a++) {
+            for (int b = a + 1; b < musical.size(); b++) {
+                double difference = averageDifferenceDb(musical.get(a), musical.get(b));
+                assertTrue(musical.get(a).name() + " / " + musical.get(b).name() + " " + difference, difference >= 1);
+            }
+        }
+    }
+
+    private static double preamp(EqSettings settings) {
+        return EqFilterPlan.build(settings, 48_000).preampDb();
+    }
+
+    /** Average gap between two curves from 30 Hz to 16 kHz after matching their overall level. */
+    private static double averageDifferenceDb(EqPreset a, EqPreset b) {
+        EqFilterPlan first = EqFilterPlan.build(EqSettings.defaults().withPreset(a), 48_000);
+        EqFilterPlan second = EqFilterPlan.build(EqSettings.defaults().withPreset(b), 48_000);
+        double[] gaps = java.util.stream.IntStream.range(0, 100).mapToDouble(i -> {
+            double frequency = 30 * Math.pow(16_000 / 30.0, i / 99.0);
+            return first.responseDb(frequency, 48_000) - second.responseDb(frequency, 48_000);
+        }).toArray();
+        double level = java.util.Arrays.stream(gaps).average().orElse(0);
+        return java.util.Arrays.stream(gaps).map(gap -> Math.abs(gap - level)).average().orElse(0);
     }
 
     @Test public void disabledBandsAndNeutralToneAddNoSections() {

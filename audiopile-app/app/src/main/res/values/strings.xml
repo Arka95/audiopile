@@ -347,7 +347,7 @@
     <string name="eq_section_tone">Tone and loudness</string>
     <string name="eq_section_stereo">Stereo</string>
     <string name="eq_section_profiles">Profiles</string>
-    <string name="eq_auto_preamp">Automatic headroom</string>
+    <string name="eq_auto_preamp">Automatic volume</string>
     <string name="eq_preamp">Preamp</string>
     <string name="eq_limiter">Peak limiter (prevents clipping)</string>
     <string name="eq_bass">Bass</string>
@@ -378,13 +378,13 @@
     <string name="eq_help_reference_note">Reference images show example settings.</string>
     <string name="eq_help_overview">Use <b>On</b> to compare processed and original sound. <b>Profile</b> identifies the settings being edited. Changes are saved automatically.</string>
     <string name="eq_help_curve_title">Response curve</string>
-    <string name="eq_help_curve">Bass is on the left; treble is on the right. Above 0 dB boosts; below cuts. Tap a point to select it, then drag sideways for frequency or up/down for gain on peak and shelf filters.</string>
-    <string name="eq_help_presets">Tap the preset button to load a curve; <b>+ Band</b> adds a filter.\nUse the equalizer menu to save/delete presets, import AutoEQ or reset bands to flat. Presets replace bands and preamp settings while retaining tone, stereo and limiter choices.</string>
+    <string name="eq_help_curve">Bass is on the left; treble is on the right. Above 0 dB boosts; below cuts. Each point is a band. Tap one to select it; the circled point is the one you are editing. Drag it sideways for frequency or up/down for gain on peak and shelf filters.</string>
+    <string name="eq_help_presets">Tap the preset button to load a curve; <b>+ Band</b> adds a point at 1 kHz, already selected, for you to drag into place.\nUse the equalizer menu to save/delete presets, import AutoEQ or reset bands to flat. Presets replace bands and preamp settings while retaining tone, stereo and limiter choices.</string>
     <string name="eq_help_bands_title">Band editor</string>
-    <string name="eq_help_bands">Tap a frequency chip to select a band. Its switch bypasses that band; the bin deletes it.\n<b>Frequency:</b> Pitch to adjust, in Hz or kHz.\n<b>Gain:</b> Boost or cut, in dB.\n<b>Q:</b> Lower is broader for peak filters; higher is narrower. Other shapes use Q for transition/resonance.</string>
+    <string name="eq_help_bands">These controls fine-tune the point selected on the curve. The switch bypasses that band; the bin deletes it.\n<b>Frequency:</b> Pitch to adjust, in Hz or kHz.\n<b>Gain:</b> Boost or cut, in dB.\n<b>Q:</b> Lower is broader for peak filters; higher is narrower. Other shapes use Q for transition/resonance.</string>
     <string name="eq_help_filters_title">Filter shapes</string>
     <string name="eq_help_filters">Tap the shape button, shown as <b>Peak</b>, to choose:\n<b>Peak:</b> Local boost/cut.\n<b>Low / High shelf:</b> Boost/cut below / above a frequency.\n<b>Low / High pass:</b> Keep low / high frequencies.\n<b>Notch:</b> Remove a narrow range.\n<b>Band pass:</b> Keep a selected range.\nGain applies only to peak and shelf filters.</string>
-    <string name="eq_help_gain"><b>Automatic headroom:</b> Lowers level to leave room for EQ boosts.\n<b>Preamp:</b> Manual overall level; unlock by turning automatic headroom off. Negative values reduce clipping risk.\n<b>Peak limiter:</b> Reduces peaks that exceed the output range.</string>
+    <string name="eq_help_gain"><b>Automatic volume:</b> Keeps music about as loud as it was before the equalizer. Very large boosts are turned down further. The preamp and peak limiter are then set for you.\n<b>Preamp:</b> Your own overall level, when automatic volume is off. Negative values reduce clipping risk.\n<b>Peak limiter:</b> Turns down moments that are too loud, to prevent distortion.</string>
     <string name="eq_help_tone"><b>Bass:</b> More or less low-frequency weight.\n<b>Treble:</b> More or less high-frequency brightness.\n<b>Low-volume loudness:</b> Manually add bass and gentler treble for quiet listening. 0 dB is off.</string>
     <string name="eq_help_stereo" formatted="false"><b>Balance:</b> Shift left/right; C is centered.\n<b>Stereo width:</b> 0% mono, 100% original, above 100% wider.\n<b>Headphone crossfeed:</b> Blend filtered left/right sound to soften separation; 0% is off. These controls affect stereo audio.</string>
     <string name="eq_help_profiles">Turn this on for separate speaker, wired, Bluetooth and USB settings. Audiopile switches profiles with the detected output type. Off uses one shared <b>All outputs</b> profile.</string>
@@ -394,6 +394,8 @@
     <string name="eq_import_failed">That file has no parametric EQ filters</string>
     <string name="eq_imported">Imported %1$s</string>
     <string name="eq_max_bands">Up to %1$d bands are supported</string>
+    <string name="eq_next_band">Select next band</string>
+    <string name="eq_curve_description_selected">Equalizer response with %1$d bands, %2$s selected</string>
     <string name="eq_curve_description">Equalizer response with %1$d bands</string>
     <string name="eq_filter_peak">Peak</string>
     <string name="eq_filter_low_shelf">Low shelf</string>

@@ -44,6 +44,23 @@ public class BiquadDesignerTest {
         assertTrue(Double.isFinite(max) && max < 10);
     }
 
+    @Test public void limiterHoldsItsGainBetweenBassPeaksThenRecovers() {
+        PeakLimiter limiter = new PeakLimiter(0);
+        limiter.configure(48_000);
+        limiter.process(new double[] {2}, 1);
+        double[] frame = {0.1};
+        for (int i = 0; i < 960; i++) {
+            frame[0] = 0.1;
+            limiter.process(frame, 1);
+        }
+        assertEquals(0.05, frame[0], 1e-9);
+        for (int i = 0; i < 96_000; i++) {
+            frame[0] = 0.1;
+            limiter.process(frame, 1);
+        }
+        assertEquals(0.1, frame[0], 1e-4);
+    }
+
     @Test public void limiterKeepsEveryFrameUnderTheCeiling() {
         PeakLimiter limiter = new PeakLimiter(PeakLimiter.DEFAULT_CEILING_DB);
         limiter.configure(48_000);

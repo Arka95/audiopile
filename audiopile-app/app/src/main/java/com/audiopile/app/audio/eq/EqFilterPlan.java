@@ -15,11 +15,14 @@ public record EqFilterPlan(List<BiquadCoefficients> sections, double preampDb) {
     static final double TONE_BASS_HZ = 105, TONE_TREBLE_HZ = 10_000;
     static final double LOUDNESS_BASS_HZ = 80, LOUDNESS_TREBLE_HZ = 9_000, LOUDNESS_TREBLE_SHARE = 0.4;
     private static final double SHELF_Q = 0.707;
-    private static final int HEADROOM_POINTS = 160;
+    private static final int CURVE_POINTS = 160;
+    /** Highest level above full scale that automatic volume leaves for the peak limiter to handle. */
+    private static final double MAX_OVERSHOOT_DB = 6;
+    private static final double LOUDNESS_MIN_HZ = 30, LOUDNESS_MAX_HZ = 16_000;
 
     /**
      * Build sections from enabled bands, tone shelves and loudness shelves.
-     * Auto preamp subtracts the largest boost of the combined curve so peaks stay below 0 dBFS.
+     * Automatic volume replaces the manual preamp when it is on.
      */
     public static EqFilterPlan build(EqSettings settings, double sampleRate) {
         List<BiquadCoefficients> sections = new ArrayList<>();
@@ -32,7 +35,7 @@ public record EqFilterPlan(List<BiquadCoefficients> sections, double preampDb) {
         addShelf(sections, FilterType.LOW_SHELF, LOUDNESS_BASS_HZ, settings.loudnessDb(), sampleRate);
         addShelf(sections, FilterType.HIGH_SHELF, LOUDNESS_TREBLE_HZ,
                 settings.loudnessDb() * LOUDNESS_TREBLE_SHARE, sampleRate);
-        double preamp = settings.autoPreamp() ? -Math.max(0, peakDb(sections, sampleRate)) : settings.preampDb();
+        double preamp = settings.autoPreamp() ? automaticPreampDb(sections, sampleRate) : settings.preampDb();
         return new EqFilterPlan(List.copyOf(sections), preamp);
     }
 
@@ -48,15 +51,28 @@ public record EqFilterPlan(List<BiquadCoefficients> sections, double preampDb) {
         return total;
     }
 
-    private static double peakDb(List<BiquadCoefficients> sections, double sampleRate) {
-        double max = Double.NEGATIVE_INFINITY;
+    /**
+     * Lower the level by the loudness the curve adds to typical music, so turning the equalizer on
+     * keeps about the same volume. Never amplifies; very large boosts are lowered further.
+     */
+    private static double automaticPreampDb(List<BiquadCoefficients> sections, double sampleRate) {
+        EqFilterPlan curve = new EqFilterPlan(sections, 0);
+        EqFilterPlan hearing = new EqFilterPlan(List.of(
+                BiquadDesigner.design(FilterType.HIGH_SHELF, 1500, 4, SHELF_Q, sampleRate),
+                BiquadDesigner.design(FilterType.HIGH_PASS, 38, 0, 0.5, sampleRate)), 0);
         double top = Math.min(20_000, sampleRate * 0.45);
-        EqFilterPlan probe = new EqFilterPlan(sections, 0);
-        for (int i = 0; i < HEADROOM_POINTS; i++) {
-            double frequency = 20 * Math.pow(top / 20, i / (double) (HEADROOM_POINTS - 1));
-            max = Math.max(max, probe.responseDb(frequency, sampleRate));
+        double peak = Double.NEGATIVE_INFINITY, before = 0, after = 0;
+        for (int i = 0; i < CURVE_POINTS; i++) {
+            double frequency = 20 * Math.pow(top / 20, i / (double) (CURVE_POINTS - 1));
+            double gain = curve.responseDb(frequency, sampleRate);
+            peak = Math.max(peak, gain);
+            if (frequency < LOUDNESS_MIN_HZ || frequency > LOUDNESS_MAX_HZ) continue;
+            double audible = hearing.responseDb(frequency, sampleRate);
+            before += Math.pow(10, audible / 10);
+            after += Math.pow(10, (audible + gain) / 10);
         }
-        return max;
+        double addedLoudness = 10 * Math.log10(after / before);
+        return Math.min(0, Math.min(-addedLoudness, MAX_OVERSHOOT_DB - peak));
     }
 
     private static void addShelf(List<BiquadCoefficients> sections, FilterType type, double frequency,

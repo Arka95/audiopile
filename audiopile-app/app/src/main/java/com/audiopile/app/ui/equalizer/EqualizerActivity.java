@@ -23,7 +23,6 @@ import com.audiopile.app.audio.eq.EqualizerController;
 import com.audiopile.app.audio.eq.OutputRoute;
 import com.audiopile.app.databinding.ActivityEqualizerBinding;
 import com.audiopile.app.ui.common.ScreenInsets;
-import com.google.android.material.chip.Chip;
 import com.audiopile.app.ui.common.UiPrompts;
 import com.google.android.material.snackbar.Snackbar;
 
@@ -55,7 +54,6 @@ public final class EqualizerActivity extends AppCompatActivity {
     private List<EqPreset> customPresets = List.of();
     private int selectedBand;
     private boolean rendering;
-    private String chipSignature = "";
     private EqSliderRow frequency, gain, q, preamp, bass, treble, loudness, balance, width, crossfeed;
 
     @Override protected void onCreate(Bundle state) {
@@ -175,12 +173,13 @@ public final class EqualizerActivity extends AppCompatActivity {
         view.perOutput.setChecked(state.perOutput());
         view.curve.render(settings, settings.bands().isEmpty() ? -1 : selectedBand);
         view.preset.setText(settings.presetName() == null ? getString(R.string.eq_custom) : settings.presetName());
-        renderChips();
         renderBandEditor();
         view.autoPreamp.setChecked(settings.autoPreamp());
         preamp.show(settings.preampDb());
         preamp.setEnabled(!settings.autoPreamp());
-        view.limiter.setChecked(settings.limiter());
+        view.limiter.setChecked(settings.limiterActive());
+        view.limiter.setEnabled(!settings.autoPreamp());
+        view.limiter.setAlpha(settings.autoPreamp() ? 0.45f : 1f);
         bass.show(settings.bassDb());
         treble.show(settings.trebleDb());
         loudness.show(settings.loudnessDb());
@@ -188,29 +187,6 @@ public final class EqualizerActivity extends AppCompatActivity {
         width.show(settings.width());
         crossfeed.show(settings.crossfeed());
         rendering = false;
-    }
-
-    /** Rebuild band chips only when band labels change, so dragging does not churn views. */
-    private void renderChips() {
-        StringBuilder signature = new StringBuilder();
-        for (EqBand band : settings.bands()) signature.append(hertz(band.frequencyHz())).append('|');
-        if (!signature.toString().equals(chipSignature)) {
-            chipSignature = signature.toString();
-            view.bandChips.removeAllViews();
-            for (int i = 0; i < settings.bands().size(); i++) {
-                Chip chip = new Chip(this);
-                chip.setId(i + 1);
-                chip.setCheckable(true);
-                chip.setText(hertz(settings.bands().get(i).frequencyHz()));
-                int index = i;
-                chip.setOnClickListener(ignored -> {
-                    selectedBand = index;
-                    render(equalizer.state().getValue());
-                });
-                view.bandChips.addView(chip);
-            }
-        }
-        if (!settings.bands().isEmpty()) view.bandChips.check(selectedBand + 1);
     }
 
     private void renderBandEditor() {

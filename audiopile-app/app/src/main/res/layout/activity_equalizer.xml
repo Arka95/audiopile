@@ -35,12 +35,6 @@
                     android:layout_marginStart="8dp" android:text="@string/eq_add_band"
                     app:icon="@drawable/ic_add" />
             </LinearLayout>
-            <HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:scrollbars="none">
-                <com.google.android.material.chip.ChipGroup android:id="@+id/band_chips"
-                    android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    app:singleLine="true" app:singleSelection="true" app:selectionRequired="true" />
-            </HorizontalScrollView>
             <LinearLayout android:id="@+id/band_editor" android:layout_width="match_parent"
                 android:layout_height="wrap_content" android:orientation="vertical"
                 android:layout_marginTop="8dp" android:padding="12dp"

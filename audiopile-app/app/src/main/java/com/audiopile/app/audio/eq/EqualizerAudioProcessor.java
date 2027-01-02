@@ -88,7 +88,7 @@ public final class EqualizerAudioProcessor extends BaseAudioProcessor {
         if (applied == null) previousPreamp = preamp;
         stereo.configure(sampleRate, next.balance(), next.width(), next.crossfeed());
         limiter.configure(sampleRate);
-        limiterOn = next.limiter();
+        limiterOn = next.limiterActive();
         applied = next;
     }
 

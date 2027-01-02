@@ -10,10 +10,10 @@ Open **Now Playing > Equalizer** and turn on **On**. **Help** in the menu explai
 
 | Section | What you can do |
 |---|---|
-| Curve | See the combined effect of all bands. Drag a point sideways for frequency, or up and down for gain |
+| Curve | See the combined effect of all bands. Tap a point to select its band. Drag it sideways for frequency, or up and down for gain |
 | Presets | Load a ready-made curve or one you saved (★) |
-| Bands | Use up to 32. Each has a shape, frequency, gain and Q (how narrow it is), and its own switch |
-| Gain | **Automatic headroom** lowers the level to make room for boosts. Turn it off to set **Preamp** yourself. **Peak limiter** reduces peaks that are too loud |
+| Bands | Edit the band selected on the curve, or add more, up to 32. Each has a shape, frequency, gain and Q (how narrow it is), and its own switch |
+| Gain | **Automatic volume** keeps music about as loud as it was before the equalizer, and sets the preamp and limiter for you. Turn it off to set **Preamp** and **Peak limiter** yourself |
 | Tone | Adjust bass and treble, and add loudness for quiet listening |
 | Stereo | Adjust balance and width, and blend left and right for headphones |
 | Profiles | Keep separate settings for speaker, wired, Bluetooth and USB. Audiopile switches when the output changes |
@@ -45,11 +45,14 @@ For a headphone correction, choose **Import AutoEQ file** in the menu and open t
 |---|---|---|
 | Your changes | `EqualizerActivity` and `FrequencyResponseView` edit the bands and draw the curve | New `EqSettings` |
 | `EqSettings` | `EqualizerController` chooses the profile of the current output and saves it as JSON (`EqJson`) in the app's preferences | Active settings |
-| Active settings | `EqFilterPlan` turns bands, tone and loudness into filters and works out the headroom. The curve uses the same plan | Filter plan |
+| Active settings | `EqFilterPlan` turns bands, tone and loudness into filters and works out the automatic volume. The curve uses the same plan | Filter plan |
 | Decoded audio, filter plan | `EqualizerAudioProcessor` applies preamp, filters, stereo and limiter, in that order | Processed audio |
 
 - `EqSettings` and `EqBand` cannot be changed after creation and keep every value within its range. The audio thread can
   therefore read them without waiting, and makes a new plan only when the settings change.
+- Automatic volume estimates how much louder the curve makes typical music (pink noise, weighted for hearing) and lowers the
+  level by that amount. It never amplifies, and lets boosts go at most 6 dB over full scale, which the limiter then handles.
+- The limiter reacts at once, holds for 30 ms and recovers over about 200 ms, so bass does not make the volume flutter.
 - Filters are calculated in 64-bit precision. Level changes are smoothed to avoid clicks.
 - `audio.dsp` holds the calculations, without Android code. `audio.eq` holds settings, presets and the processor.
 

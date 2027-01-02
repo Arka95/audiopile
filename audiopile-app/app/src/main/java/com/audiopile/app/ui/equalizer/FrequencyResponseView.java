@@ -10,6 +10,7 @@ import android.view.MotionEvent;
 import android.view.View;
 
 import androidx.annotation.Nullable;
+import androidx.core.view.ViewCompat;
 
 import com.audiopile.app.R;
 import com.audiopile.app.audio.eq.EqBand;
@@ -18,7 +19,7 @@ import com.audiopile.app.audio.eq.EqSettings;
 
 /**
  * Interactive frequency-response graph: log-frequency grid, combined EQ curve and draggable band nodes.
- * Dragging a node horizontally changes frequency and vertically changes gain.
+ * Tapping a node selects its band. Dragging it horizontally changes frequency and vertically changes gain.
  */
 public final class FrequencyResponseView extends View {
     /** Receives node selection and drag edits from the graph. */
@@ -66,6 +67,15 @@ public final class FrequencyResponseView extends View {
         ring.setColor(accent);
         ring.setStyle(Paint.Style.STROKE);
         ring.setStrokeWidth(dp(2));
+        ViewCompat.addAccessibilityAction(this, context.getString(R.string.eq_next_band),
+                (view, arguments) -> selectNextBand());
+    }
+
+    /** Select the following band, wrapping at the end, for screen reader users who cannot tap a point. */
+    private boolean selectNextBand() {
+        if (listener == null || settings == null || settings.bands().isEmpty()) return false;
+        listener.onBandSelected((selected + 1) % settings.bands().size());
+        return true;
     }
 
     public void setListener(IListener value) { listener = value; }
@@ -79,7 +89,9 @@ public final class FrequencyResponseView extends View {
             responseDb[i] = plan.responseDb(frequencyAt(i / (double) (CURVE_POINTS - 1)), PREVIEW_SAMPLE_RATE);
         }
         curve.setAlpha(value.enabled() ? 255 : 110);
-        setContentDescription(getContext().getString(R.string.eq_curve_description, value.bands().size()));
+        setContentDescription(selected < 0 ? getContext().getString(R.string.eq_curve_description, value.bands().size())
+                : getContext().getString(R.string.eq_curve_description_selected, value.bands().size(),
+                        EqualizerActivity.hertz(value.bands().get(selected).frequencyHz())));
         invalidate();
     }
 
@@ -157,6 +169,10 @@ public final class FrequencyResponseView extends View {
         return super.performClick();
     }
 
+    /**
+     * Find the closest node within reach of a touch. The selected node wins when nodes overlap,
+     * so a band added on top of another can be dragged away from it.
+     */
     private int nearestNode(float x, float y) {
         int best = -1;
         double bestDistance = touchSlop;
@@ -164,6 +180,7 @@ public final class FrequencyResponseView extends View {
             EqBand band = settings.bands().get(i);
             double distance = Math.hypot(x - xFor(band.frequencyHz()),
                     y - yFor(band.type().usesGain() ? band.gainDb() : 0));
+            if (i == selected) distance -= nodeRadius / 2;
             if (distance < bestDistance) {
                 bestDistance = distance;
                 best = i;

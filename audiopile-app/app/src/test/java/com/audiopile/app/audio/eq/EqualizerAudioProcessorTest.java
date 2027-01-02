@@ -37,6 +37,12 @@ public class EqualizerAudioProcessorTest {
         assertTrue(steadyPeak(out) <= Math.pow(10, -0.3 / 20) + 0.001);
     }
 
+    @Test public void automaticVolumeLimitsPeaksEvenWithTheLimiterSwitchOff() throws Exception {
+        EqSettings settings = EqSettings.defaults().withBands(List.of(EqBand.peak(TONE_HZ, 12, 4)))
+                .withLimiter(false).withEnabled(true);
+        assertTrue(steadyPeak(run(settings, sine(0.9))) <= Math.pow(10, -0.3 / 20) + 0.001);
+    }
+
     private static short[] run(EqSettings settings, ByteBuffer input) throws Exception {
         EqualizerAudioProcessor processor = new EqualizerAudioProcessor(() -> settings);
         processor.configure(new AudioProcessor.AudioFormat(RATE, 2, C.ENCODING_PCM_16BIT));

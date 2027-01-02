@@ -2,7 +2,7 @@ package com.audiopile.app.audio.dsp;
 
 /**
  * Normalised second-order IIR coefficients (a0 = 1) for one biquad section.
- * Also evaluates the section's magnitude response for curve drawing and headroom math.
+ * Also evaluates the section's magnitude response for curve drawing and automatic volume.
  */
 public record BiquadCoefficients(double b0, double b1, double b2, double a1, double a2) {
     public static final BiquadCoefficients IDENTITY = new BiquadCoefficients(1, 0, 0, 0, 0);

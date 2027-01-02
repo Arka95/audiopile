@@ -26,7 +26,7 @@ public record EqSettings(boolean enabled, List<EqBand> bands, boolean autoPreamp
         crossfeed = EqBand.clamp(crossfeed, 0, 1);
     }
 
-    /** Disabled, flat 10-band graphic EQ with auto headroom and the limiter on. */
+    /** Disabled, flat 10-band graphic EQ with automatic volume and the limiter on. */
     public static EqSettings defaults() {
         return new EqSettings(false, EqPresets.FLAT.bands(), true, 0, 0, 0, 0, 0, 1, 0, true,
                 EqPresets.FLAT.name());
@@ -67,6 +67,11 @@ public record EqSettings(boolean enabled, List<EqBand> bands, boolean autoPreamp
     public EqSettings withLimiter(boolean value) {
         return new EqSettings(enabled, bands, autoPreamp, preampDb, bassDb, trebleDb, loudnessDb, balance, width,
                 crossfeed, value, presetName);
+    }
+
+    /** Whether the limiter runs: automatic volume relies on it, so the switch only applies without it. */
+    public boolean limiterActive() {
+        return limiter || autoPreamp;
     }
 
     /** Record which preset the current bands came from (null shows as "Custom"). */
