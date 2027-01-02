@@ -32,9 +32,10 @@ public final class PlaylistCoverArt {
             R.drawable.indian_lofi_art, R.drawable.mind_storm_art, R.drawable.neon_drift_art,
             R.drawable.nitro_jump_art, R.drawable.racer_queen_art, R.drawable.street_racer_art,
             R.drawable.veiled_voice_art, R.drawable.wanderlust_compass_art, R.drawable.wildflower_dream_art,
-            R.drawable.winter_cabin_art, R.drawable.pixel_heart_art};
-    /** The heart, last in the gallery: Favourites starts with it and other playlists never receive it at random. */
-    private static final int HEART = COVER_ART.length - 1;
+            R.drawable.winter_cabin_art, R.drawable.pixel_heart_art, R.drawable.bubblegum_art,
+            R.drawable.disco_cat_art, R.drawable.yin_yang_art};
+    /** Position of the heart: Favourites starts with it and other playlists never receive it at random. */
+    private static final int HEART = 26;
 
     private PlaylistCoverArt() {}
 
@@ -54,7 +55,8 @@ public final class PlaylistCoverArt {
         String key = key(root, name);
         int choice = preferences.getInt(key, defaultCover(name));
         if (choice < 0 || choice >= COVER_ART.length) {
-            choice = ThreadLocalRandom.current().nextInt(HEART);
+            choice = ThreadLocalRandom.current().nextInt(COVER_ART.length - 1);
+            if (choice >= HEART) choice++;
             preferences.edit().putInt(key, choice).apply();
         }
         view.setScaleType(ImageView.ScaleType.FIT_CENTER);

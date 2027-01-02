@@ -141,6 +141,9 @@
         <item>Wildflower dream</item>
         <item>Winter cabin</item>
         <item>Pixel heart</item>
+        <item>Bubblegum</item>
+        <item>Disco cat</item>
+        <item>Yin yang</item>
     </string-array>
     <string name="playlist_sync_queued">Playlist sync queued</string>
     <string name="playlist_download_queued">Playlist downloads queued</string>

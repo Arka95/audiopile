@@ -23,6 +23,9 @@ Replace the bracketed parts for each picture.
 | Trance hippie | Large open eye | Luminous iris with subordinate flowers and spirals |
 | Underwater | Jellyfish above a visible seabed | Deep teal/cobalt water, filtered sunlight, coral and sea plants |
 | Gym | Metallic dumbbell | Gunmetal, silver and chrome with orange-red flames and ember reflections |
+| Bubblegum | Giant pink bubble blown from glossy lips | Hot pink, cherry, turquoise and lemon with gum strands and a disco-ball reflection |
+| Disco cat | Cat diva in heart-shaped glasses | Hot pink, violet, tangerine and gold with a ringed planet and disco ball |
+| Yin yang | Two floating figures clasping hands | Black and white halves with warm skin tones, in anime style after a hand-drawn original |
 
 ## Add a cover
 
