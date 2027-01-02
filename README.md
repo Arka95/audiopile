@@ -4,6 +4,8 @@ Audiopile is an Android music player that brings public playlists into a
 portable local library. Import playlists, download music, organize M3U playlists
 and play your files with background audio, rich metadata and a powerful equalizer.
 
+**[Download the latest Android APK](https://github.com/Arka95/audiopile/releases/latest)**
+
 [App guide](docs/audiopile-app/README.md) |
 [Recommender](docs/audiopile-app/recommender.md) |
 [Equalizer](docs/audiopile-app/equalizer.md) |
@@ -68,7 +70,9 @@ controls beside the independently scrolling song list.
 
 ## Get started on Android
 
-Requires **Android 8.0 or later**. To build from source, use **JDK 17,
+Requires **Android 8.0 or later**. Download the APK from the
+[latest release](https://github.com/Arka95/audiopile/releases/latest) on your phone and open it to
+install. To build from source, use **JDK 17,
 Gradle 8.9 and Android SDK 35**; follow the
 [build instructions](docs/dev.readme.md#build).
 
@@ -79,7 +83,7 @@ Gradle 8.9 and Android SDK 35**; follow the
    or **Search** to find, stream and download a song online.
 4. Open **Now Playing > Equalizer** to customize the sound.
 
-See the [app guide](docs/audiopile-app/README.md) for ready-made APKs, supported links,
+See the [app guide](docs/audiopile-app/README.md) for other builds, supported links,
 settings and troubleshooting.
 
 ## Your library is one folder
