@@ -27,7 +27,7 @@ supply the track list; audio is sourced from YouTube through NewPipe.
 Keep your music in ordinary files and **M3U/M3U8 playlists** with relative paths.
 Reorder songs, rename or merge playlists, choose cover artwork and move the
 library between devices. Local playlist edits stay independent of the remote
-catalog. The folder structure and univeral conventions enable you to lift and shift/ plug and play a Audiopile forlder from ant storage (even external OTG !)
+catalog. The folder structure and universal conventions enable you to lift and shift/ plug and play an Audiopile folder from any storage (even external OTG !)
 
 Browse songs by folder, artist, album or genre using embedded file metadata and
 artwork. **Fill missing details** adds a song's or local playlist's missing covers,
@@ -40,7 +40,7 @@ actions to add a song to the current or another playlist.
 
 [How recommendations work](docs/audiopile-app/recommender.md)
 
-## Pesonalization : Own your playback with a powerful equalizer and customizations
+## Personalization : Own your playback with a powerful equalizer and customizations
 
 Shape playback with **up to 32 parametric bands**, an interactive response curve
 and built-in or saved presets. Tune frequency, gain and Q; import AutoEQ
