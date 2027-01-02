@@ -109,7 +109,7 @@ GitHub builds the app with `.github/workflows/android.yml`. It runs the core, co
 | Start | Result |
 |---|---|
 | Push to `main` that changes `audiopile-app`, `audiopile-core` or the workflow, or **Run workflow** under Actions | `Audiopile-<commit>.apk` on the run's page for 30 days |
-| Push a tag starting with `v` | `Audiopile-<tag>.apk` on a GitHub release. It stops if the signing key is missing |
+| Push a tag starting with `v` | `Audiopile-<tag>.apk` on a GitHub release. It stops if the signing key is missing or the APK is signed with another key |
 
 ### Signing key
 
