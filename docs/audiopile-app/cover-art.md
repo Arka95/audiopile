@@ -28,7 +28,7 @@ Replace the bracketed parts for each picture.
 | Yin yang | Two floating figures clasping hands | Black and white halves with warm skin tones, in anime style after a hand-drawn original |
 | Gothic skull | Cracked skull with a crown of iron thorns and black roses | Black ink on bone-grey paper with a crimson moon, ruined cathedral and ravens |
 | Pixel adventure | Sea dragon rising before a glowing sapphire | Pixel art in sapphire, cobalt and cyan with a young explorer on a small island |
-| Mermaid dive | Mermaid inside a swirling sardine run | Cobalt and turquoise water, silver fish, sea turtles and a bright coral reef |
+| Mermaid dive | Mermaid inside a towering sardine run, seen from the seabed | Near-black navy and teal with one shaft of light, dark fish up close and a glowing reef |
 
 ## Add a cover
 
