@@ -26,6 +26,7 @@ Replace the bracketed parts for each picture.
 | Bubblegum | Giant pink bubble blown from glossy lips | Hot pink, cherry, turquoise and lemon with gum strands and a disco-ball reflection |
 | Disco cat | Cat diva in heart-shaped glasses | Hot pink, violet, tangerine and gold with a ringed planet and disco ball |
 | Yin yang | Two floating figures clasping hands | Black and white halves with warm skin tones, in anime style after a hand-drawn original |
+| Gothic skull | Cracked skull with a crown of iron thorns and black roses | Black ink on bone-grey paper with a crimson moon, ruined cathedral and ravens |
 
 ## Add a cover
 

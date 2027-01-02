@@ -144,6 +144,7 @@
         <item>Bubblegum</item>
         <item>Disco cat</item>
         <item>Yin yang</item>
+        <item>Gothic skull</item>
     </string-array>
     <string name="playlist_sync_queued">Playlist sync queued</string>
     <string name="playlist_download_queued">Playlist downloads queued</string>
