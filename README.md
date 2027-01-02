@@ -42,6 +42,13 @@ actions to add a song to the current or another playlist.
 
 [How recommendations work](docs/audiopile-app/recommender.md)
 
+### Move a playlist to Spotify, Amazon Music and others
+
+Upload a playlist file from `Audiopile/Playlists` to Tune My Music, and it finds the
+songs and creates the playlist in your account: [Spotify](https://www.tunemymusic.com/transfer/file-to-spotify) or [Amazon Music](https://www.tunemymusic.com/transfer/file-to-amazon-music).
+It also supports [Apple Music, YouTube Music and others](https://www.tunemymusic.com/transfer).
+Tune My Music is a separate service with its own free limit.
+
 ## Personalization : Own your playback with a powerful equalizer and customizations
 
 Shape playback with **up to 32 parametric bands**, an interactive response curve
