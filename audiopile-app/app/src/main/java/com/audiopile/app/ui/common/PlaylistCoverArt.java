@@ -34,7 +34,7 @@ public final class PlaylistCoverArt {
             R.drawable.veiled_voice_art, R.drawable.wanderlust_compass_art, R.drawable.wildflower_dream_art,
             R.drawable.winter_cabin_art, R.drawable.pixel_heart_art, R.drawable.bubblegum_art,
             R.drawable.disco_cat_art, R.drawable.yin_yang_art, R.drawable.gothic_skull_art,
-            R.drawable.pixel_adventure_art, R.drawable.festive_dhol_art};
+            R.drawable.pixel_adventure_art, R.drawable.mermaid_dive_art};
     /** Position of the heart: Favourites starts with it and other playlists never receive it at random. */
     private static final int HEART = 26;
 
