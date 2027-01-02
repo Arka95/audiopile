@@ -48,7 +48,7 @@ headphone corrections; and control preamp, limiting, bass, treble, loudness,
 balance, stereo width and crossfeed. Separate speaker, wired, Bluetooth and USB
 profiles switch automatically with the output.
 
-Each local playlist starts with one of 31 built-in covers. Tap the cover to choose
+Each local playlist starts with one of 33 built-in covers. Tap the cover to choose
 another from the gallery; renaming the playlist keeps it.
 
 | Shape your sound | Choose playlist artwork |
