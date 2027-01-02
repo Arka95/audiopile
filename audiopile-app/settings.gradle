@@ -11,6 +11,7 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // For NewPipeExtractor, which core's jar needs.
         maven {
             url 'https://jitpack.io'
             content { includeGroup 'com.github.TeamNewPipe' }
@@ -20,5 +21,6 @@ dependencyResolutionManagement {
 
 rootProject.name = "Audiopile"
 include(":app")
-include(":core")
-include(":core-cli")
+
+// Supplies com.audiopile:core from the folder beside this one and rebuilds its jar when it changes.
+includeBuild("../audiopile-core")

@@ -117,7 +117,7 @@ def _seeds(library: Library, args) -> tuple[str, ...]:
 def _parser() -> argparse.ArgumentParser:
     """DESCRIPTION: Builds the embed/tune/evaluate/recommend/similar/mix argument parser."""
     parser = argparse.ArgumentParser(prog="python -m src.recommender", description="Personal playlist recommender")
-    parser.add_argument("--data-dir", default=str(DATA_DIR), help="Audiopile data folder (default: repo data)")
+    parser.add_argument("--data-dir", default=str(DATA_DIR), help="Audiopile folder with Music, Playlists and data (default: repo data)")
     commands = parser.add_subparsers(dest="command", required=True)
     embed = commands.add_parser("embed", help="analyze library audio with pretrained models")
     embed.add_argument("--models-dir", default=str(ROOT / "models"), help="model download/cache folder")

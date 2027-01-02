@@ -9,6 +9,7 @@ import androidx.annotation.NonNull;
 import androidx.core.content.ContextCompat;
 import androidx.work.Data;
 import androidx.work.ForegroundInfo;
+import androidx.work.WorkManager;
 import androidx.work.Worker;
 import androidx.work.WorkerParameters;
 
@@ -32,6 +33,7 @@ import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 /**
  * Fills the missing cover, genre, album and album artist of one audio or of a local playlist through core's
@@ -58,7 +60,7 @@ public final class FillDetailsWorker extends Worker {
         LibraryPreferences preferences = new LibraryPreferences(app);
         Uri root = preferences.getLibraryRoot();
         if (root == null || !root.toString().equals(getInputData().getString("root"))) {
-            return finished(app.getString(R.string.refresh_library_changed));
+            return finished(app.getString(R.string.refresh_library_changed), true);
         }
         ImportMetrics metrics = new ImportMetrics(getId().toString());
         ICancellation cancellation = ImportWorkerSupport.cancellation(this);
@@ -80,17 +82,19 @@ public final class FillDetailsWorker extends Worker {
             if (report.count(Outcome.FILLED) > 0) refreshLibrary(app, repository);
             if (report.stopped() == null && end < audio.size()) {
                 cancellation.check();
-                return Result.success(new Data.Builder().putString("next",
-                        FillDetailsJobs.next(app, getInputData(), end, report).toString()).build());
+                UUID next = FillDetailsJobs.next(app, getInputData(), getTags(), end, audio.size(), report);
+                // A cancel that arrives while the next batch is being queued misses it.
+                if (isStopped()) WorkManager.getInstance(app).cancelWorkById(next);
+                return Result.success(new Data.Builder().putString("next", next.toString()).build());
             }
-            return finished(message(app, report, getInputData().getString("path") != null));
+            return finished(message(app, report, getInputData().getString("path") != null), report.stopped() != null);
         } catch (InterruptedException cancelled) {
             if (started > 0) refreshLibrary(app, app.getPlaylistRepository());
             Thread.currentThread().interrupt();
             return Result.failure();
         } catch (IOException | StorageException failure) {
             android.util.Log.w("AudiopileDetails", "Filling details failed: " + failure.getClass().getSimpleName());
-            return finished(app.getString(R.string.storage_error));
+            return finished(app.getString(R.string.storage_error), true);
         } finally {
             ImportWorkerSupport.saveDiagnostics(app, metrics.snapshot());
         }
@@ -144,13 +148,14 @@ public final class FillDetailsWorker extends Worker {
         }
     }
 
-    /** Shows which audio is being handled, at most about once per interval. */
+    /** Shows which audio is being handled in the notification and in Downloads, at most about once per interval. */
     private void update(int done, int total, LibraryAudio audio) {
         started = done + 1;
         long now = SystemClock.elapsedRealtime();
         if (now - notified < NOTIFICATION_INTERVAL) return;
         notified = now;
         String title = ImportWorkData.bounded(audio.title());
+        setProgressAsync(new Data.Builder().putInt("done", done).putInt("total", total).putString("title", title).build());
         show(total == 1 ? title : getApplicationContext().getString(R.string.fill_details_progress, done + 1, total, title));
     }
 
@@ -192,7 +197,8 @@ public final class FillDetailsWorker extends Worker {
         return counts;
     }
 
-    private static Result finished(String message) {
-        return Result.success(new Data.Builder().putString("message", message).build());
+    /** Ends the run with its result text; {@code stopped} says that audio was left over, so Downloads offers Retry. */
+    private static Result finished(String message, boolean stopped) {
+        return Result.success(new Data.Builder().putString("message", message).putBoolean("stopped", stopped).build());
     }
 }

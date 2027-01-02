@@ -205,10 +205,13 @@ to that row. The highlight follows playback changes, playlist reloads and drag
 moves, including repeated song occurrences.
 
 On **Local Playlists**, hold a playlist and drop it onto another to merge them.
+The held row moves up and down only; drag it near the top or bottom edge to scroll
+to playlists further away. A green outline marks the playlist it will merge into.
 The **Yes / No** confirmation names the source and destination. The destination
 keeps its name, artwork and song order; new songs from the dragged playlist are
-appended without adding duplicate paths. After saving, the dragged M3U is removed.
-Audio files and remote catalog playlists are retained.
+added at the end, skipping songs the destination already has, even as another file. After saving, the dragged M3U is removed.
+Audio files and remote catalog playlists are retained. Remote playlists that belonged
+to the dragged playlist belong to the destination afterwards.
 
 Local and remote playlists use matching square-cover rows and header styling,
 with artwork on the left and a single-line title above the song count beside it;
@@ -230,8 +233,9 @@ saved local covers, names and song counts as the home list. Playlists without a
 saved cover receive a generated default cover.
 **Fill missing details** in an open local playlist's menu does the same for all its
 songs as for a single song. It runs in the background and takes a few seconds per song, longer when
-MusicBrainz is busy. It shows its progress in a notification and can be cancelled there; songs
-already filled keep their details. It needs an internet connection.
+MusicBrainz is busy. **Downloads** lists it as one job with its progress, **Cancel** and, when it
+stopped early, **Retry**; the notification shows progress and can cancel it too. Songs already
+filled keep their details. It needs an internet connection.
 Remote playlist-screen menus contain **Delete playlist**.
 Buttons, song/playlist rows and gallery tiles share a subtle press/release
 animation. Playlist merging and song/queue reordering share the same drag lift
@@ -307,21 +311,29 @@ Before downloading, Sync
 reads `data\amazonmusic.playlists.csv` and `data\all_songs.partial.csv`,
 retaining existing download records, and writes updates back to the same CSV files.
 
-Import creates a local copy once. Local playlists have no Sync action; their
-membership and order are independent of later remote syncs. Editing or deleting
+Import creates a local playlist. Syncing its remote playlist later adds newly
+downloaded songs to the end. Songs already in the local playlist are not added twice,
+even when the saved file differs: the same title and length with an artist in common counts as the same song.
+Songs you removed stay out, and your order is kept. Editing or deleting
 a local playlist leaves the remote catalog unchanged. Finish or cancel downloads
 before editing or deleting playlists.
 
-After an interrupted import, retry reuses an existing same-name local playlist
-and restores its catalog reference without changing its contents. An unreadable
-drive stops publication instead of creating a numbered duplicate. Sync still
-downloads new songs when the local playlist was deleted, and does not recreate it.
+Each remote playlist remembers its local playlist, and follows it when you rename or
+merge it. New songs go there.
+
+The first download and a retry after an interruption use an existing local playlist
+of that name and add only the songs it does not have. An unreadable
+drive stops publication instead of creating a numbered duplicate.
+
+Sync recreates a deleted local playlist with all of its downloaded songs, including
+those of other remote playlists merged into it. To stop it coming back, delete the
+remote playlist too. Blacklisting applies to songs only.
 
 Blacklisted songs are excluded across remote playlists, including songs
 rediscovered from edited CSVs or retried jobs. IDs identify recordings; entries
 without an ID use title and artist. To allow downloading a song again, remove
-its row from `data\blacklisted.csv` and sync its remote playlist. This does not
-reinsert the song into an existing local playlist.
+its row from `data\blacklisted.csv` and sync its remote playlist. The song is then
+downloaded and added to the local playlist like a new one.
 
 | Deletion | Removed | Kept |
 |---|---|---|
@@ -374,32 +386,13 @@ ID3v2.3/v2.4 tags are readable.
 
 ## Portable library
 
-Keep the entire library together when copying it between devices:
+Keep the whole `Audiopile` folder together when copying it to another device:
+`Music`, `Playlists` and `data`. Finish or cancel downloads first, then choose the
+copied folder in **Settings > Library location**.
 
-```text
-Audiopile/
-  Music/                 Audio, optionally in subfolders
-  Playlists/             M3U/M3U8 files
-  data/downloaded.json   Music-relative download tracker
-  data/amazonmusic.playlists.csv
-  data/all_songs.partial.csv
-  data/blacklisted.csv   Optional future-download exclusions
-```
-
-Place playlists directly in `Playlists`. Paths are relative to the playlist
-file and use forward slashes:
-
-```m3u
-#EXTM3U
-#EXTINF:185,Example Artist - Example Song
-../Music/Example.mp3
-```
-
-Preserve filenames and directory casing. Imported entries also carry
-`#AUDIOPILE-KEY` comments for recovery; other players can ignore them.
-Repeated playlist occurrences are retained while audio is reused. Edits retain
-playlist directives, song directives and trailing comments. Directives before
-the first song's `#EXTINF` are treated as playlist-level.
+[The Audiopile folder and its data](../../docs/audiopile-core/library-data.md)
+explains every file, which ones you can edit, and what makes the folder work on any
+filesystem.
 
 ### Open in Musicolet
 
@@ -413,27 +406,14 @@ the first song's `#EXTINF` are treated as playlist-level.
 Menu names can vary by version. If tracks are missing, check file paths,
 permissions and scan exclusions.
 
-### Desktop interchange and recovery
+### Recovery
 
-The Android tracker is `data/downloaded.json`; its paths are relative to
-`Music`. Existing entries are trusted even if audio is missing. Each import also
-adds audio in `Music` that the tracker does not list, using the song ID in its
-tags, so files copied to the phone are reused instead of downloaded again.
-Malformed trackers fail instead of downloading.
+Files copied into `Music` are recognised by their tags at the next import and reused
+instead of downloaded again.
 
-Legacy `Music/downloaded.json` is merged and migrated on import. Data-folder
-entries win path conflicts.
-
-For desktop use, copy the Android tracker to `Music/downloaded.json` and pass
-the Android CSV paths to the Python commands in the
-[project guide](../../README.md). Preserve the tracker for M4A/WebM audio:
-desktop tag-only discovery is MP3-based.
-
-Desktop playlist regeneration replaces matching M3Us, including Android edits.
-
-If the USB catalog contains invalid CSV, Audiopile stops the sync and leaves the
-files unchanged. Copy both catalog CSV files from the drive's `data` folder to a
-backup, repair or restore the invalid file, and sync again after queued jobs finish.
+If a CSV file is damaged, Audiopile stops the sync and leaves the files unchanged.
+Back up both playlist CSV files from the `data` folder, repair or restore the damaged
+one, and sync again after queued jobs finish.
 
 ## Troubleshooting
 

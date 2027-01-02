@@ -29,6 +29,7 @@ import com.audiopile.app.databinding.ActivityLibraryFoldersBinding;
 import com.audiopile.core.model.LinkType;
 import com.audiopile.core.model.PlaylistLink;
 import com.audiopile.core.model.SharedLink;
+import com.audiopile.app.jobs.FillDetailsJobs;
 import com.audiopile.app.jobs.ImportJobs;
 import com.audiopile.app.recommendations.OnlineTrack;
 import com.audiopile.app.ui.common.AddDownloadDialog;
@@ -165,7 +166,7 @@ public final class MainActivity extends NavigationActivity {
     }
 
     private void setupPlaylistList() {
-        adapter = new PlaylistAdapter(new PlaylistAdapter.IListener() {
+        adapter = new PlaylistAdapter(binding.playlistScroll, new PlaylistAdapter.IListener() {
             @Override public void onPlaylistSelected(PlaylistSummary playlist) { openPlaylist(playlist); }
             @Override public void onSyncRequested(PlaylistSummary playlist) {
                 if (!viewModel.isPreparingSync() && !playlistActions.isBusy()) {
@@ -432,7 +433,8 @@ public final class MainActivity extends NavigationActivity {
             boolean finished = activeDownloads > active.size();
             activeDownloads = active.size();
             jobsLoaded = true;
-            unfinishedJobs = active.stream().anyMatch(job -> !ImportJobs.isSongForPlaylist(job));
+            unfinishedJobs = active.stream().anyMatch(job -> !ImportJobs.isSongForPlaylist(job)
+                    && !FillDetailsJobs.isPlaylist(job));
             if (downloadsIcon != null) downloadsIcon.setActive(activeDownloads > 0);
             if (finished && viewModel.isConfigured()) viewModel.refresh();
         });

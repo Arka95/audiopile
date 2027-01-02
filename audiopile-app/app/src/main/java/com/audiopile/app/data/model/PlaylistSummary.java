@@ -32,8 +32,9 @@ public final class PlaylistSummary {
         this.remotePlaylist = remotePlaylist;
     }
 
+    /** Creates the summary of a remote playlist, which has no playlist file of its own. */
     public static PlaylistSummary remote(StoredPlaylist playlist, int trackCount) {
-        return new PlaylistSummary(playlist.name(), playlist.name(), playlist.documentUri(),
+        return new PlaylistSummary(playlist.name(), playlist.name(), "",
                 trackCount, playlist.updatedAt(), playlist);
     }
 

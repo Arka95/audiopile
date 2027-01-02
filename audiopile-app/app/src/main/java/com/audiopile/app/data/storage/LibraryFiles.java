@@ -130,7 +130,7 @@ public final class LibraryFiles {
     }
 
     /** Allocate a distinct filename for an initial local snapshot without modifying existing M3Us.
-     * Later remote syncs keep their saved snapshot marker and never call this boundary again.
+     * Later remote syncs add to the playlist they belong to and never call this boundary again.
      */
     public String unusedPlaylistName(String preferred) throws IOException {
         DocumentFile playlists = directory("Playlists");
@@ -142,39 +142,35 @@ public final class LibraryFiles {
         return candidate;
     }
 
-    /** Resolve a prior publication by its saved URI or expected filename without rewriting it.
-     * A missing mapped document or an unreadable drive aborts publication rather than allocating a duplicate.
+    /** Returns the actual name of the playlist file with this name ignoring letter case, or an empty string.
+     * An unreadable drive or file fails, so the caller does not create a duplicate.
      */
-    public String existingPlaylist(String documentUri, String name) throws IOException {
+    public String existingPlaylist(String name) throws IOException {
         DocumentFile playlists = directory("Playlists");
         if (!playlists.exists() || !playlists.canRead()) throw new IOException(DISCONNECTED_MESSAGE);
         recoverPrevious(playlists, name);
         Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(
                 playlists.getUri(), DocumentsContract.getDocumentId(playlists.getUri()));
         Uri candidate = null;
+        String actual = "";
         try (Cursor cursor = resolver.query(children, new String[]{
                 DocumentsContract.Document.COLUMN_DOCUMENT_ID,
                 DocumentsContract.Document.COLUMN_DISPLAY_NAME}, null, null, null)) {
             if (cursor == null) throw new IOException("Unable to list library playlists.");
             while (cursor.moveToNext()) {
-                Uri uri = DocumentsContract.buildDocumentUriUsingTree(
-                        playlists.getUri(), cursor.getString(0));
-                if (uri.toString().equals(documentUri)) {
-                    candidate = uri;
-                    break;
-                }
-                if (name.equalsIgnoreCase(cursor.getString(1))) candidate = uri;
+                if (!name.equalsIgnoreCase(cursor.getString(1))) continue;
+                candidate = DocumentsContract.buildDocumentUriUsingTree(playlists.getUri(), cursor.getString(0));
+                actual = cursor.getString(1);
             }
         }
         if (candidate == null) {
             if (!playlists.exists() || !playlists.canRead()) throw new IOException(DISCONNECTED_MESSAGE);
-            if (!documentUri.isBlank()) throw new IOException("The previously published playlist is unavailable.");
             return "";
         }
         try (InputStream input = resolver.openInputStream(candidate)) {
             if (input == null || input.read() < 0) throw new IOException("The published playlist is unreadable or empty.");
         }
-        return candidate.toString();
+        return actual;
     }
 
     public String writePlaylist(String name, String text) throws IOException {
@@ -249,27 +245,6 @@ public final class LibraryFiles {
 
     android.content.SharedPreferences replacementJournal() {
         return context.getSharedPreferences("playlist_replacements", Context.MODE_PRIVATE);
-    }
-
-    public String playlistName(String documentUri, String fallback) throws IOException {
-        if (!documentUri.isBlank()) {
-            try {
-                String key = com.audiopile.core.model.StableIds.hash(rootUri + "\n" + documentUri);
-                String value = replacementJournal().getString(key, null);
-                if (value != null) {
-                    org.json.JSONObject record = new org.json.JSONObject(value);
-                    documentUri = record.optString("updated", documentUri);
-                }
-            } catch (org.json.JSONException exception) {
-                throw new IOException("Unable to read playlist recovery records.", exception);
-            }
-            for (DocumentFile file : directory("Playlists").listFiles()) {
-                if (file.isFile() && file.getUri().toString().equals(documentUri) && file.getName() != null) {
-                    return file.getName();
-                }
-            }
-        }
-        return fallback;
     }
 
     /** Returns the path inside Music of every non-empty mp3, m4a or webm file, including those in sub-folders. */

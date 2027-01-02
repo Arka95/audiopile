@@ -8,6 +8,7 @@ import com.audiopile.core.model.StoredPlaylist;
 import com.audiopile.core.model.StoredTrack;
 import com.audiopile.core.store.CsvPlaylistStore;
 import com.audiopile.core.model.PlaylistDocument;
+import com.audiopile.core.model.PlaylistEntry;
 
 import org.junit.Test;
 
@@ -146,14 +147,33 @@ public class PlaylistActionsTest {
         assertFalse(fixture.lock.isLocked());
     }
 
-    @Test public void localMergeKeepsDropDirectionAndNeverChangesTheStoreOrQueuesSync() throws Exception {
+    @Test public void localMergeKeepsDropDirectionAndMovesItsRemotePlaylistsToTheTarget() throws Exception {
         Fixture fixture = new Fixture();
         PlaylistActions.Target destination = new PlaylistActions.Target("content://library/Target.m3u", false);
         assertEquals(PlaylistActions.Outcome.MERGED, fixture.actions.merge(LOCAL, destination));
-        assertEquals(List.of(DOCUMENT, destination.identity()), fixture.mergedFiles);
+        assertEquals(List.of("save:" + destination.identity(), "delete:" + DOCUMENT), fixture.mergedFiles);
         assertTrue(fixture.deletedFiles.isEmpty());
         assertTrue(fixture.queued.isEmpty());
         assertFalse(fixture.lock.isLocked());
+        assertLocal(fixture, URL, "Target");
+        assertLocal(fixture, OTHER, "Playlist");
+    }
+
+    @Test public void aFailedMergeShowsItsOwnMessageAndReleasesTheLibraryLock() throws Exception {
+        Fixture fixture = new Fixture();
+        PlaylistActions.Target destination = new PlaylistActions.Target("content://library/Target.m3u", false);
+        fixture.failMergedDeletion = true;
+        StorageException failure = assertThrows(StorageException.class,
+                () -> fixture.actions.merge(LOCAL, destination));
+        assertTrue(failure.getMessage().contains("Songs were merged"));
+        assertFalse(fixture.lock.isLocked());
+    }
+
+    /** Checks which local playlist a remote one belongs to after the Store is read again. */
+    private static void assertLocal(Fixture fixture, String url, String name) throws IOException {
+        try (IPlaylistStore store = fixture.open()) {
+            assertEquals(name, store.playlist(url).localPlaylist());
+        }
     }
 
     @Test public void mergeRejectsRemoteSelfBusyAndUnavailableStatusWithoutMutating() throws Exception {
@@ -176,7 +196,7 @@ public class PlaylistActionsTest {
         assertFalse(fixture.lock.isLocked());
     }
 
-    @Test public void localRenameReturnsTheNewIdentityWithoutTouchingTheStoreOrDownloads() throws Exception {
+    @Test public void localRenameReturnsTheNewIdentityAndItsRemotePlaylistsFollow() throws Exception {
         Fixture fixture = new Fixture();
         PlaylistDocument renamed = fixture.actions.rename(LOCAL, "  New name  ");
         assertEquals("New name", renamed.getName());
@@ -186,9 +206,9 @@ public class PlaylistActionsTest {
         assertTrue(fixture.queued.isEmpty());
         assertFalse(fixture.lock.isLocked());
         try (IPlaylistStore store = fixture.open()) {
-            assertEquals(DOCUMENT, store.playlist(URL).documentUri());
             assertEquals("../Music/shared.m4a", store.tracks(URL).get(0).localPath());
         }
+        assertLocal(fixture, URL, "New name");
     }
 
     @Test public void renameRejectsRemoteInvalidBusyAndUnavailableStatusBeforeStorage() throws Exception {
@@ -231,12 +251,13 @@ public class PlaylistActionsTest {
         boolean failNextWrite;
         boolean failStatus;
         boolean failRename;
+        boolean failMergedDeletion;
 
         Fixture() throws IOException {
             try (IPlaylistStore store = open()) {
                 for (String url : List.of(URL, OTHER)) {
-                    store.putPlaylist(new StoredPlaylist(url, "Playlist", url.equals(URL) ? DOCUMENT : "",
-                            true, 1, 0));
+                    store.putPlaylist(new StoredPlaylist(url, "Playlist", true, 1, 0)
+                            .withLocalPlaylist(url.equals(URL) ? "One" : "Playlist"));
                     store.putTrack(StoredTrack.pending(url, url,
                             new ProviderTrack("same", "Title", "Artist", "", 1, 120, ""))
                             .completed("video", "../Music/shared.m4a"));
@@ -247,15 +268,22 @@ public class PlaylistActionsTest {
         PlaylistActions actions(ReentrantLock configurationLock) {
             return new PlaylistActions(this, new PlaylistActions.ILocalFiles() {
                 @Override public void delete(String uri) { deletedFiles.add(uri); }
+                @Override public PlaylistDocument load(String uri) {
+                    return new PlaylistDocument(uri.substring(uri.lastIndexOf('/') + 1).replace(".m3u", ""), uri,
+                            List.of());
+                }
                 @Override public PlaylistDocument rename(String uri, String name) throws StorageException {
                     if (failRename) throw new StorageException("Rename rejected");
                     renamedFiles.add(uri);
                     renamedFiles.add(name);
                     return new PlaylistDocument(name, "renamed:" + uri, List.of());
                 }
-                @Override public void merge(String source, String target) {
-                    mergedFiles.add(source);
-                    mergedFiles.add(target);
+                @Override public void save(PlaylistDocument playlist, List<PlaylistEntry> entries) {
+                    mergedFiles.add("save:" + playlist.getDocumentUri());
+                }
+                @Override public void delete(PlaylistDocument playlist) throws StorageException {
+                    if (failMergedDeletion) throw new StorageException("Delete rejected");
+                    mergedFiles.add("delete:" + playlist.getDocumentUri());
                 }
             }, this, configurationLock);
         }

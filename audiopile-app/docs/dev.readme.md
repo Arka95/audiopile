@@ -21,14 +21,46 @@ Build the debug APK and check Android lint:
 gradle :app:assembleDebug :app:lintDebug
 ```
 
-For a new provider, add its URL detection to core's `Provider.detect`, implement
-a `ProviderPlaylistImporter` under `core/importing/providers`, register it in
-`PlaylistImportJob.linkRegistry`, and add provider
-labels/icons where applicable. Raise core's `ImportFailure.sourceFormatChanged` when
-recognizable provider data cannot be parsed; distinguish unavailable content
-and known incomplete lists. Add offline adapter and workflow tests for
-metadata, identity, partial results and failure behavior. See
-[Validation](#validation) for device-only checks and their prerequisites.
+Core is a separate Gradle build in `audiopile-core`, beside `audiopile-app`. The app
+depends on its jar as `com.audiopile:core`, and `includeBuild` in `settings.gradle`
+makes every app build use the current core sources. Core's tests run from
+`audiopile-core`; see the
+[core developer guide](../../docs/audiopile-core/dev.readme.md#testing).
+
+### GitHub builds and releases
+
+[`android.yml`](../../.github/workflows/android.yml) runs the core, command-line and
+app unit tests, then builds the debug APK.
+
+| Input | Step and responsibility | Output |
+|---|---|---|
+| Push to `main` that changes `audiopile-app` or `audiopile-core`, or **Run workflow** on the Actions page | Test and build | `Audiopile-<commit>.apk` on the run page for 30 days |
+| Tag starting with `v` | Test, build and publish; stops if the signing key is missing | The same APK as `Audiopile-<tag>.apk` on a GitHub release |
+
+Android installs an update only when it is signed with the same key as the installed
+app. Save the key that signed your installed app as the repository secret
+`AUDIOPILE_SIGNING_KEY`. This copies the debug key of the current PC to the clipboard
+as text:
+
+```powershell
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("$HOME\.android\debug.keystore")) | Set-Clipboard
+```
+
+Paste it under **Settings > Secrets and variables > Actions > New repository secret**.
+Keep the key out of the repository. Without the secret, builds from `main` use a
+temporary key and can only be installed after uninstalling Audiopile.
+
+Publish a release by tagging the commit and pushing the tag. Raise `versionName` and
+`versionCode` in `app/build.gradle` first so the installed version matches:
+
+```powershell
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+To add a playlist provider, follow core's
+[extension points](../../docs/audiopile-core/dev.readme.md#extension-points), then add its label and icon
+to the app. See [Validation](#validation) for device-only checks.
 
 ## Ownership and dependencies
 
@@ -36,7 +68,7 @@ metadata, identity, partial results and failure behavior. See
 |---|---|
 | `host` | Android adapters for core's host interfaces (SAF library root, SQL databases, preferences state, WebView browser sessions) and `AndroidImportHost` |
 | `importing/providers/youtube` | `YouTubeRelatedTracks`, the related-song lookup for recommendations on top of core's `NewPipeClient` |
-| `core` (`audiopile-app/core`) | Playlist import, providers, downloading, retry, tagging, CoverArt images, the CSV Store and library files; see the [core developer guide](../core/docs/dev.readme.md) |
+| `core` (`audiopile-core/core`) | Playlist import, providers, downloading, retry, tagging, CoverArt images, the CSV Store and library files; see the [core developer guide](../../docs/audiopile-core/dev.readme.md) |
 | `data/storage` | SAF lifecycle, `LibraryScanner` indexing, `PlaylistRecovery` journal repair, M3U mutations, playlist actions and `RemotePlaylistRepository`, the app-side access to core's CSV Store |
 | `jobs` | Independent WorkManager requests, foreground lifecycle, cancellation and safe progress/metrics |
 | `playback` | Immutable song queues, shared MediaController connection, lifecycle observation and MediaSessionService-owned audio |
@@ -58,9 +90,9 @@ metadata, identity, partial results and failure behavior. See
 | Artwork | `LocalCoverArtLoader` uses an 8 MiB bitmap/miss LRU, a 32 MiB/512-file disk-thumbnail cache, two workers and a queue that holds only covers on screen, because rows cancel their request when they leave. Thumbnails preserve the complete image and aspect ratio; their format identity prevents reuse of older cropped thumbnails. A disk thumbnail is keyed by the song's indexed size and modified time, so it survives syncs until that audio file changes and is shared by All Songs and playlists. Covers in memory are dropped when a job finishes, a song is deleted or the index changes, and every visible list then redraws. |
 | File actions | `AudioFileActions` coordinates sharing, filling missing details and deletion. Song taps use native playback; external share intents grant temporary read access. |
 | Playlist actions | `PlaylistActionsViewModel` and `PlaylistActions` coordinate remote-only sync and view-scoped deletion. Local M3U edits and URI recovery never mutate the remote Store; unfinished jobs prevent deletion. |
-| Fill missing details | `FillDetailsJobs` queues one audio or one local playlist under its own work tag, one job after another. `RecommendedSongWorker` and `AudioImportWorker` queue each newly saved file through `FillDetailsJobs.downloaded`, which adds covers only when **Download album art** is on and shows no message. A playlist is filled 20 audio files at a time; each batch queues the next with the counts so far, so downloads waiting for the shared job thread run in between and one result is shown at the end. `FillDetailsWorker` runs core's `EnrichmentJob`, then rescans changed files and reloads covers. `AudioFileActions` shows each result once and refreshes the open screen. |
-| Playlist renaming | Local-only rename uses the same import/configuration guard, validates names and rejects sibling-name collisions. SAF renames retain file bytes and extension; the replacement journal follows changed URIs. The view model migrates artwork preferences and the detail screen reloads the returned identity. |
-| Playlist merging | Native local-row drag/drop confirms the drop target. `PlaylistActions` guards merges with the import/configuration lock and pending-job check; `PlaylistMerge` saves deduplicated membership through recoverable M3U writes before deleting the source. A failed deletion retains both playlists and permits an idempotent retry. |
+| Fill missing details | `FillDetailsJobs` queues one audio or one local playlist under its own work tag; the shared job thread runs one at a time. `RecommendedSongWorker` and `AudioImportWorker` queue each newly saved file through `FillDetailsJobs.downloaded`, which adds covers only when **Download album art** is on and shows no message. A playlist is filled 20 audio files at a time; each batch queues the next with the counts so far, so downloads waiting for the shared job thread run in between and one result is shown at the end. The batches share a job identity and carry the playlist's name and position as tags, so `DownloadJobAdapter` shows one row, and Cancel stops that playlist only. `FillDetailsWorker` runs core's `EnrichmentJob`, then rescans changed files and reloads covers. `AudioFileActions` shows each result once and refreshes the open screen. |
+| Playlist renaming | Local-only rename uses the same import/configuration guard, validates names and rejects sibling-name collisions. SAF renames retain file bytes and extension; the replacement journal follows changed URIs. Core's `LocalPlaylists` makes its remote playlists follow the new name. The view model migrates artwork preferences and the detail screen reloads the returned identity. |
+| Playlist merging | `PlaylistMergeDrag` moves the held local row vertically within the list, scrolls the surrounding page near its edges and outlines the drop target, which the user then confirms. `PlaylistActions` guards merges with the import/configuration lock and pending-job check, then calls core's `LocalPlaylists`, which owns the [merge and rename rules](../../docs/audiopile-core/dev.readme.md#merging-and-renaming-local-playlists). `PlaylistRepository` supplies the recoverable M3U writes. |
 | Playlist choice rows | `PlaylistRows` binds `item_playlist` for Home and both `AddToPlaylistSheet` modes. It replaces artwork, labels and counts on every bind through `PlaylistCoverArt`: saved local gallery cover/generated default or remote provider icon. Pickers use their captured library root, hide playlist menus and retain the same cover identity as Home without leaking recycled-row artwork. |
 | Playlist presentation | `PlaylistCoverArt` assigns one of the bundled 256px lossless `<name>_art.webp` covers, saved by library root/name. Favourites shows `pixel_heart_art` until another cover is chosen; its choice has its own preference prefix, and the heart is never assigned at random. `MainViewModel` sorts Favourites first. Resource and label slots remain stable across replacements to preserve saved selections; see [artwork direction](default-album-art-prompt.md). Its black, green-outlined dialog uses a three-column, full-tile image gallery with accessible cover labels and a green selection border. Cover-prefixed preference keys migrate former icon assignments to actual artwork. Remote provider drawables are square tiles rendered directly. Shared headers stack title, count and right-aligned actions beside artwork, without a separate action row below it. Back is an unfilled arrow overlay that does not affect measurement. `Widget.Audiopile.IconButton.Compact` keeps 36dp faces inside 48dp touch targets. Local overflow offers Rename/Delete; remote playlist-screen overflow offers Delete. Portrait app-bar `scroll` without `enterAlways` restores the header after song scrolling reaches the top. |
 | Landscape navigation | `layout-land/activity_shell.xml` and `LandscapeNavigation` dock the existing playlist app bar, mini-player and bottom navigation left of the full-height song list. All Songs uses the same split with search/list on the right. Other destinations restore the original full-width shell. Header controls remain reachable on short screens through the left pane's overflow scrolling. `NavigationLayoutTest` checks independent list scrolling, larger text, portrait preservation and destination changes with synthetic rows. |
@@ -233,7 +265,7 @@ ordering, repeated occurrences, checkpoint preservation, blacklists, cancellatio
 and failed writes. Gesture, lifecycle and gallery interaction checks
 require an opted-in Android device run.
 
-The extractor version is pinned in `core\build.gradle`. Its license is
+The extractor version is pinned in `audiopile-core\core\build.gradle`. Its license is
 [GPL-3.0-or-later](https://github.com/TeamNewPipe/NewPipeExtractor/blob/v0.27.1/LICENSE).
 
 ### Native playback
@@ -389,7 +421,7 @@ the workflow run ID, `wall_ms`, and each stage's `calls`, `failures` and
 | Remote playlist and source metadata | `playlist_extract`, `store_update`, `youtube_lookup`, `source_search`, `source_streams` | Checkpointed source songs and selected media stream |
 | Source audio stream | `audio_download`, `audio_transfer`, `container_prepare`, `cover_art_load` (`cover_art_fetch`, `cover_art_resize`), `audio_tag` | Downloaded, prepared and tagged temporary audio |
 | Song identity, tagged audio and attribution | `audio_lookup`, `audio_publish`, `music_publish`, `tracker_checkpoint`, `store_checkpoint` | Reused or published library audio and durable download records |
-| Completed or interrupted workflow | `playlist_publish`, `tracker_reconcile` | Initial local copy when applicable, portable metadata and timing report |
+| Completed or interrupted workflow | `playlist_append`, `playlist_publish`, `tracker_reconcile` | New songs in the local playlist, or its first copy, portable metadata and timing report |
 
 Stages may nest and run in parallel: their totals must not be added together
 as wall time. Failed attempts contribute to their stage's calls and durations.
@@ -407,38 +439,10 @@ List saved reports in the debuggable app's private cache:
 adb shell run-as com.audiopile.app ls cache/import-metrics
 ```
 
-Core's `IImportAction<I, O>` composes typed stages. `ImportWorkflow` publishes in
-`finally`, including after cancellation or failure. A publication failure is
-suppressed when another failure is already primary.
-
-| Input | Action | Output |
-|---|---|---|
-| `Request`: typed playlist and retry-only flag | `ImportPlaylistAction` extracts and validates metadata, saves the Store and appends new occurrences. Retry-only requests use existing Store metadata. | `Prepared`: Store playlist and ordered song records |
-| `Prepared` | `DownloadAudioAction` reuses or downloads grouped identities in bounded rolling slots and saves per-occurrence results. | `Downloaded`: prepared records and a complete `DownloadSummary` |
-| `PublicationRequest`: optional playlist and committed-song snapshot | `PublishPlaylistsAction` creates an initial independent M3U when no document marker exists and always attempts portable metadata export. Later syncs never publish into existing local playlists. | `Published`: optional playlist and newly published occurrence count |
-
-`ImportStages` validates stage data; `ImportRun` owns run state, counters
-and the committed-audio journal. Actions share the workflow metrics run ID.
-Factory-created downloaders close per group; the single-downloader constructor
-borrows its caller-owned instance.
-
-M3U and metadata updates use verified staged replacement and previous-document
-recovery. `PlaylistRecovery` owns local URI journals; frequent favourite checks
-recover only the named M3U. URI aliases preserve active local views until deletion,
-without relinking or refreshing remote Store entries.
-
-Checkpoints are per-song; the CSV Store and the tracker rewrite
-their full files. A JVM serialization benchmark used fake writes and seven
-samples; the medians below exclude SAF and device I/O.
-
-| Rows | CSV | Tracker |
-|---|---|---|
-| 184 | 1.85 ms | 1.33 ms |
-| 1,000 | 6.82 ms | 6.64 ms |
-| 10,000 | 22.49 ms | 43.20 ms |
-
-If device measurements justify batching, evaluate an append-only journal with
-crash/replay tests while retaining durable per-song recovery.
+The steps of an import, and what each one saves, are described in core's
+[run flow](../../docs/audiopile-core/dev.readme.md#run-flow). On Android,
+`PlaylistRecovery` also repairs an M3U replacement that was interrupted; favourite
+checks recover only the named M3U.
 
 WorkManager UUIDs identify attempts; a persistent `job:` tag identifies the
 tile. Explicit retries keep the tag, receive a new UUID and three-attempt
@@ -446,71 +450,15 @@ budget, and use unique work. Historical untagged jobs use their original UUID.
 
 Only failed requests and successful requests with failed songs allow retry.
 
-## Java downloader library contract
-
-The [pinned NewPipe API](https://github.com/TeamNewPipe/NewPipeExtractor/tree/v0.27.1)
-is isolated behind core's `YouTubeAudioDownloader.IExtractor`, implemented by `NewPipeClient`. Offline tests inject this port
-and HTTP connections without initializing the SDK or accessing the network.
-
-| Input | Boundary / operation | Output |
-|---|---|---|
-| Public playlist URL | `PlaylistInfo` plus continuation pages, with typed metadata adaptation | `ProviderPlaylist` |
-| Recording metadata | `SearchInfo`, capped to five candidates for shared matching | Canonical watch URLs |
-| Selected watch URL | `StreamInfo`, progressive audio-only URLs with original/unspecified audio track type | Offered M4A/WebM streams and native bitrates |
-| Immutable job preferences | `AudioFormat.select`: highest offered bitrate at/below preference, otherwise lowest above; unknown bitrate last | One matching-container source or explicit unavailable-format failure |
-| Source URL and owned staging file | `HttpAudioDownloader` requests 10 MiB ranges from byte zero, validates responses and resumes short transfers within the existing attempt budget | Complete original audio |
-| Complete source audio and attribution | Container tags, followed by existing SAF publication | Music-relative tracker entry and portable M3U path |
-
-Preferences use `preferred_audio_format` (default `m4a`) and
-`preferred_audio_bitrate` (default `192`), captured once per worker. Invalid
-values recover to defaults. Existing Store/tracker hits reuse audio.
-
-Every request includes a bounded `Range`. A `206` must match the requested
-start, end and source total; a `200` restarts the owned file. Smaller valid
-ranges continue without consuming song retries.
-
-### Download transfer performance
-
-Local Java 17 / NewPipe v0.27.1 measurements on 2026-12-02 compared the same
-source's whole-file and bounded-range transfers:
-
-| Transfer | Payload | Transfer time | Average speed |
-|---|---|---|---|
-| Whole-file request, stopped after the sample window | 0.39 MB, incomplete | 12.07 s | 33 KB/s |
-| Production ranged downloader | 5.68 MB, complete | 0.58 s | 9.76 MB/s |
-| Forced interruption at 1 MiB, then resume | 5.68 MB, complete | 0.57 s | 9.99 MB/s |
-| Production downloader across two chunks | 14.37 MB, complete | 1.42 s | 10.12 MB/s |
-
-MB/KB are decimal; range sizes are binary MiB. Times include connection setup
-and temporary-file writes, excluding extraction, preparation and publication.
-First-recording extraction took 1.80 s. These are local results, not guaranteed
-Android speeds.
-
-Resumed bytes matched by SHA-256. An independent M4A reader checked tags and
-duration; Android integrity checks also verify AAC samples, decoding and seeking.
-
-| Container | Preparation and tagging |
-|---|---|
-| M4A | core's pure-Java `M4aRepackager` copies encoded AAC without conversion. Tagging rewrites `moov` while preserving media offsets and unrelated iTunes tags. Fragmented input must first be prepared. |
-| WebM | Matroska text tags are appended without moving clusters or cues. |
-| MP3 | Existing ID3 attribution remains readable. |
-
-Preparation modifies owned staging only; cancellation preserves the source and
-removes partial output. M4A parsing supports ISO and Android QuickTime `meta`.
-
 ## Persistence and recovery
 
-| Data | Ownership and recovery |
-|---|---|
-| Store reconciliation | core's `RemoteStoreRefresh` and the import job parse the CSV pair and blacklist and merge provider snapshots into the Store. Existing downloaded checkpoints and local-copy markers survive; excluded songs are removed. |
-| Song blacklist | `data\blacklisted.csv` has `song_id,song_title,artist_name` columns. Deletion recovers identities from Store rows, current/legacy trackers or audio tags. `ImportPlaylistAction` excludes them before checkpoint creation and removes excluded retry rows before downloader allocation. |
-| CSV Store | The only Store backend; it uses the portable columns. Individual files use staged replacement; the two-file pair is not transactional. The former SQLite Store files (`catalog-*.sqlite`) and the `catalog_backend` preference are no longer read. |
-| Schema v2 | Adds playlist type and backfills it from URLs. Legacy CSV rows infer missing types. |
-| Schema v3 | Adds artwork URLs with empty defaults; old rows remain readable. |
-| Schema v4 | Adds `last_synced_at`, an epoch-millisecond timestamp for successful audio reuse/download and playlist publication. Metadata refreshes and failed, partially failed or cancelled jobs preserve it; failed export restores it. |
-| Song attempts | Saved before external work. A resumed request keeps its budget; explicit retries receive a new one. |
-| M3U | `#AUDIOPILE-KEY` identifies occurrences for idempotent publication. Playlist-level directives, occurrence directives and trailing comments survive edits and publication; directives before the first entry marker are playlist-level. |
-| Tracker | `data/downloaded.json` uses Music-relative paths. Existing entries are trusted; malformed JSON fails. Each import also adds audio in `Music` that the tracker does not list, using the track ID in its tags, so copied-in files are reused instead of downloaded again. |
+The files in the library folder are described in
+[The Audiopile folder and its data](../../docs/audiopile-core/library-data.md), and
+their handling in core under
+[saved data](../../docs/audiopile-core/dev.readme.md#saved-data). The app adds the
+song index, which is rebuilt from `Music`, and its preferences. The app no longer
+reads the former SQLite Store files (`catalog-*.sqlite`) or the `catalog_backend`
+preference.
 
 ### Playlist and library loading
 
@@ -538,10 +486,6 @@ songs deleted meanwhile. Loading playlists takes neither lock.
 | `.download-*.part` and `.artwork-*.part` in Music | On failure by the job itself; after a process death, by the next import that lists Music once they are a day old |
 | `audiopile-artwork-*` working copies in the app cache | After each cover edit; after a process death, by the next cover edit once they are a day old |
 
-`PortableAudioIndex` merges legacy `Music/downloaded.json` into the data-folder
-tracker, with current entries winning conflicts. It verifies the staged write
-before removing the legacy file; failed migration preserves it.
-
 ## Background and storage boundaries
 
 Workers use foreground `dataSync` notifications. A stop closes their
@@ -557,9 +501,8 @@ removed with the first library scan after the app starts.
 
 | Check | Coverage |
 |---|---|
-| Java unit suite | Fake network and storage cover app-side logic (library, playlist and song actions, recommendations, host adapters, workers); provider adapters, retry, concurrency, Store, tags and transfers are covered by the `core` suite (see the [core developer guide](../core/docs/dev.readme.md)). No live downloads. |
+| Java unit suite | Fake network and storage cover app-side logic (library, playlist and song actions, recommendations, host adapters, workers); provider adapters, retry, concurrency, Store, tags and transfers are covered by the `core` suite (see the [core developer guide](../../docs/audiopile-core/dev.readme.md)). No live downloads. |
 | `gradle :app:assembleDebugAndroidTest` | Builds the opt-in instrumentation APK without installing it. A synthetic AAC fixture supports media readback, sample, decode, seek and cancellation checks. |
-| Python interoperability | From the repository root, `python -m unittest src.tests.test_id3_interop` checks Python consumption of the Java ID3 fixture. |
 | Amazon snapshot fixtures | `AmazonPlaylistSnapshotTest` (instrumentation, in package `com.audiopile.core.importing.providers.amazon`) runs core's Amazon page-reading logic against isolated WebView fixtures. |
 
 On an idle device, install updates and invoke instrumentation directly from

@@ -20,7 +20,7 @@ the existing NewPipe integration without a separate recommendation backend.
 |---|---|---|---|
 | Local metadata similarity | Simple, offline and explainable | Can organize owned music but cannot discover recordings absent from the library by itself | Use local metadata for artist affinity and ownership exclusion |
 | Collaborative filtering | Can discover relationships from many listeners' behavior | Requires interaction data, training and a serving strategy; a new local library has a cold-start problem | Not implemented |
-| Audio embeddings or a learned content model | Can compare musical characteristics beyond artist names | Requires an embedding model, accessible audio and a searchable candidate catalog | Not implemented |
+| Audio embeddings or a learned content model | Can compare musical characteristics beyond artist names | Requires an embedding model, accessible audio and a searchable candidate catalog | Being researched in the [Python code](#python-research-code); the app does not use it |
 | Provider-related candidates plus local ranking | Reuses online discovery while adapting results to the current playlist and library | Depends on provider availability and imperfect upload metadata | Implemented through YouTube/NewPipe and a deterministic weighted ranker |
 
 These are architectural tradeoffs. There is no recorded head-to-head relevance
@@ -37,7 +37,7 @@ trains a model. Read the diagram clockwise.
 ![Implemented recommendation cycle: playlist context, provider discovery, fixed-weight ranking, suggestions, actions and saved state](diagrams/recommender-current.svg)
 
 **Backed by:** `OnlineRecommender.java:39-119`,
-`PlaylistRecommendationLoader.java:40-70`, `YouTubeRelatedSongs.java:54-81`,
+`PlaylistRecommendationLoader.java:40-70`, `YouTubeRelatedTracks.java:54-81`,
 `RecommendationBatches.java:139-165`,
 `PlaylistRecommendationsViewModel.java:178-322`, and the
 [audio/job lifecycle](../../audiopile-app/docs/dev.readme.md#online-recommendations).
@@ -116,6 +116,32 @@ Preparation downloads full recordings, including background warming; the
 cache files. Permanent audio publication and playlist append are separate steps,
 so an append failure can leave saved library audio.
 
+## Python research code
+
+`src/recommender` tries out models that are not in the app. It reads the playlists and `downloaded.json` of an
+[Audiopile folder](../audiopile-core/library-data.md) and recommends songs already in that library.
+
+From the repository root, install the packages it needs:
+
+```powershell
+pip install -r requirements.txt
+```
+
+Each command is run as `python -m src.recommender --data-dir <Audiopile folder> <command>`. Without `--data-dir` it uses
+the repository's `data` folder.
+
+| Command | What it does | Output |
+|---|---|---|
+| `embed` | Analyzes each song's sound, genre and mood with pretrained models, which are downloaded into `models` on first use | `recommender/embeddings.npz` in the Audiopile folder |
+| `train` | Trains a small layer on top of those results from your playlists; run `embed` first | `recommender/projection.npz` |
+| `tune` | Finds the scoring weights that best predict your playlists | `recommender/profile.json` |
+| `evaluate` | Measures how often songs held back from a playlist are recommended for it | Printed scores |
+| `recommend "<playlist>"` | Recommends library songs for a playlist | Printed list |
+| `similar "<artist - title>"` | Lists library songs similar to one song | Printed list |
+| `mix <activity>` | Makes a list for an activity such as `workout`, `study` or `sleep`; run `embed` first | Printed list |
+
+The pretrained model weights are licensed CC BY-NC-SA 4.0 for personal, non-commercial use.
+
 ## Evidence and remaining evaluation
 
 Existing offline regressions cover ownership exclusion, duplicate-upload merging,
@@ -137,7 +163,7 @@ savings or comparative model-quality measurements are claimed here.
 
 ## Implementation evidence
 
-- [Candidate discovery and radio fallback](../../audiopile-app/app/src/main/java/com/audiopile/app/importing/providers/youtube/YouTubeRelatedSongs.java)
+- [Candidate discovery and radio fallback](../../audiopile-app/app/src/main/java/com/audiopile/app/importing/providers/youtube/YouTubeRelatedTracks.java)
 - [Seed selection, normalization, ownership exclusion and weighted scoring](../../audiopile-app/app/src/main/java/com/audiopile/app/recommendations/OnlineRecommender.java)
 - [Partial-result handling and seed metadata reuse](../../audiopile-app/app/src/main/java/com/audiopile/app/recommendations/PlaylistRecommendationLoader.java)
 - [Batch diversity, seen history and dismissals](../../audiopile-app/app/src/main/java/com/audiopile/app/recommendations/RecommendationBatches.java)

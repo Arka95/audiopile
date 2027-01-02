@@ -8,12 +8,20 @@ and play local songs with background audio and system media controls.
 
 ## Quick start
 
-Requires Android 8.0 or later. To build, install JDK 17, Gradle 8.9 and Android
+Requires Android 8.0 or later. To install without building, open
+[Releases](https://github.com/Arka95/audiopile/releases) on the phone and download
+the APK. The newest build from `main` is under
+[Actions](https://github.com/Arka95/audiopile/actions/workflows/android.yml): open the
+latest run while signed in to GitHub and download `Audiopile-<commit>.apk` from
+**Artifacts**, where it stays for 30 days.
+
+To build, install JDK 17, Gradle 8.9 and Android
 SDK 35; `adb` from Android SDK Platform Tools is needed for command-line
 installation. Open `audiopile-app` in Android Studio or configure the SDK in
 `local.properties`. This project does not include a Gradle wrapper.
 
-From `audiopile-app`, build the debug APK:
+Keep `audiopile-core` beside `audiopile-app`: the build includes it and rebuilds its
+jar when needed. From `audiopile-app`, build the debug APK:
 
 ```powershell
 gradle :app:assembleDebug
@@ -54,8 +62,8 @@ internet access; notification permission enables visible background progress.
 **Local Playlists** displays editable M3U/M3U8 files. **Remote Playlists**
 displays imported playlists from the CSV files in `data`, including songs that
 have not downloaded. Remote Sync refreshes the sources, updates those CSV files
-and downloads new songs. Import creates an independent local copy once;
-later syncs leave local playlists untouched. Deleted audio can be excluded from
+and downloads new songs. Import creates a local playlist once;
+later syncs only add new songs to the end of it. Deleted audio can be excluded from
 future downloads in `data\blacklisted.csv`. Finish or cancel active downloads
 before editing playlists or changing the library location.
 
@@ -63,13 +71,16 @@ before editing playlists or changing the library location.
 Audiopile/
   Music/       Downloaded audio
   Playlists/   Portable M3U playlists
-  data/        Download tracker and remote playlist CSVs
+  data/        Remote playlists, blocked songs and download records
 ```
+
+[The Audiopile folder and its data](../docs/audiopile-core/library-data.md) explains
+each file and how to move the library.
 
 The default download preference is M4A at 192 kbps; actual bitrate depends on
 available source streams. Settings also offer WebM, optional artwork
 and download concurrency. See the [user guide](docs/README.md)
-for editing, playback, settings and desktop interchange.
+for editing, playback and settings.
 
 Public providers may expose incomplete playlists; Audiopile identifies partial
 or unverified totals. For tracks without a direct YouTube video, the initial
@@ -101,11 +112,11 @@ flowchart TB
     classDef caption fill:#f7f7f7,stroke:#999,color:#222,font-size:16px;
 ```
 
-**Backed by:** [job submission:30](app/src/main/java/com/audiopile/app/jobs/ImportJobs.java#L30),
-[worker composition:62](app/src/main/java/com/audiopile/app/jobs/PlaylistImportWorker.java#L62),
-[workflow:20](core/src/main/java/com/audiopile/core/importing/ImportWorkflow.java#L20),
-[provider registry:83](app/src/main/java/com/audiopile/app/AudiopileApplication.java#L83)
-and [library publication:32](core/src/main/java/com/audiopile/core/library/ImportLibrary.java#L32).
+**Backed by:** [job submission:35](app/src/main/java/com/audiopile/app/jobs/ImportJobs.java#L35),
+[worker composition:37](app/src/main/java/com/audiopile/app/jobs/PlaylistImportWorker.java#L37),
+[workflow:20](../audiopile-core/core/src/main/java/com/audiopile/core/importing/ImportWorkflow.java#L20),
+[provider registry:88](app/src/main/java/com/audiopile/app/AudiopileApplication.java#L88)
+and [library publication:33](../audiopile-core/core/src/main/java/com/audiopile/core/library/ImportLibrary.java#L33).
 
 ## Contributing
 
@@ -119,4 +130,6 @@ redistribution must meet its license obligations.
 | Document | Dev guide | Purpose |
 |---|---|---|
 | [Android user guide](docs/README.md) | [Android development](docs/dev.readme.md) | Playlist workflows, library formats, implementation and tests |
-| [Audiopile project](../README.md) | [Project development](../dev.readme.md) | Desktop usage and portable-library interchange |
+| [Audiopile core](../docs/audiopile-core/README.md) | [Core development](../docs/audiopile-core/dev.readme.md) | The import and playlist library the app uses, and its command-line program |
+| [Library data](../docs/audiopile-core/library-data.md) | [Core development](../docs/audiopile-core/dev.readme.md#saved-data) | The library folder, its files and how to move it |
+| [Audiopile project](../README.md) | [Project development](../docs/dev.readme.md) | Project overview and module map |

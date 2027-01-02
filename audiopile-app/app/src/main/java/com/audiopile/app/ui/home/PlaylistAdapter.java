@@ -3,10 +3,9 @@ package com.audiopile.app.ui.home;
 import android.view.LayoutInflater;
 import android.view.ViewGroup;
 import android.view.View;
-import android.view.DragEvent;
-import android.content.ClipData;
 
 import androidx.annotation.NonNull;
+import androidx.core.widget.NestedScrollView;
 import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.ListAdapter;
 import androidx.recyclerview.widget.RecyclerView;
@@ -17,8 +16,8 @@ import com.audiopile.app.data.model.PlaylistSummary;
 import com.audiopile.app.databinding.ItemPlaylistBinding;
 import com.audiopile.app.ui.common.PlaylistRows;
 import com.audiopile.app.ui.common.TapFeedback;
-import com.audiopile.app.ui.common.InteractionMotion;
 
+/** Shows playlist rows and passes taps, menu choices and drag-to-merge drops to the playlists screen. */
 public final class PlaylistAdapter extends ListAdapter<PlaylistSummary, PlaylistAdapter.ViewHolder> {
     public interface IListener {
         void onPlaylistSelected(PlaylistSummary playlist);
@@ -50,11 +49,20 @@ public final class PlaylistAdapter extends ListAdapter<PlaylistSummary, Playlist
             };
 
     private final IListener listener;
-    private View dragSource;
+    private final NestedScrollView page;
+    private PlaylistMergeDrag mergeDrag;
 
-    public PlaylistAdapter(IListener listener) {
+    /** Creates rows for a list inside the given page, which scrolls while a playlist is dragged. */
+    public PlaylistAdapter(NestedScrollView page, IListener listener) {
         super(DIFF_CALLBACK);
+        this.page = page;
         this.listener = listener;
+    }
+
+    @Override public void onAttachedToRecyclerView(@NonNull RecyclerView list) {
+        super.onAttachedToRecyclerView(list);
+        mergeDrag = new PlaylistMergeDrag(page, list,
+                (source, target) -> listener.onMergeRequested(getItem(source), getItem(target)));
     }
 
     @NonNull
@@ -71,8 +79,7 @@ public final class PlaylistAdapter extends ListAdapter<PlaylistSummary, Playlist
     }
 
     @Override public void onViewRecycled(@NonNull ViewHolder holder) {
-        InteractionMotion.reset(holder.itemView);
-        if (dragSource == holder.itemView) dragSource = null;
+        mergeDrag.onRowRecycled(holder.itemView);
         super.onViewRecycled(holder);
     }
 
@@ -90,45 +97,7 @@ public final class PlaylistAdapter extends ListAdapter<PlaylistSummary, Playlist
                 TapFeedback.click(view);
                 listener.onPlaylistSelected(playlist);
             });
-            binding.card.setOnLongClickListener(view -> {
-                if (playlist.isRemote()) return false;
-                boolean started = view.startDragAndDrop(ClipData.newPlainText("", ""),
-                        new View.DragShadowBuilder(view), playlist, 0);
-                if (started) {
-                    TapFeedback.heavy(view);
-                    dragSource = view;
-                    InteractionMotion.drag(view, true);
-                }
-                return started;
-            });
-            binding.card.setOnDragListener((view, event) -> {
-                if (playlist.isRemote() || !(event.getLocalState() instanceof PlaylistSummary source)
-                        || source.isRemote()) {
-                    return false;
-                }
-                boolean samePlaylist = source.getIdentity().equals(playlist.getIdentity());
-                switch (event.getAction()) {
-                    case DragEvent.ACTION_DRAG_ENTERED -> {
-                        if (!samePlaylist) {
-                            TapFeedback.tick(view);
-                            view.setHovered(true);
-                        }
-                    }
-                    case DragEvent.ACTION_DRAG_EXITED -> view.setHovered(false);
-                    case DragEvent.ACTION_DRAG_ENDED -> {
-                        view.setHovered(false);
-                        if (dragSource != null) InteractionMotion.drag(dragSource, false);
-                        dragSource = null;
-                    }
-                    case DragEvent.ACTION_DROP -> {
-                        view.setHovered(false);
-                        if (!samePlaylist) listener.onMergeRequested(source, playlist);
-                    }
-                    default -> { }
-                }
-                return true;
-            });
-            binding.card.setHovered(false);
+            binding.card.setOnLongClickListener(view -> !playlist.isRemote() && mergeDrag.start(view));
             binding.playlistOptions.setOnClickListener(view -> {
                 TapFeedback.click(view);
                 PopupMenu menu = com.audiopile.app.ui.common.UiPrompts.popup(view.getContext(), view);

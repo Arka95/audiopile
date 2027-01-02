@@ -14,6 +14,7 @@ import androidx.work.WorkInfo;
 
 import com.audiopile.app.R;
 import com.audiopile.app.databinding.ItemImportJobBinding;
+import com.audiopile.app.jobs.FillDetailsJobs;
 import com.audiopile.app.jobs.ImportErrorCodes;
 import com.audiopile.app.jobs.ImportJobs;
 import com.audiopile.app.jobs.RecommendedSongWorker;
@@ -48,6 +49,10 @@ public final class DownloadJobAdapter extends ListAdapter<WorkInfo, DownloadJobA
         WorkInfo job = getItem(position);
         if (ImportJobs.isSongForPlaylist(job)) {
             bindSongForPlaylist(holder.binding, job);
+            return;
+        }
+        if (FillDetailsJobs.isPlaylist(job)) {
+            bindFilledPlaylist(holder.binding, job);
             return;
         }
         ItemImportJobBinding view = holder.binding;
@@ -135,6 +140,33 @@ public final class DownloadJobAdapter extends ListAdapter<WorkInfo, DownloadJobA
         view.jobProgress.setIndeterminate(!finished && percent < 0);
         view.jobProgress.setProgress(job.getState() == WorkInfo.State.SUCCEEDED ? 100 : Math.max(0, percent));
         bindAction(view, job, R.string.retry_import);
+    }
+
+    /** Fills the row of a playlist whose missing details are looked up: how far it is, the current song, then the result. */
+    private void bindFilledPlaylist(ItemImportJobBinding view, WorkInfo job) {
+        Context context = view.getRoot().getContext();
+        boolean finished = job.getState().isFinished();
+        int done = FillDetailsJobs.done(job);
+        int total = FillDetailsJobs.total(job);
+        view.jobName.setText(FillDetailsJobs.name(job));
+        view.jobStatus.setText(switch (job.getState()) {
+            case CANCELLED -> R.string.fill_details_cancelled;
+            case FAILED -> R.string.fill_details_stopped;
+            case SUCCEEDED -> ImportJobs.canRetry(job) ? R.string.fill_details_stopped : R.string.fill_details_done;
+            case RUNNING -> R.string.fill_details_running;
+            default -> R.string.fill_details_waiting;
+        });
+        String title = job.getProgress().getString("title");
+        String message = job.getOutputData().getString("message");
+        String detail = finished ? message == null ? "" : message
+                : total == 0 ? "" : title == null ? context.getString(R.string.fill_details_position, done, total)
+                : context.getString(R.string.fill_details_progress, done + 1, total, title);
+        view.jobDetail.setText(detail);
+        view.jobDetail.setVisibility(detail.isEmpty() ? View.GONE : View.VISIBLE);
+        view.jobProgress.setIndeterminate(!finished && total == 0);
+        view.jobProgress.setProgress(job.getState() == WorkInfo.State.SUCCEEDED && !ImportJobs.canRetry(job) ? 100
+                : total == 0 ? 0 : done * 100 / total);
+        bindAction(view, job, R.string.fill_details_retry);
     }
 
     /** Offers Cancel while the job is unfinished and the given retry afterwards, when it can be retried. */

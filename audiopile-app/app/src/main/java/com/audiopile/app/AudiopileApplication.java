@@ -57,13 +57,24 @@ public final class AudiopileApplication extends Application implements androidx.
                 return playlistRepository.renamePlaylist(uri, name);
             }
 
+            @Override public com.audiopile.core.model.PlaylistDocument load(String uri)
+                    throws com.audiopile.app.data.storage.StorageException {
+                return playlistRepository.loadPlaylist(uri);
+            }
+
             @Override public void delete(String uri) throws com.audiopile.app.data.storage.StorageException {
                 playlistRepository.deletePlaylist(uri);
             }
 
-            @Override public void merge(String source, String target)
+            @Override public void save(com.audiopile.core.model.PlaylistDocument playlist,
+                    java.util.List<com.audiopile.core.model.PlaylistEntry> entries)
                     throws com.audiopile.app.data.storage.StorageException {
-                playlistRepository.mergePlaylists(source, target);
+                playlistRepository.savePlaylist(playlist, entries);
+            }
+
+            @Override public void delete(com.audiopile.core.model.PlaylistDocument playlist)
+                    throws com.audiopile.app.data.storage.StorageException {
+                playlistRepository.deletePlaylist(playlist);
             }
         }, new PlaylistActions.IJobs() {
             @Override public java.util.Set<String> activeSources() throws java.io.IOException {

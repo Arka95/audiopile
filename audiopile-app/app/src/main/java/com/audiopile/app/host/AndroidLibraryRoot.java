@@ -5,6 +5,7 @@ import com.audiopile.core.interfaces.AudioPaths;
 import com.audiopile.core.interfaces.IAudioEdit;
 import com.audiopile.core.interfaces.ICancellation;
 import com.audiopile.core.interfaces.ILibraryRoot;
+import com.audiopile.core.interfaces.ITextEdit;
 import com.audiopile.core.interfaces.ITextFiles;
 
 import java.io.File;
@@ -20,14 +21,11 @@ import java.util.Optional;
  * <p>Responsible for presenting the {@code Music}, {@code Playlists} and {@code data} folders to core. It does not
  * reimplement file access: every call delegates to {@link LibraryFiles}, which already stages writes in a hidden
  * document and renames it into place, restores an interrupted replacement, and never overwrites existing audio.
- * Audio paths keep the {@code ../Music/<folder>/<file>} form. Playlist document ids stay SAF document URIs, as
- * saved by earlier app versions; a {@code ../Playlists/<file>} id written by another host is resolved by file name.
+ * Audio paths keep the {@code ../Music/<folder>/<file>} form. Playlists are found by file name.
  * All calls block on provider I/O and must run on worker threads. Playlist document reads and writes and CoverArt
  * tagging take the app's playlist lock, so an import cannot interleave with a playlist edit made from the UI.
  */
 public final class AndroidLibraryRoot implements ILibraryRoot {
-    private static final String PLAYLIST_PREFIX = "../" + PLAYLISTS + "/";
-
     private final LibraryFiles files;
     private final Object playlistLock;
 
@@ -96,25 +94,22 @@ public final class AndroidLibraryRoot implements ILibraryRoot {
         }
     }
 
-    /**
-     * Finds the published playlist document. A SAF document URI is matched first, then the file name ignoring letter
-     * case; when no document exists a previously saved id makes the call fail instead of creating a duplicate. An id in
-     * the {@code ../Playlists/<file>} form (written by a desktop host) is looked up by its file name instead.
-     */
-    @Override public String existingPlaylist(String documentId, String filename) throws IOException {
+    /** Finds the playlist file by name and, when the edit changes its text, replaces it by staging and renaming. */
+    @Override public boolean editPlaylist(String filename, ITextEdit edit) throws IOException {
         synchronized (playlistLock) {
-            if (documentId.regionMatches(true, 0, PLAYLIST_PREFIX, 0, PLAYLIST_PREFIX.length())) {
-                String saved = files.existingPlaylist("", documentId.substring(PLAYLIST_PREFIX.length()));
-                return saved.isEmpty() ? files.existingPlaylist("", filename) : saved;
-            }
-            return files.existingPlaylist(documentId, filename);
+            String actual = files.existingPlaylist(filename);
+            if (actual.isEmpty()) return false;
+            String text = files.readPlaylist(actual);
+            String updated = edit.apply(text);
+            if (!updated.equals(text)) files.writePlaylist(actual, updated);
+            return true;
         }
     }
 
-    /** Writes the M3U text by staging and renaming (keeping the previous document until the rename succeeds) and returns the new document's URI as its id. */
-    @Override public String writePlaylist(String filename, String text) throws IOException {
+    /** Writes the M3U text by staging and renaming and keeps the previous document until the rename succeeds. */
+    @Override public void writePlaylist(String filename, String text) throws IOException {
         synchronized (playlistLock) {
-            return files.writePlaylist(filename, text);
+            files.writePlaylist(filename, text);
         }
     }
 }

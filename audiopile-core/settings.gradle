@@ -1,0 +1,22 @@
+// Audiopile core: the Android-free library and its command-line program, built without the app.
+pluginManagement {
+    repositories {
+        gradlePluginPortal()
+        mavenCentral()
+    }
+}
+
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        mavenCentral()
+        maven {
+            url 'https://jitpack.io'
+            content { includeGroup 'com.github.TeamNewPipe' }
+        }
+    }
+}
+
+rootProject.name = "audiopile-core"
+include(":core")
+include(":core-cli")

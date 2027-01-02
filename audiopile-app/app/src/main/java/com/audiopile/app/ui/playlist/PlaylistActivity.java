@@ -326,7 +326,8 @@ public final class PlaylistActivity extends NavigationActivity implements TrackA
                 if (item.getItemId() == R.id.action_delete_playlist) confirmDelete();
                 else if (item.getItemId() == R.id.action_rename_playlist) promptRename();
                 else if (item.getItemId() == R.id.action_fill_details) {
-                    AudioFileActions.fillPlaylist(this, binding.getRoot(), playlistUri);
+                    AudioFileActions.fillPlaylist(this, binding.getRoot(), playlistUri,
+                            binding.playlistName.getText().toString());
                 }
                 else return false;
                 return true;

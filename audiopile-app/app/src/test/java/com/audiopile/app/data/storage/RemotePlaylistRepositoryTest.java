@@ -27,8 +27,8 @@ public class RemotePlaylistRepositoryTest {
     @Test public void unpublishedPlaylistsHaveIndependentIdentitiesAndActualTrackCounts() throws Exception {
         Map<String, String> disk = new HashMap<>();
         try (IPlaylistStore store = open(disk)) {
-            store.putPlaylist(new StoredPlaylist(APPLE, "Same name", "", false, 200, 1));
-            store.putPlaylist(new StoredPlaylist(SPOTIFY, "Same name", "", true, 0, 1));
+            store.putPlaylist(new StoredPlaylist(APPLE, "Same name", false, 200, 1));
+            store.putPlaylist(new StoredPlaylist(SPOTIFY, "Same name", true, 0, 1));
             store.putTrack(track("first", 1));
             store.putTrack(track("repeat", 2));
         }
@@ -45,7 +45,7 @@ public class RemotePlaylistRepositoryTest {
     @Test public void remoteTracksIncludePendingOccurrencesInSourceOrder() throws Exception {
         Map<String, String> disk = new HashMap<>();
         try (IPlaylistStore store = open(disk)) {
-            store.putPlaylist(new StoredPlaylist(APPLE, "Remote", "", true, 3, 0));
+            store.putPlaylist(new StoredPlaylist(APPLE, "Remote", true, 3, 0));
             store.putTrack(track("third", 3));
             store.putTrack(track("first", 1).completed("video", "../Music/song.mp3"));
             store.putTrack(track("second", 2));
@@ -84,7 +84,7 @@ public class RemotePlaylistRepositoryTest {
         });
         assertTrue(repository.loadPlaylistSummaries().isEmpty());
         try (IPlaylistStore store = open(disk)) {
-            store.putPlaylist(new StoredPlaylist(APPLE, "Added", "", true, 0, 0));
+            store.putPlaylist(new StoredPlaylist(APPLE, "Added", true, 0, 0));
         }
         assertTrue(repository.loadPlaylistSummaries().isEmpty());
         assertEquals(1, opened[0]);

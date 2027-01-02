@@ -280,28 +280,23 @@ public final class PlaylistRepository {
         return loadPlaylist(uri);
     }
 
-    /** Merge local M3Us under the repository monitor using snapshot-checked, recoverable writes.
-     * Only the dragged document is deleted; audio, target identity and Store stay unchanged.
+    /** Replace the entries of a loaded playlist with a recoverable write.
+     * Fails without writing when the file changed since it was loaded.
      */
-    public synchronized void mergePlaylists(String sourceUri, String targetUri) throws StorageException {
-        PlaylistMerge.merge(new PlaylistMerge.IFiles() {
-            @Override public PlaylistDocument load(String uri) throws StorageException {
-                return loadPlaylist(uri);
-            }
+    public synchronized void savePlaylist(PlaylistDocument playlist, List<PlaylistEntry> entries)
+            throws StorageException {
+        writePlaylist(playlist.getDocumentUri(), playlist.getEntries(), entries);
+    }
 
-            @Override public void save(PlaylistDocument target, List<PlaylistEntry> entries)
-                    throws StorageException {
-                writePlaylist(target.getDocumentUri(), target.getEntries(), entries);
-            }
-
-            @Override public void delete(PlaylistDocument source) throws StorageException {
-                PlaylistDocument current = loadPlaylist(source.getDocumentUri());
-                if (!sameSnapshot(current.getEntries(), source.getEntries())) {
-                    throw new StorageException("The source playlist changed during the merge.");
-                }
-                deletePlaylist(current.getDocumentUri());
-            }
-        }, sourceUri, targetUri);
+    /** Delete a loaded playlist file, never its audio.
+     * Fails without deleting when the file changed since it was loaded.
+     */
+    public synchronized void deletePlaylist(PlaylistDocument playlist) throws StorageException {
+        PlaylistDocument current = loadPlaylist(playlist.getDocumentUri());
+        if (!sameSnapshot(current.getEntries(), playlist.getEntries())) {
+            throw new StorageException("The playlist changed outside Audiopile. Refresh and try again.");
+        }
+        deletePlaylist(current.getDocumentUri());
     }
 
     /** Create an empty local M3U playlist in the Playlists folder.

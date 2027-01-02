@@ -1,6 +1,8 @@
 package com.audiopile.app.data.storage;
 
 import com.audiopile.core.interfaces.IPlaylistStore;
+import com.audiopile.core.library.LibraryException;
+import com.audiopile.core.library.LocalPlaylists;
 import com.audiopile.core.model.PlaylistLink;
 import com.audiopile.core.model.StoredPlaylist;
 import com.audiopile.core.model.PlaylistDocument;
@@ -12,7 +14,10 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.locks.Lock;
 
-/** Coordinates individual playlist sync and view-scoped deletion without touching audio. */
+/**
+ * Coordinates playlist sync, deletion, merging and renaming without touching audio, and refuses changes while imports
+ * run. Core's {@link LocalPlaylists} does the merging and renaming.
+ */
 public final class PlaylistActions {
     public enum Action { SYNC, DELETE }
     public enum Outcome { DOWNLOAD_QUEUED, SYNC_QUEUED, SYNC_ALREADY_ACTIVE, DELETED, MERGED, RENAMED }
@@ -27,14 +32,9 @@ public final class PlaylistActions {
         IPlaylistStore open() throws IOException;
     }
 
-    public interface ILocalFiles {
+    /** The app's local playlist files: what core needs to merge and rename them, plus deletion by URI. */
+    public interface ILocalFiles extends LocalPlaylists.IFiles<StorageException> {
         void delete(String documentUri) throws StorageException;
-        default PlaylistDocument rename(String documentUri, String name) throws StorageException {
-            throw new StorageException("Playlist renaming is unavailable.");
-        }
-        default void merge(String sourceUri, String targetUri) throws StorageException {
-            throw new StorageException("Playlist merging is unavailable.");
-        }
     }
 
     public interface IJobs {
@@ -102,8 +102,12 @@ public final class PlaylistActions {
         if (!libraryLock.tryLock()) throw busy();
         try {
             if (!jobs.activeSources().isEmpty()) throw busy();
-            files.merge(source.identity(), target.identity());
+            try (IPlaylistStore store = stores.open()) {
+                new LocalPlaylists<>(store, files).merge(source.identity(), target.identity());
+            }
             return Outcome.MERGED;
+        } catch (LibraryException exception) {
+            throw new StorageException(exception.getMessage(), exception);
         } catch (IOException | SecurityException | IllegalArgumentException exception) {
             throw new StorageException("Unable to merge playlists. Check library access and try again.", exception);
         } finally {
@@ -120,7 +124,9 @@ public final class PlaylistActions {
         if (!libraryLock.tryLock()) throw busy();
         try {
             if (!jobs.activeSources().isEmpty()) throw busy();
-            return files.rename(target.identity(), name);
+            try (IPlaylistStore store = stores.open()) {
+                return new LocalPlaylists<>(store, files).rename(target.identity(), name);
+            }
         } catch (IOException | SecurityException | IllegalArgumentException exception) {
             throw new StorageException("Unable to rename the playlist. Check library access and try again.", exception);
         } finally {

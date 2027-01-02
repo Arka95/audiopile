@@ -13,7 +13,6 @@ import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.work.WorkInfo;
-import androidx.work.WorkManager;
 
 import com.audiopile.app.AudiopileApplication;
 import com.audiopile.app.R;
@@ -32,8 +31,8 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 /**
- * Lists queued, running and finished downloads, including songs being added to a playlist, with Cancel, Retry and
- * remove. Links can be added here. WorkManager owns the work itself.
+ * Lists queued, running and finished downloads, including songs being added to a playlist and playlists whose missing
+ * details are being filled, with Cancel, Retry and remove. Links can be added here. WorkManager owns the work itself.
  */
 public final class DownloadsActivity extends NavigationActivity {
     private static final String EXTRA_MESSAGE = "downloads_message";
@@ -81,9 +80,7 @@ public final class DownloadsActivity extends NavigationActivity {
     /** Binds the list with its row actions and swipe, and follows the jobs as they change. */
     private void setupJobs() {
         DownloadJobAdapter.IActions actions = new DownloadJobAdapter.IActions() {
-            @Override public void cancel(WorkInfo job) {
-                WorkManager.getInstance(DownloadsActivity.this).cancelWorkById(job.getId());
-            }
+            @Override public void cancel(WorkInfo job) { ImportJobs.cancel(DownloadsActivity.this, job); }
             @Override public void retry(WorkInfo job) { ImportJobs.retry(DownloadsActivity.this, job); }
             @Override public void remove(WorkInfo job) { removeDownload(job); }
         };

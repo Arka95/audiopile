@@ -45,10 +45,10 @@ public final class ImportJobs {
     static final String JOB_TAG = "job:";
     private ImportJobs() {}
 
-    /** Follows everything the Downloads screen lists: import jobs and songs being added to a playlist. */
+    /** Follows everything Downloads lists: imports, songs being added to a playlist and playlists being filled. */
     public static LiveData<List<WorkInfo>> downloads(Context context) {
         return WorkManager.getInstance(context).getWorkInfosLiveData(
-                WorkQuery.fromTags(List.of(TAG, RecommendedSongWorker.TAG)));
+                WorkQuery.fromTags(List.of(TAG, RecommendedSongWorker.TAG, FillDetailsJobs.PLAYLIST_TAG)));
     }
 
     /** Whether the job downloads one song into a chosen playlist, from recommendations or from Search. */
@@ -138,6 +138,12 @@ public final class ImportJobs {
         }
     }
 
+    /** Cancels an unfinished job; filling a playlist is cancelled with all of its batches. */
+    public static void cancel(Context context, WorkInfo job) {
+        if (FillDetailsJobs.isPlaylist(job)) FillDetailsJobs.cancel(context, job);
+        else WorkManager.getInstance(context).cancelWorkById(job.getId());
+    }
+
     /** Give an eligible failed job a new attempt budget while retaining its visible job identity.
      * Unique work suppresses repeated taps while an attempt is queued or running.
      */
@@ -147,6 +153,11 @@ public final class ImportJobs {
         long created = Math.max(System.currentTimeMillis(), created(job) + 1);
         if (isSongForPlaylist(job)) {
             RecommendedSongWorker.retry(context, job, identity, created);
+            return;
+        }
+        if (FillDetailsJobs.isPlaylist(job)) {
+            Uri root = new LibraryPreferences(context).getLibraryRoot();
+            if (root != null) FillDetailsJobs.retry(context, root.toString(), job, created);
             return;
         }
         OneTimeWorkRequest attempt;
@@ -166,6 +177,7 @@ public final class ImportJobs {
     /** Whether a finished job can be attempted again: it failed, or it finished with failed Tracks or playlists. */
     public static boolean canRetry(WorkInfo job) {
         if (isSongForPlaylist(job)) return RecommendedSongWorker.canRetry(job);
+        if (FillDetailsJobs.isPlaylist(job)) return FillDetailsJobs.canRetry(job);
         return job.getState() == WorkInfo.State.FAILED
                 || (job.getState() == WorkInfo.State.SUCCEEDED && (job.getOutputData().getInt("failed", 0) > 0
                 || job.getOutputData().getInt("playlists_failed", 0) > 0));

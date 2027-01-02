@@ -50,11 +50,11 @@ public final class AudioFileActions {
         } else model.performFileAction(path, action, expectedRoot);
     }
 
-    /** Queues filling the missing details of a local playlist's audio and says that it started. */
-    public static void fillPlaylist(AppCompatActivity activity, View root, String playlistUri) {
+    /** Queues filling the missing details of a local playlist's audio, listed in Downloads, and says that it started. */
+    public static void fillPlaylist(AppCompatActivity activity, View root, String playlistUri, String name) {
         android.net.Uri library = new LibraryPreferences(activity).getLibraryRoot();
         if (library == null) return;
-        await(root, FillDetailsJobs.playlist(activity, library.toString(), playlistUri));
+        await(root, FillDetailsJobs.playlist(activity, library.toString(), playlistUri, name));
     }
 
     /** Says that a job started and remembers to show its result. */

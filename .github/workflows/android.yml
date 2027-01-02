@@ -1,0 +1,92 @@
+# Tests core and the Android app, then builds the APK. Pushes to main keep the APK on the run page;
+# version tags such as v0.1.0 also publish it as a GitHub release.
+name: Android app
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths:
+      - 'audiopile-app/**'
+      - 'audiopile-core/**'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: audiopile-app
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.9'
+          cache-provider: basic
+
+      # Android only installs an update signed with the same key as the installed app.
+      - name: Use the app's signing key
+        env:
+          SIGNING_KEY: ${{ secrets.AUDIOPILE_SIGNING_KEY }}
+        run: |
+          if [ -n "$SIGNING_KEY" ]; then
+            mkdir -p "$HOME/.android"
+            printf '%s' "$SIGNING_KEY" | base64 --decode > "$HOME/.android/debug.keystore"
+          elif [ "$GITHUB_REF_TYPE" = tag ]; then
+            echo "::error::Add the AUDIOPILE_SIGNING_KEY secret before publishing a release."
+            exit 1
+          else
+            echo "::warning::AUDIOPILE_SIGNING_KEY is not set, so this APK cannot update an installed Audiopile."
+          fi
+
+      - name: Test core
+        working-directory: audiopile-core
+        run: >
+          gradle :core:test :core:checkPackageDependencies :core:checkPlatformNeutral
+          :core-cli:test --continue --console=plain
+
+      - name: Test the app
+        run: gradle :app:testDebugUnitTest --console=plain
+
+      - name: Build the APK
+        id: apk
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          gradle :app:assembleDebug --console=plain
+          if [ "$GITHUB_REF_TYPE" = tag ]; then version="${REF_NAME//\//-}"; else version="${GITHUB_SHA::7}"; fi
+          apk="$RUNNER_TEMP/Audiopile-$version.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "$apk"
+          echo "path=$apk" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          path: ${{ steps.apk.outputs.path }}
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish the release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          APK: ${{ steps.apk.outputs.path }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" "$APK" --verify-tag --title "Audiopile $TAG" --generate-notes
